@@ -31,7 +31,7 @@ internal sealed class RefreshStore(Profiles profiles, string clientId) : IDataSt
     public Task ClearAsync() { profiles.Remove(Key); return Task.CompletedTask; }
 }
 
-internal sealed class Account : IDisposable
+internal sealed partial class Account : IDisposable
 {
     private sealed class Access(UserCredential credential) : DelegatingHandler(new HttpClientHandler { AllowAutoRedirect = false })
     {
@@ -62,11 +62,21 @@ internal sealed class Account : IDisposable
     private CancellationTokenSource? signIn;
     internal ICodeReceiver? CodeReceiver { get; set; }
     internal bool SigningIn => signIn != null;
-    internal void CancelSignIn() => signIn?.Cancel();
+    internal void CancelSignIn()
+    {
+        if (Broker != null) _ = Broker.Request<bool>("cancel");
+        else signIn?.Cancel();
+    }
 
     public Account(Profiles profiles)
     {
         this.profiles = profiles;
+        if (Broker != null)
+        {
+            State = SyncState.CreateLocal();
+            Status = "Locked";
+            return;
+        }
         byte[]? data = profiles.Get<byte[]>("vault");
         try { State = data == null ? SyncState.CreateLocal() : SyncState.Import(data); }
         finally { if (data != null) CryptographicOperations.ZeroMemory(data); }
@@ -97,6 +107,17 @@ internal sealed class Account : IDisposable
     public void Edit(Action<SyncState> change)
     {
         if (Busy) throw new InvalidOperationException("Sync in progress. Please try again when it completes.");
+        if (Broker != null)
+        {
+            var draft = State.Copy();
+            draft.LinkedView = State.LinkedView;
+            var changes = new List<WindowEdit>();
+            draft.Capture = x => changes.Add(WindowEdit.Capture(x));
+            change(draft);
+            if (changes.Count > 0) Update(Broker.Call<AccountView>("edit", new EditBatch(Revision, [..changes])));
+            if (State.IsLinked) Schedule();
+            return;
+        }
         var bytes = State.Export();
         try
         {
@@ -111,6 +132,7 @@ internal sealed class Account : IDisposable
 
     private async void Schedule()
     {
+        if (!AutoSchedule) return;
         delay?.Cancel();
         using var pending = CancellationTokenSource.CreateLinkedTokenSource(shutdown.Token);
         delay = pending;
@@ -141,6 +163,7 @@ internal sealed class Account : IDisposable
         get
         {
             if (Busy) return false;
+            if (Broker != null) return remoteSignOut;
             if (credentials != null) return true;
             try { return profiles.Get<string>("Google." + ConfiguredClient().ClientId) != null; }
             catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException or InvalidOperationException)
@@ -268,6 +291,11 @@ internal sealed class Account : IDisposable
     public async Task Run(bool interactive, Func<IReadOnlyList<DriveVault>, Task<(DriveVault? Vault, string Code)?>>? choose,
         string? recoveryCode = null)
     {
+        if (Broker != null)
+        {
+            await RemoteSync(interactive, choose, recoveryCode);
+            return;
+        }
         if (!await serial.WaitAsync(0))
         {
             if (recoveryCode != null) throw new InvalidOperationException("Wait for sync to finish before recovering.");
@@ -347,6 +375,7 @@ internal sealed class Account : IDisposable
     {
         if (Busy) throw new InvalidOperationException("Wait for sync to finish.");
         delay?.Cancel();
+        if (Broker != null) { Update(Broker.Call<AccountView>("signout")); return; }
         string clientId = credentials?.ClientId ?? ConfiguredClient().ClientId;
         (credentials ?? new RefreshStore(profiles, clientId)).ClearAsync().GetAwaiter().GetResult();
         (teamCredentials ?? new RefreshStore(profiles, clientId + ".collections")).ClearAsync().GetAwaiter().GetResult();

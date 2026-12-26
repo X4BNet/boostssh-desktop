@@ -9,12 +9,30 @@ namespace BoostSSH.Transport;
 internal static unsafe partial class LibSsh
 {
     private const string Library = "ssh.dll";
+    private static readonly Lazy<nint> LinuxLibrary = new(() => NativeLibrary.Load("libssh.so.4"));
+    private static readonly Lazy<bool> LinuxAgent = new(() =>
+    {
+        try { return HasAgentCallbacks(name => NativeLibrary.TryGetExport(LinuxLibrary.Value, name, out _)); }
+        catch (DllNotFoundException) { return false; }
+    });
+
+    internal static bool AgentSupported => OperatingSystem.IsWindows() ||
+        (OperatingSystem.IsLinux() && LinuxAgent.Value);
+
+    // Stock libssh dispatches client agent opens only in builds with WITH_SERVER.
+    // Check for its message dispatcher as well as the public client entry points.
+    // No server is started and no local SSH agent environment is consulted.
+    internal static bool HasAgentCallbacks(Func<string, bool> exports) =>
+        exports("ssh_execute_message_callbacks") && exports("ssh_channel_request_auth_agent") &&
+        exports("ssh_set_callbacks") && exports("ssh_set_channel_callbacks") &&
+        exports("ssh_event_new") && exports("ssh_event_add_session") &&
+        exports("ssh_event_dopoll") && exports("ssh_event_free");
 
     static LibSsh()
     {
         if (OperatingSystem.IsLinux())
             NativeLibrary.SetDllImportResolver(typeof(LibSsh).Assembly, static (name, _, _) =>
-                name == Library ? NativeLibrary.Load("libssh.so.4") : 0);
+                name == Library ? LinuxLibrary.Value : 0);
     }
 
     internal const int Again = -2, Eof = -127;
@@ -67,6 +85,20 @@ internal static unsafe partial class LibSsh
     [LibraryImport(Library)]
     internal static partial int ssh_userauth_publickey(nint session, nint user, nint key);
     [LibraryImport(Library)]
+    internal static partial int ssh_userauth_agent(nint session, nint user);
+    [LibraryImport(Library, EntryPoint = "ssh_set_agent_socket")]
+    private static partial int WindowsAgentSocket(nint session, nint socket);
+    [LibraryImport(Library, EntryPoint = "ssh_set_agent_socket")]
+    private static partial int LinuxAgentSocket(nint session, int socket);
+    internal static int SetAgentSocket(nint session, nint socket) => OperatingSystem.IsLinux()
+        ? LinuxAgentSocket(session, checked((int)socket)) : WindowsAgentSocket(session, socket);
+    [LibraryImport("libc", SetLastError = true)]
+    internal static partial int socketpair(int family, int type, int protocol, int* pair);
+    [LibraryImport(Library)]
+    internal static partial int ssh_set_callbacks(nint session, nint callbacks);
+    [LibraryImport(Library)]
+    internal static partial int ssh_set_channel_callbacks(nint channel, nint callbacks);
+    [LibraryImport(Library)]
     internal static partial int ssh_pki_import_privkey_base64(nint data, nint passphrase, nint callback, nint state, out nint key);
     [LibraryImport(Library)]
     internal static partial int ssh_userauth_kbdint(nint session, nint user, nint submethods);
@@ -92,6 +124,18 @@ internal static unsafe partial class LibSsh
     internal static partial int ssh_channel_request_pty_size(nint channel, string term, int columns, int rows);
     [LibraryImport(Library)]
     internal static partial int ssh_channel_request_shell(nint channel);
+    [LibraryImport(Library)]
+    internal static partial int ssh_channel_request_auth_agent(nint channel);
+    [LibraryImport(Library)]
+    internal static partial int ssh_channel_poll(nint channel, int stderr);
+    [LibraryImport(Library)]
+    internal static partial nint ssh_event_new();
+    [LibraryImport(Library)]
+    internal static partial int ssh_event_add_session(nint events, nint session);
+    [LibraryImport(Library)]
+    internal static partial int ssh_event_dopoll(nint events, int timeout);
+    [LibraryImport(Library)]
+    internal static partial void ssh_event_free(nint events);
     [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial int ssh_channel_request_exec(nint channel, string command);
     [LibraryImport(Library)]

@@ -11,6 +11,10 @@ public sealed class SshOptions(string host, int port, string username)
     public string TerminalType { get; init; } = "xterm-256color";
     public string? PrivateKeyPath { get; init; }
     public string? PrivateKey { get; init; }
+    /// <summary>One private, broker-authorized login. Never used as a forwarded agent.</summary>
+    public IForwardedAgent? LoginAgent { get; init; }
+    /// <summary>Explicit destination terminal only. Jumps and Mosh bootstrap never request this service.</summary>
+    public IForwardedAgent? ForwardedAgent { get; init; }
     public bool Compression { get; init; }
     public bool RequirePostQuantum { get; init; }
     /// <summary>Ordered from the local PC to the destination. Each hop has independent host trust and credentials.</summary>
@@ -27,8 +31,9 @@ public sealed class SshOptions(string host, int port, string username)
         ArgumentOutOfRangeException.ThrowIfGreaterThan(Port, 65535);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(Timeout, TimeSpan.Zero);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(Timeout, TimeSpan.FromHours(1));
-        if (PrivateKeyPath is not null && PrivateKey is not null)
-            throw new ArgumentException("Specify either key data or a key file.");
+        if ((PrivateKeyPath is not null && PrivateKey is not null) ||
+            (LoginAgent is not null && (PrivateKeyPath is not null || PrivateKey is not null)))
+            throw new ArgumentException("Specify one of key data, a key file or a login agent.");
         ValidateSize(Columns, Rows);
     }
 
@@ -48,6 +53,13 @@ public sealed class SshOptions(string host, int port, string username)
 }
 
 public sealed record SshJump(SshOptions Options, ISshPrompts Prompts);
+
+/// <summary>Bound to an individual authorization. Packets exclude the four-byte size prefix.
+/// Ownership of the reply transfers to the transport. Both arrays are cleared after use.</summary>
+public interface IForwardedAgent
+{
+    Task<byte[]> ReplyAsync(byte[] packet, CancellationToken token);
+}
 
 public sealed record SshHostKey(string Host, int Port, string Algorithm, string Fingerprint, string Base64);
 public enum HostKeyDecision { Cancel, Once, Save }

@@ -19,7 +19,7 @@ The [Windows native build](native/Build-Libssh.ps1) pins the vcpkg archive, depe
 
 | Component | Upstream source | License and build inputs |
 | --- | --- | --- |
-| libssh 0.12.2 | [Source archive](https://www.libssh.org/files/0.12/libssh-0.12.2.tar.xz) | LGPL-2.1-only per the [pinned port and patches](https://github.com/microsoft/vcpkg/tree/69ec07cccbefc8b3b475a35d0c356557d9a55f58/ports/libssh) |
+| libssh 0.12.2 | [Source archive](https://www.libssh.org/files/0.12/libssh-0.12.2.tar.xz) | LGPL-2.1-only per the [pinned port and patches](https://github.com/microsoft/vcpkg/tree/69ec07cccbefc8b3b475a35d0c356557d9a55f58/ports/libssh). The Windows build applies the [BoostSSH client agent patch](native/patches/libssh-client-agent.patch). |
 | OpenSSL 3.5.10 | [Source](https://github.com/openssl/openssl/tree/openssl-3.5.10) | Apache-2.0, [port and patches](https://github.com/microsoft/vcpkg/tree/69ec07cccbefc8b3b475a35d0c356557d9a55f58/ports/openssl) |
 | zlib 1.4 | [Source](https://github.com/madler/zlib/tree/v1.4) | Zlib, [port and patches](https://github.com/microsoft/vcpkg/tree/69ec07cccbefc8b3b475a35d0c356557d9a55f58/ports/zlib) |
 | mosh-rs 0.2.0 | [Source](https://github.com/Arunjay4213/mosh-rs/tree/v0.2.0) and [release archives](https://github.com/Arunjay4213/mosh-rs/releases/tag/v0.2.0) | GNU GPL v3 license text from the release archive. The worker launches the unmodified `mosh-client.exe` as a separate process. |
@@ -44,6 +44,8 @@ These entries identify the main runtime dependencies from the [desktop](src/Boos
 | [XTerm.NET](https://github.com/tomlm/XTerm.NET) | 3.0.7 | MIT. Copyright © 2025 Tom Laird-McConnell. The terminal assembly embeds the package’s LICENSE and THIRD-PARTY-NOTICES.txt for xterm.js, wcwidth and libX11 Xcms. |
 | [Google APIs .NET Client](https://github.com/googleapis/google-api-dotnet-client) | 1.80.0 | Apache-2.0 |
 | [Bouncy Castle C#](https://github.com/bcgit/bc-csharp) | 2.7.0 | MIT |
+| [SSH.NET](https://github.com/sshnet/SSH.NET/tree/eaa52dba9555ca1ce57972557277c46733987dc5) | 2026.0.1 | [MIT](#sshnet-license). The agent uses SSH.NET to read and sign with SSH keys. The SSH transport uses libssh. |
+| [Microsoft.Extensions.Logging.Abstractions and Microsoft.Extensions.DependencyInjection.Abstractions](https://github.com/dotnet/runtime) | 8.0.3 and 8.0.2 | MIT, same license text as the .NET runtime |
 | [Microsoft.Data.Sqlite](https://github.com/dotnet/efcore) and [System.Security.Cryptography.ProtectedData](https://github.com/dotnet/runtime) | 10.0.16 | MIT |
 | [YamlDotNet](https://github.com/aaubry/YamlDotNet) | 18.1.2 | MIT |
 | [SQLitePCLRaw](https://github.com/ericsink/SQLitePCL.raw), including the bundled SQLite native asset | 2.1.14 | Apache-2.0 for SQLitePCLRaw. See also [SQLite copyright](https://www.sqlite.org/copyright.html). |
@@ -56,7 +58,37 @@ These entries identify the main runtime dependencies from the [desktop](src/Boos
 
 Inspect `obj/project.assets.json` after restoring the target. Use `dotnet list src/BoostSSH/BoostSSH.csproj package --include-transitive` to review the managed dependency graph. Inspect native assets and the worker separately. Build and test tools such as vcpkg, xUnit, Coverlet, FlaUI and Paramiko are development inputs.
 
+## SSH.NET license
+
+[Upstream license](https://github.com/sshnet/SSH.NET/blob/eaa52dba9555ca1ce57972557277c46733987dc5/LICENSE)
+
+```text
+The MIT License (MIT)
+
+Copyright (c) Renci, Oleg Kapeljushnik, Gert Driesen and contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## Optional external tools
+
+The [companion SSH agent](docs/Agent.md) can be used with separately installed OpenSSH clients. The [BoostSSH WSL helper](assets/agent/boostssh-agent.py) uses the distribution's Python 3 and WSL interop tools. BoostSSH does not bundle OpenSSH, Python or WSL.
 
 Both clients download [kubectl](https://github.com/kubernetes/kubernetes) and [Helm](https://github.com/helm/helm) from their projects on demand. Both projects use Apache-2.0. The [tool catalog](src/BoostSSH.Kubernetes/ToolCatalog.cs) records the download sources and digests. Both desktop packages exclude these tools. Linux uses the upstream kubectl binaries and Helm tarballs for amd64 and arm64.
 

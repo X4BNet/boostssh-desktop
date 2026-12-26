@@ -26,6 +26,8 @@ tar -xzf BoostSSH-linux-x64.tar.gz -C boostssh
 
 Mosh uses the system `/usr/bin/mosh-client` and requires a compatible server. The host’s libssh version determines available SSH algorithms. If a required algorithm is unavailable, the connection fails. Kubernetes tools are fetched on demand from the upstream Kubernetes and Helm release sites with pinned digests. See [tool selection](../src/BoostSSH.Kubernetes/ToolCatalog.cs).
 
+For [SSH agent forwarding](Agent.md#forward-keys-to-one-remote-terminal), edit a saved SSH connection and choose **Forward SSH keys…**. Use **BoostSSH identities** to host a separate agent for each terminal, or **System SSH agent** to use the agent at `SSH_AUTH_SOCK`. Both use the selected keys only. Forwarding starts off. If your system agent changes sockets, exit BoostSSH and start it again from the updated environment.
+
 Use `./BoostSSH --viewer` to open a local UTF-8 ANSI capture of up to 2 MiB in a read-only terminal. This mode requires no profile or keyring.
 
 ## Saved data and sync
@@ -39,6 +41,7 @@ To move between systems, use an [encrypted backup](Windows.md#transfer-an-encryp
 | Boundary | Linux implementation |
 | --- | --- |
 | Worker identity and activation | [ProcessPlatform](../src/BoostSSH/ProcessPlatform.cs) checks Unix socket credentials, parent PID and the executable path. The shared [supervisor](../src/BoostSSH/Supervisor.cs) can reattach after a desktop process crash. |
+| Credentials | The [broker](Agent.md#how-the-desktop-handles-a-login) owns the protected profile. The desktop gets a redacted view and uses one-time tickets over a separate control channel. |
 | SSH and SFTP | [SocketReadiness](../src/BoostSSH.Transport/SocketReadiness.cs) watches the file descriptor owned by libssh. Authentication, host trust and file operations use the shared transport. |
 | Local shell and Mosh | [LocalPty](../src/BoostSSH/LocalPty.cs) selects the [Linux implementation](../src/BoostSSH/LocalPty.Linux.cs). A [native helper](../native/pty/boostssh-pty.c) creates a controlling terminal using `posix_spawn`. |
 | Profiles, Kubernetes and transcripts | [ProfileProtection](../src/BoostSSH.Protection/ProfileProtection.cs) selects [Secret Service](../src/BoostSSH.Protection/SecretService.cs) on Linux and current-user DPAPI on Windows. The [interchange formats](contracts.md) stay independent of both. |
@@ -47,7 +50,7 @@ Linux currently relies on the desktop environment for the touch keyboard and win
 
 ## Build and test
 
-Use the .NET 10 SDK, Bash, Python 3.11 or newer and an x64 Linux host with glibc 2.34 or newer. PowerShell 7 runs the shared test script. Install the runtime dependencies above, then use a dedicated Python environment.
+Use the .NET 10 SDK, Bash, Python 3.11 or newer and an x64 Linux host with glibc 2.34 or newer. PowerShell 7 runs the shared test script. Install the runtime dependencies above and `openssh-client` for the disposable agent test, then use a dedicated Python environment.
 
 ```bash
 sudo apt-get install build-essential clang zlib1g-dev libsecret-tools dbus \
@@ -62,4 +65,4 @@ bash scripts/Test-Keyring.sh pwsh -NoProfile -File scripts/Test.ps1 -NativeWorke
 bash scripts/Test-Keyring.sh xvfb-run -a bash scripts/Smoke-Linux.sh artifacts/BoostSSH-linux-x64.tar.gz
 ```
 
-The [Linux job](../.github/workflows/linux.yml) uses an isolated home directory, session bus and disposable keyring. The packaged test opens the launcher and local terminal on a private virtual display, verifies second-instance activation, interrupts the test desktop and checks that the shell retains its PID and state. The [joint coverage check](../CONTRIBUTING.md#cross-platform-coverage) also requires the Windows reports.
+The [Linux job](../.github/workflows/linux.yml) uses an isolated home directory, session bus and disposable keyring. The packaged test checks cancellation of the broker’s keyring prompt on a disposable locked profile, opens the launcher and local terminal on a private virtual display, verifies second-instance activation, interrupts the test desktop and checks that the shell retains its PID and state. The [joint coverage check](../CONTRIBUTING.md#cross-platform-coverage) also requires the Windows reports.

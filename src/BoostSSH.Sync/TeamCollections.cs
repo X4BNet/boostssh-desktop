@@ -120,6 +120,7 @@ public sealed partial class SyncState
 
     public void LeaveCollection(string collectionId)
     {
+        Capture?.Invoke(new RecordRemoval("collection", collectionId));
         _ = ReadLink(collectionId);
         Snapshot.Write("CollectionLink:" + collectionId, null, Data.Device);
         Data.Dirty = true;

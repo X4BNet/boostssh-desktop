@@ -3,8 +3,6 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using BoostSSH.Protection;
-using Microsoft.Data.Sqlite;
 
 namespace BoostSSH;
 
@@ -74,67 +72,34 @@ internal sealed record Preferences(bool Tabs = false, bool Ask = true, bool PqOn
     double Font = 15, bool Dark = false, bool CompactTabs = false);
 internal sealed record SavedKey(string Algorithm, string Value);
 
-/// <summary>All values, including pending vault versions and the Google refresh record,
-/// are encrypted for this user before crossing the SQLite boundary.</summary>
 internal sealed class Profiles : IDisposable
 {
-    private readonly SqliteConnection db;
-    private readonly FileStream lease;
-    private readonly ProfileProtection protection;
-
-    public Profiles(string root)
-    {
-        Directory.CreateDirectory(root);
-        lease = File.Open(Path.Combine(root, "writer.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-        string path = Path.Combine(root, "profiles.db");
-        db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path,
-            Pooling = false }.ToString());
-        try
-        {
-            protection = ProfileProtection.Open(root, path);
-            db.Open();
-            using var setup = db.CreateCommand();
-            setup.CommandText = "CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, data BLOB NOT NULL);";
-            setup.ExecuteNonQuery();
-        }
-        catch { Dispose(); throw; }
-    }
+    private readonly LocalProfiles? local;
+    internal BrokerChannel? Broker { get; }
+    internal Profiles(BrokerChannel broker) => Broker = broker;
+    public Profiles(string root) => local = new(root);
 
     public static string TrustKey(string host, int port) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{host.ToLowerInvariant()}:{port}")));
 
     public T? Get<T>(string key) where T : class
     {
-        using var read = db.CreateCommand();
-        read.CommandText = "SELECT data FROM settings WHERE k=$k";
-        read.Parameters.AddWithValue("$k", key);
-        if (read.ExecuteScalar() is not byte[] data) return null;
-        var plain = protection.Unprotect(data, key);
-        try { return typeof(T) == typeof(byte[]) ? (T)(object)plain : JsonSerializer.Deserialize<T>(plain); }
-        finally { if (typeof(T) != typeof(byte[])) CryptographicOperations.ZeroMemory(plain); }
+        if (local != null) return local.Get<T>(key);
+        var bytes = Broker!.Call<byte[]?>("setting.read", key);
+        return bytes == null ? null : JsonSerializer.Deserialize<T>(bytes);
     }
 
     public void Set<T>(string key, T value) where T : class
     {
-        byte[] plain = value as byte[] ?? JsonSerializer.SerializeToUtf8Bytes(value);
-        try
-        {
-            using var cmd = db.CreateCommand();
-            cmd.CommandText = "INSERT OR REPLACE INTO settings(k,data) VALUES($k,$data)";
-            cmd.Parameters.AddWithValue("$k", key);
-            cmd.Parameters.AddWithValue("$data", protection.Protect(plain, key));
-            cmd.ExecuteNonQuery();
-        }
-        finally { if (value is not byte[]) CryptographicOperations.ZeroMemory(plain); }
+        if (local != null) local.Set(key, value);
+        else Broker!.Call<bool>("setting.write", new ProfileSetting(key, JsonSerializer.SerializeToUtf8Bytes(value)));
     }
 
     public void Remove(string key)
     {
-        using var cmd = db.CreateCommand();
-        cmd.CommandText = "DELETE FROM settings WHERE k=$k";
-        cmd.Parameters.AddWithValue("$k", key);
-        cmd.ExecuteNonQuery();
+        if (local != null) local.Remove(key);
+        else Broker!.Call<bool>("setting.write", new ProfileSetting(key));
     }
 
-    public void Dispose() { protection?.Dispose(); db.Dispose(); lease.Dispose(); }
+    public void Dispose() => local?.Dispose();
 }

@@ -14,6 +14,8 @@ BoostSSH is a desktop SSH client with a quick-connect field, a saved address boo
 2. Check the server fingerprint against a trusted source before accepting a new host key.
 3. Right-click the terminal or press **Shift+F10** for files, local port forwarding, snippets and session controls. Connections open in separate windows by default. Use **Move to window** to combine terminals, or turn on tabs in **Settings**.
 
+For [SSH agent forwarding](docs/Agent.md#forward-keys-to-one-remote-terminal), choose BoostSSH keys or a system agent per connection. Windows can also forward a WSL agent or [provide keys to local applications](docs/Agent.md#set-up-windows-powershell).
+
 See the [Windows guide](docs/Windows.md) for keyboard shortcuts, icons, groups, connection logs and settings. The [feature map](design/Parity.md) lists known differences from Android.
 
 ## Share configuration with Android

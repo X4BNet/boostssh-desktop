@@ -19,13 +19,14 @@ Use test accounts and a desktop OAuth client in the same Google project as the A
 
 ## Connections and daily use
 
-After the live Drive check, prioritize honoring imported terminal preferences, reconnecting dropped sessions and matching Android’s agent permission controls.
+After the live Drive check, prioritize honoring imported terminal preferences, reconnecting dropped sessions and verifying forwarding selections against Android.
 
 | Android reference | Windows evidence and status | Next check or gap |
 | --- | --- | --- |
 | Quick connect and address book | **Implemented** · [Launcher](../src/BoostSSH/Launcher.cs) and [workflow tests](../tests/BoostSSH.Tests/WindowTests.cs) cover quick connect, save, search, duplicate, groups and identity links. | Enter opens a unique match. Ambiguous input must leave the selection editable. |
 | SSH trust and authentication | **Implemented** · [libssh shell](../src/BoostSSH.Transport/SshShell.cs) and [loopback tests](../tests/BoostSSH.Transport.Tests/SshShellTests.cs) cover host checks, passwords, keys and jump routes. | Reject changed host keys before authentication. Test a different identity on each hop. |
-| Device-local agent policy and identity export | **Partial** · [Identity editor](../src/BoostSSH/Editors.cs) imports keys. Agent forwarding and key export controls remain. | Match Off, Selected and All per destination. Confirm new devices start with forwarding off after restore. |
+| SSH agent forwarding | **Implemented** · [Device-local grants](../src/BoostSSH/BrokerAgent.cs) support Off, Selected and All per destination on Windows and Linux. See [setup](../docs/Agent.md#forward-keys-to-one-remote-terminal). | Confirm new devices start with forwarding off after restore. Recheck permissions after changing a route or login. |
+| Identity export | **Partial** · [Identity editor](../src/BoostSSH/Editors.cs) imports keys. | Review export controls separately. |
 | Session reconnect | **Partial** · [Worker reattachment](../tests/BoostSSH.Tests/SupervisorTests.cs) and [move and detach](../tests/BoostSSH.Tests/WindowTests.cs) preserve a live session. Explicit reconnect after network loss remains. | Restart the desktop without replaying startup commands. A dropped transport should require a new connection. |
 | Terminal preferences and shortcut layout | **Partial** · [Synced settings](../tests/BoostSSH.Sync.Tests/AndroidInteropTests.cs) survive import. [New views](../src/BoostSSH/SessionWindow.cs) use `xterm`, [SSH](../src/BoostSSH.Transport/SshOptions.cs) defaults to `xterm-256color` and [Backspace](../src/BoostSSH.TerminalView/TerminalControl.Input.cs) defaults to 127. | Apply saved terminal type and Backspace override. Compare PTY type and emitted F1, Home and Backspace bytes before and after reattachment. Add shortcut editing. |
 | Snippet drafts | **Partial** · [Test a draft](../src/BoostSSH/Editors.cs) and [review a saved snippet](../tests/BoostSSH.Tests/TerminalCommandTests.cs) exist. Advanced editing and draft recovery remain. | Return from a test with the draft, selection and undo history intact. Preserve the original startup assignment. |

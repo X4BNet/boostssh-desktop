@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <InternalsVisibleTo Include="BoostSSH.Sync.Tests" />
+    <InternalsVisibleTo Include="BoostSSH" />
     <InternalsVisibleTo Include="BoostSSH.Tests" />
   </ItemGroup>
   <ItemGroup>

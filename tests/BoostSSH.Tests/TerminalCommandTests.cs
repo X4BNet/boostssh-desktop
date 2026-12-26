@@ -73,7 +73,7 @@ public sealed class TerminalCommandTests
     {
         var id = Guid.NewGuid();
         var layout = new Placement(Guid.NewGuid());
-        var source = new StartSpec("::1", 2200, "alice", "ssh", "private-path", "private-key", "startup",
+        var source = new StartSpec("::1", 2200, "alice", "ssh", "startup",
             JumpHosts:[new("jump", 22, "bastion-user", "ssh")]);
         var packet = Supervisor.SessionHeader(new(Op.Open, id, "Build", Start: source, Place: layout));
         Assert.Equal(new Packet(Op.Attached, id, "Build", Place: layout,
@@ -271,13 +271,13 @@ public sealed class TerminalCommandTests
         minimized.WindowState = WindowState.Minimized;
         var visible = d.Add("Second").Window;
         var profile = new SyncedConnection(Guid.NewGuid().ToString(), "Target", "example.invalid");
-        d.App.Open(profile, null, null, null);
+        d.App.Open(profile, null);
         var implicitTab = await d.Read(Op.Open);
         Assert.Equal(visible.Group, implicitTab.Place!.Group);
         d.Attach(implicitTab.Id, implicitTab.Place);
         Assert.Equal(WindowState.Minimized, minimized.WindowState);
 
-        d.App.Open(profile, null, null, null, minimized.Group);
+        d.App.Open(profile, null, group: minimized.Group);
         var explicitTab = await d.Read(Op.Open);
         var shown = d.Attach(explicitTab.Id, explicitTab.Place);
         Assert.Same(minimized, shown.Window);
@@ -291,7 +291,7 @@ public sealed class TerminalCommandTests
         d.App.Configure(d.App.Options with { Tabs = true });
         var first = d.Add().Window;
         first.WindowState = WindowState.Minimized;
-        d.App.Open(new SyncedConnection("id", "New", "example.invalid"), null, null, null);
+        d.App.Open(new SyncedConnection("id", "New", "example.invalid"), null);
         var packet = await d.Read(Op.Open);
         var session = d.Attach(packet.Id, packet.Place);
         Assert.Same(first, session.Window);

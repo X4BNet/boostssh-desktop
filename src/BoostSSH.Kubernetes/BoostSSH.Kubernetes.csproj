@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <InternalsVisibleTo Include="BoostSSH.Kubernetes.Tests" />
+    <InternalsVisibleTo Include="BoostSSH" />
+    <InternalsVisibleTo Include="BoostSSH.Tests" />
     <PackageReference Include="Avalonia" Version="12.2.2" />
     <ProjectReference Include="../BoostSSH.Protection/BoostSSH.Protection.csproj" />
     <PackageReference Include="YamlDotNet" Version="18.1.2" />

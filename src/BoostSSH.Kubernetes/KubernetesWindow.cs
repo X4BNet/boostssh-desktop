@@ -1,4 +1,3 @@
-using System.Text;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -11,13 +10,9 @@ using Avalonia.Platform.Storage;
 
 namespace BoostSSH.Kubernetes;
 
-internal delegate Task<string> RunQuery(string root, LocalProfile profile, Query query,
-                                       IProgress<string> progress, CancellationToken token);
-
 public sealed class KubernetesWindow : Window
 {
-    private readonly LocalProfiles store;
-    private readonly RunQuery execute;
+    private readonly IKubeProfiles store;
     private readonly Func<Task<Stream?>> pick;
     private readonly ComboBox profiles = Combo("Profiles", "Saved profile");
     private readonly ComboBox contexts = Combo("Context", "Context");
@@ -41,20 +36,19 @@ public sealed class KubernetesWindow : Window
     private readonly StackPanel welcome = new() { Spacing = 8, MaxWidth = 400 };
     private readonly Grid actions, profileHeading, selector, profileTools;
     private readonly TextBlock resourceLabel = Label("Pod name");
-    private LocalProfile? current;
+    private KubeProfileView? current;
     private CancellationTokenSource? request;
     private bool closing;
 
-    public static Task OpenAsync(Window owner, string rootFolder, Func<Guid, Control>? icon = null,
+    internal static Task OpenAsync(Window owner, IKubeProfiles store, Func<Guid, Control>? icon = null,
         Func<Window, Guid, string, string, Task>? editIcon = null) =>
-        new KubernetesWindow(rootFolder, icon: icon, editIcon: editIcon).ShowDialog(owner);
+        new KubernetesWindow(store, icon: icon, editIcon: editIcon).ShowDialog(owner);
 
-    internal KubernetesWindow(string rootFolder, RunQuery? run = null, Func<Task<Stream?>>? picker = null,
+    internal KubernetesWindow(IKubeProfiles store, Func<Task<Stream?>>? picker = null,
         Func<Guid, Control>? icon = null, Func<Window, Guid, string, string, Task>? editIcon = null)
     {
-        store = new(rootFolder);
-        OperationFolder.CleanInterrupted(store.Folder);
-        execute = run ?? ClusterActions.RunAsync;
+        this.store = store;
+        Closed += (_, _) => store.Close();
         pick = picker ?? PickFile;
 
         Title = "Kubernetes";
@@ -67,7 +61,7 @@ public sealed class KubernetesWindow : Window
         CanMinimize = false;
         clients.ItemsSource = new[] { Release.Auto }.Concat(Release.All.Select(x => x.Label)).ToArray();
         ToolTip.SetTip(clients, "Auto chooses a client version for the selected cluster.");
-        contexts.ItemTemplate = new FuncDataTemplate<ClusterContext>((context, _) => context == null ? null : Choice(context.Name));
+        contexts.ItemTemplate = new FuncDataTemplate<KubeContextView>((context, _) => context == null ? null : Choice(context.Name));
         operations.ItemsSource = Enum.GetValues<Operation>();
         operations.ItemTemplate = new FuncDataTemplate<Operation>((operation, _) => Choice(Caption(operation)));
         operations.SelectedItem = Operation.Pods;
@@ -75,24 +69,24 @@ public sealed class KubernetesWindow : Window
         ToolTip.SetTip(changeIcon, "Change the icon of this saved Kubernetes profile");
         void RefreshIcons()
         {
-            profiles.ItemTemplate = new FuncDataTemplate<LocalProfile>((profile, _) =>
+            profiles.ItemTemplate = new FuncDataTemplate<KubeProfileView>((profile, _) =>
                 profile == null ? null : icon == null ? Choice(profile.Name) : Row("Auto,*", icon(profile.Id), Choice(profile.Name)));
         }
         RefreshIcons();
         changeIcon.Click += async (_, _) =>
         {
-            if (profiles.SelectedItem is not LocalProfile selected || editIcon == null) return;
+            if (profiles.SelectedItem is not KubeProfileView selected || editIcon == null) return;
             await editIcon(this, selected.Id, selected.Name, selected.Selected.Server);
             RefreshIcons();
         };
         profiles.SelectionChanged += (_, _) =>
         {
-            if (profiles.SelectedItem is LocalProfile selected) SetCurrent(selected);
+            if (profiles.SelectedItem is KubeProfileView selected) SetCurrent(selected);
             else changeIcon.IsEnabled = remove.IsEnabled = false;
         };
         contexts.SelectionChanged += (_, _) =>
         {
-            if (contexts.SelectedItem is not ClusterContext selected) return;
+            if (contexts.SelectedItem is not KubeContextView selected) return;
             ClearResults();
             server.Text = selected.Server;
             ns.Text = selected.Namespace;
@@ -102,7 +96,7 @@ public sealed class KubernetesWindow : Window
         remove.Classes.Add("danger");
         remove.Click += async (_, _) =>
         {
-            if (profiles.SelectedItem is LocalProfile selected && await ConfirmRemoval(selected))
+            if (profiles.SelectedItem is KubeProfileView selected && await ConfirmRemoval(selected))
                 Change(selected);
         };
         runButton.Click += async (_, _) => await Run();
@@ -135,7 +129,7 @@ public sealed class KubernetesWindow : Window
         profileTools.RowDefinitions = new("Auto,Auto");
         actions = Row("*,Auto,Auto", Heading("Results"), cancel, runButton);
         Content = BuildContent();
-        profiles.ItemsSource = store.Load();
+        profiles.ItemsSource = store.List();
         if (profiles.ItemCount > 0) profiles.SelectedIndex = 0;
         else SetCurrent(null);
     }
@@ -265,11 +259,11 @@ public sealed class KubernetesWindow : Window
 
     private Operation Action => (Operation)operations.SelectedItem!;
 
-    private void SetCurrent(LocalProfile? profile)
+    private void SetCurrent(KubeProfileView? profile)
     {
         current = profile;
         name.Text = profile?.Name;
-        contexts.ItemsSource = profile?.Config.Contexts;
+        contexts.ItemsSource = profile?.Contexts;
         contexts.SelectedItem = profile?.Selected;
         ns.Text = profile?.Namespace ?? "default";
         clients.SelectedItem = profile?.Pin ?? Release.Auto;
@@ -346,11 +340,10 @@ public sealed class KubernetesWindow : Window
             await using var file = await pick();
             stop.Token.ThrowIfCancellationRequested();
             if (file == null) return;
-            var parsed = await ReadConfig(file, stop.Token);
+            var profile = await ReadImport(file, store.Import, stop.Token);
             stop.Token.ThrowIfCancellationRequested();
-            var context = parsed.Contexts.Single(x => x.Name == parsed.Current);
             profiles.SelectedIndex = -1;
-            SetCurrent(new(Guid.NewGuid(), context.Name, parsed, context.Name, context.Namespace, Release.Auto));
+            SetCurrent(profile);
             ShowStatus("Check the server and context before running a query. Save locally to keep this profile.");
             imported = true;
         }
@@ -364,14 +357,18 @@ public sealed class KubernetesWindow : Window
         }
     }
 
-    internal static async Task<KubeConfig> ReadConfig(Stream file, CancellationToken token = default)
+    internal static async Task<KubeProfileView> ReadImport(Stream file, Func<byte[], KubeProfileView> import,
+        CancellationToken token = default)
     {
         byte[] data = new byte[KubeConfig.MaxBytes + 1];
         try
         {
             int count = await file.ReadAtLeastAsync(data, data.Length, throwOnEndOfStream: false, token);
+            token.ThrowIfCancellationRequested();
             if (count > KubeConfig.MaxBytes) throw new InvalidDataException("The kubeconfig exceeds 2 MiB.");
-            return KubeConfig.Parse(new UTF8Encoding(false, true).GetString(data, 0, count).TrimStart('\uFEFF'));
+            byte[] contents = data[..count];
+            try { return import(contents); }
+            finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(contents); }
         }
         finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(data); }
     }
@@ -388,20 +385,16 @@ public sealed class KubernetesWindow : Window
         catch (InvalidDataException) { throw Invalid(field, $"Enter a valid {label}."); }
     }
 
-    private LocalProfile Edited()
+    private KubeEdit Edited()
     {
-        if (current == null || contexts.SelectedItem is not ClusterContext context)
+        if (current == null || contexts.SelectedItem is not KubeContextView context)
             throw Invalid(current == null ? import : contexts, "Import a kubeconfig and select a context first.");
         if (string.IsNullOrWhiteSpace(name.Text)) throw Invalid(name, "Enter a profile name.");
         if (clients.SelectedItem is not string pin) throw Invalid(clients, "Choose an available client version.");
-        return current with
-        {
-            Name = name.Text.Trim(), Context = context.Name,
-            Namespace = Identifier(ns, "namespace"), Pin = pin
-        };
+        return new(current.Id, name.Text.Trim(), context.Name, Identifier(ns, "namespace"), pin);
     }
 
-    private async Task<bool> ConfirmRemoval(LocalProfile profile)
+    private async Task<bool> ConfirmRemoval(KubeProfileView profile)
     {
         var confirm = Button("ConfirmRemove", "Remove");
         confirm.Classes.Add("danger");
@@ -434,16 +427,13 @@ public sealed class KubernetesWindow : Window
         return result;
     }
 
-    private void Change(LocalProfile? removeProfile)
+    private void Change(KubeProfileView? removeProfile)
     {
         try
         {
-            var profile = removeProfile ?? Edited();
-            var items = store.Load().Where(x => x.Id != profile.Id).ToList();
-            if (removeProfile == null) items.Add(profile);
-            store.Save(items);
+            var items = removeProfile == null ? store.Save(Edited()) : store.Remove(removeProfile.Id);
             profiles.ItemsSource = items;
-            profiles.SelectedItem = removeProfile == null ? profile : items.FirstOrDefault();
+            profiles.SelectedItem = removeProfile == null ? items.Last() : items.FirstOrDefault();
             if (profiles.SelectedItem == null)
             {
                 SetCurrent(null);
@@ -476,7 +466,7 @@ public sealed class KubernetesWindow : Window
             {
                 if (request == stop) ShowStatus(message);
             });
-            var result = await execute(store.Folder, profile, query, progress, stop.Token);
+            var result = await store.RunAsync(profile, query, progress, stop.Token);
             stop.Token.ThrowIfCancellationRequested();
             output.Text = result;
             ShowStatus($"{profile.Context} · {profile.Namespace} · {Caption(query.Operation)}");

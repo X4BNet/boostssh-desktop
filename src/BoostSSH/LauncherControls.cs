@@ -197,7 +197,9 @@ internal sealed partial class Launcher
         {
             try
             {
-                await Kubernetes.KubernetesWindow.OpenAsync(this, Paths.Root,
+                Kubernetes.IKubeProfiles profiles = Account.Broker is { } broker ? new BrokerKubernetes(broker)
+                    : throw new InvalidOperationException("Reconnect to the credential broker.");
+                await Kubernetes.KubernetesWindow.OpenAsync(this, profiles,
                     id => ConnectionIconPicker.Preview(ConnectionIcon.Read(Account.State, id.ToString(), true), true),
                     (owner, id, title, server) => EditIcon(owner, id.ToString(), title, server, true));
             }

@@ -50,7 +50,9 @@ public sealed partial class SyncState
     internal LocalVault Data { get; }
     internal VaultSnapshot Snapshot => Data.Snapshot;
     public string VaultId => Snapshot.VaultId;
-    public bool IsLinked => Data.Root is not null;
+    public bool IsLinked => Data.Root is not null || LinkedView;
+    internal bool LinkedView { get; set; }
+    internal Action<object>? Capture { get; set; }
     public bool HasPendingChanges => Data.Dirty;
 
     internal SyncState(LocalVault data) => Data = data;
@@ -179,6 +181,7 @@ public sealed partial class SyncState
 
     public void SetPreference(string name, string value)
     {
+        Capture?.Invoke(new PreferenceChange(name, value));
         if (!VaultSnapshot.IsSafePreference(name)) throw new ArgumentException("This preference is device-local.");
         string field = VaultSnapshot.FieldId(name);
         Put("ConfigField", field, ("name", name));
@@ -187,6 +190,7 @@ public sealed partial class SyncState
 
     public void Upsert(SyncedIdentity identity)
     {
+        Capture?.Invoke(identity);
         CheckReference("Snippet", identity.SnippetId);
         var prior = Snapshot.Get("Identity:" + identity.Id);
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture);
@@ -201,16 +205,28 @@ public sealed partial class SyncState
             ("passUpdated", updatedPassword), ("keyUpdated", updatedKey));
     }
 
-    public void Upsert(SyncedSnippet snippet) => Put("Snippet", snippet.Id, ("name", snippet.Name),
-        ("content", snippet.Content), ("count", snippet.Count));
+    public void Upsert(SyncedSnippet snippet)
+    {
+        Capture?.Invoke(snippet);
+        Put("Snippet", snippet.Id, ("name", snippet.Name), ("content", snippet.Content), ("count", snippet.Count));
+    }
 
-    public void Upsert(SyncedGroup group) => Put("ConnectionGroup", group.Id, ("name", group.Name));
+    public void Upsert(SyncedGroup group)
+    {
+        Capture?.Invoke(group);
+        Put("ConnectionGroup", group.Id, ("name", group.Name));
+    }
 
-    public void Upsert(SyncedHost host) => Put("Host", host.Id, ("hostname", host.Hostname),
-        ("type", host.Type), ("fingerprint", host.Fingerprint), ("key", host.Key));
+    public void Upsert(SyncedHost host)
+    {
+        Capture?.Invoke(host);
+        Put("Host", host.Id, ("hostname", host.Hostname), ("type", host.Type),
+            ("fingerprint", host.Fingerprint), ("key", host.Key));
+    }
 
     public void Upsert(SyncedForward forward)
     {
+        Capture?.Invoke(forward);
         CheckReference("Connection", forward.ConnectionId);
         if (Protocol(Snapshot.Get("Connection:" + forward.ConnectionId)!) != "ssh"
             || forward.Mode is < 0 or > 2) throw Wire.Invalid();
@@ -233,6 +249,7 @@ public sealed partial class SyncState
 
     public void Upsert(SyncedConnection connection)
     {
+        Capture?.Invoke(connection);
         var type = connection.Protocol switch
         {
             "ssh" => 0, "mosh" => 1, "local" => 2, "telnet" => 3,
@@ -260,7 +277,10 @@ public sealed partial class SyncState
         if (id is null && connection.Username.Length != 0)
         {
             id = Guid.NewGuid().ToString();
-            Upsert(new SyncedIdentity(id, connection.Username, connection.Username));
+            var capture = Capture;
+            Capture = null;
+            try { Upsert(new SyncedIdentity(id, connection.Username, connection.Username)); }
+            finally { Capture = capture; }
         }
         var links = Snapshot.Rows("ConnectionIdentity").Where(l => l.Get("connection") == connection.Id).ToList();
         if (id is null)
@@ -305,7 +325,11 @@ public sealed partial class SyncState
         Data.Dirty = true;
     }
 
-    public void DeleteForward(string id) => Tombstone("PortForward:" + id);
+    public void DeleteForward(string id)
+    {
+        Capture?.Invoke(new RecordRemoval("forward", id));
+        Tombstone("PortForward:" + id);
+    }
 
     private List<string> ConnectionDeletionKeys(string id)
     {
@@ -332,6 +356,7 @@ public sealed partial class SyncState
 
     public void DeleteConnection(string id)
     {
+        Capture?.Invoke(new RecordRemoval("connection", id));
         if (Snapshot.Rows("Connection").Any(r => r.Get("via") == id))
             throw new InvalidOperationException("Remove dependent jump routes first.");
         var keys = ConnectionDeletionKeys(id);

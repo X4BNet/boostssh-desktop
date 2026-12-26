@@ -13,12 +13,24 @@ internal static class Program
     {
         try
         {
-            if (args is ["--worker" or "--desktop", var pipe, var pid] && int.TryParse(pid, out int parent))
+            if (args is ["--wsl-agent", ..])
             {
-                using var link = Link.Connect(pipe, parent);
-                return args[0] == "--worker"
-                    ? Worker.Run(link, Paths.Root).GetAwaiter().GetResult()
-                    : Desktop(link);
+                if (!OperatingSystem.IsWindows() || args.Length != 1) return 2;
+                return AgentWsl.RelayAsync().GetAwaiter().GetResult();
+            }
+            // A malformed child launch must never activate a user's normal profile.
+            if (args is ["--worker" or "--desktop" or "--confirm", ..])
+            {
+                if (args is not [_, var pipe, var pid] || !int.TryParse(pid, out int parent) || parent <= 0 ||
+                    !pipe.StartsWith("BoostSSH.", StringComparison.Ordinal) ||
+                    !Guid.TryParseExact(pipe.AsSpan("BoostSSH.".Length), "N", out _)) return 2;
+                using var link = Link.Connect(pipe, parent, Environment.ProcessPath!);
+                return args[0] switch
+                {
+                    "--worker" => Worker.Run(link, Paths.Root).GetAwaiter().GetResult(),
+                    "--confirm" => BrokerConfirmation.Run(link),
+                    _ => Desktop(link, parent)
+                };
             }
             if (OperatingSystem.IsLinux())
             {
@@ -43,13 +55,18 @@ internal static class Program
             using var instance = platform.ClaimInstance(name, out bool first);
             if (!first)
             {
-                using var open = new NamedPipeClientStream(".", name, PipeDirection.Out, PipeOptions.CurrentUserOnly);
-                // The supervisor treats connecting as the launch request. It
-                // may already have closed the pipe by the time Connect returns.
+                using var open = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.CurrentUserOnly);
+                // The supervisor treats connecting as the launch request. A duplex
+                // handle allows .NET to verify the server owner on Windows.
                 open.Connect(5000);
                 return 0;
             }
-            try { return new Supervisor(name).Run().GetAwaiter().GetResult(); }
+            try
+            {
+                using var broker = BrokerConfirmation.Open(() => new Profiles(Paths.Root));
+                if (broker == null) return 1;
+                return new Supervisor(name, broker).Run().GetAwaiter().GetResult();
+            }
             finally { instance.ReleaseMutex(); }
         }
         catch (Exception ex)
@@ -61,8 +78,10 @@ internal static class Program
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static int Desktop(Link link)
+    private static int Desktop(Link link, int parent)
     {
+        using var broker = BrokerChannel.Connect(link, parent);
+        App.Control = broker;
         App.Hub = link;
         return AppBuilder.Configure<App>().UsePlatformDetect().StartWithClassicDesktopLifetime([]);
     }
