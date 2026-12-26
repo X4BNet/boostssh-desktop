@@ -30,11 +30,11 @@ public sealed class KubernetesWindowTests
         internal readonly KubernetesWindow Window;
         internal string? Config = KubeConfigTests.Config;
 
-        internal Fixture(RunQuery? run = null, bool seed = false)
+        internal Fixture(RunQuery? run = null, bool seed = false, Func<Task<Stream?>>? pick = null)
         {
             if (seed) new LocalProfiles(Folder.Root).Save([KubeConfigTests.Profile()]);
-            Window = new(Folder.Root, run,
-                () => Task.FromResult<Stream?>(Config == null ? null : new MemoryStream(Encoding.UTF8.GetBytes(Config))));
+            Window = new(Folder.Root, run, pick ??
+                (() => Task.FromResult<Stream?>(Config == null ? null : new MemoryStream(Encoding.UTF8.GetBytes(Config)))));
             Window.Show();
             Pump();
         }
@@ -257,6 +257,47 @@ public sealed class KubernetesWindowTests
         f.Click("Run");
         Assert.Contains("Unable", f.Status);
         Assert.DoesNotContain("sensitive", f.Status);
+    }
+
+    [AvaloniaFact]
+    public async Task PendingImportCannotOverlapAQueryOrApplyAfterCancellation()
+    {
+        var pending = new TaskCompletionSource<Stream?>();
+        int queries = 0, picks = 0;
+        using var f = new Fixture((_, _, _, _, _) =>
+        {
+            queries++;
+            return Task.FromResult("old output");
+        }, seed: true, pick: () => { picks++; return pending.Task; });
+        f.Click("Import");
+        Assert.False(f.Find<Button>("Run").IsEffectivelyEnabled);
+        Assert.False(f.Find<Button>("Import").IsEffectivelyEnabled);
+        f.Click("Run");
+        f.Click("Import");
+        Assert.Equal(0, queries);
+        Assert.Equal(1, picks);
+        f.Window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.None, null);
+        using var file = new MemoryStream(Encoding.UTF8.GetBytes(KubeConfigTests.Config));
+        pending.SetResult(file);
+        await Task.Yield();
+        Assert.True(f.Window.IsVisible);
+        Assert.False(file.CanRead);
+        Assert.Equal("Test profile", f.Find<TextBox>("Name").Text);
+        Assert.True(f.Find<Button>("Run").IsEffectivelyEnabled);
+        Assert.Contains("cancelled", f.Status);
+    }
+
+    [AvaloniaFact]
+    public async Task LateCompletionDoesNotPublishACancelledQuery()
+    {
+        var completion = new TaskCompletionSource<string>();
+        using var f = new Fixture((_, _, _, _, _) => completion.Task, seed: true);
+        f.Click("Run");
+        f.Click("Cancel");
+        completion.SetResult("late output");
+        await Task.Yield();
+        Assert.Empty(f.Output);
+        Assert.Contains("cancelled", f.Status);
     }
 
     [AvaloniaFact]
