@@ -271,6 +271,18 @@ public sealed class TerminalControlTests
     }
 
     [AvaloniaFact]
+    public void HorizontalWheelDoesNotScrollHistoryOrSendRemoteWheelDown()
+    {
+        using var f = new Fixture();
+        f.Display("local");
+        f.Window.MouseWheel(new(6, 6), new(1, 0));
+        f.Display("\e[?1002h\e[?1006h");
+        f.Window.MouseWheel(new(6, 6), new(-1, 0));
+        Assert.Empty(f.Read());
+        Assert.Empty(f.Scrolls);
+    }
+
+    [AvaloniaFact]
     public void DragSelectionAndRemoteMouseAreMutuallyExclusive()
     {
         using var f = new Fixture();

@@ -129,8 +129,8 @@ public sealed class TerminalEngine : IDisposable
         while (length > 0)
         {
             var last = line[length - 1];
-            // Keep colored blanks, including the backgrounds of status bars.
-            if (last.Attributes != AttributeData.Default || !(last.IsSpace() || last.IsEmpty())) break;
+            // Explicit spaces may separate words across a soft wrap, even on a cached row.
+            if (last.Attributes != AttributeData.Default || !last.IsEmpty()) break;
             length--;
         }
         for (int x = 0; x < length; ++x)

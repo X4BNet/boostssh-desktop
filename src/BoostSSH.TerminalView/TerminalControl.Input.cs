@@ -219,6 +219,7 @@ public sealed partial class TerminalControl
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
         base.OnPointerWheelChanged(e);
+        if (e.Delta.Y == 0) return;
         if (ForwardMouse(e, e.Delta.Y > 0 ? 64 : 65)) return;
         Scroll(3 * Math.Sign(e.Delta.Y));
         e.Handled = true;

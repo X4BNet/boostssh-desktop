@@ -7,6 +7,18 @@ namespace BoostSSH.Terminal.Tests;
 public sealed class TerminalEngineTests
 {
     [Fact]
+    public void CopyRetainsSpacesAcrossSoftWrapEvenWhenTheFirstRowWasCached()
+    {
+        using var terminal = new TerminalEngine(4, 4);
+        terminal.Feed("ls  "u8);
+        Assert.Equal("ls", terminal.Snapshot().VisibleText());
+        terminal.Feed("dir\r\nnext"u8);
+        var frame = terminal.Snapshot();
+        Assert.Equal("ls  dir\r\nnext", frame.Select(new(0, 0), new(3, 2)));
+        Assert.Equal("ls  dir", frame.Select(new(2, 1), new(0, 0)));
+    }
+
+    [Fact]
     public void WorkDirectoryAndMultibyteTextSurviveEveryByteBoundary()
     {
         foreach (string end in new[] { "\a", "\e\\" })

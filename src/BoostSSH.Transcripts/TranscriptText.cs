@@ -23,7 +23,13 @@ internal sealed class TranscriptText(Action<TranscriptEvent> emit)
         {
             decoder.Convert(input, buffer, finish, out int used, out int count, out complete);
             input = input[used..];
-            foreach (char c in buffer[..count]) Consume(c, time);
+            // The UTF-8 decoder emits complete scalars. Pass both halves of a pair together.
+            for (int i = 0; i < count;)
+            {
+                int length = char.IsHighSurrogate(buffer[i]) ? 2 : 1;
+                Consume(buffer.Slice(i, length), time);
+                i += length;
+            }
         } while (!complete);
         buffer.Clear();
         if (finish)
@@ -38,8 +44,9 @@ internal sealed class TranscriptText(Action<TranscriptEvent> emit)
         if (state == Escape.Normal && alternate.Count == 0) Line(false);
     }
 
-    private void Consume(char c, long time)
+    private void Consume(ReadOnlySpan<char> scalar, long time)
     {
+        char c = scalar[0];
         switch (state)
         {
             case Escape.String:
@@ -83,23 +90,34 @@ internal sealed class TranscriptText(Action<TranscriptEvent> emit)
         {
             case '\n': Line(true); break;
             case '\r': cursor = 0; break;
-            case '\b': cursor = Math.Max(0, cursor - 1); break;
+            case '\b':
+                if (cursor > 0)
+                {
+                    --cursor;
+                    if (char.IsLowSurrogate(line[cursor])) --cursor;
+                }
+                break;
             case '\t':
                 int spaces = 8 - cursor % 8;
-                while (spaces-- > 0) Put(' ', time);
+                while (spaces-- > 0) Put(" ", time);
                 break;
             default:
-                if (!char.IsControl(c)) Put(c, time);
+                if (!char.IsControl(c)) Put(scalar, time);
                 break;
         }
     }
 
-    private void Put(char c, long time)
+    private void Put(ReadOnlySpan<char> scalar, long time)
     {
-        if (cursor >= 8192) { Line(false); timestamp = time; }
-        if (cursor < line.Length) line[cursor] = c;
-        else line.Append(c);
-        ++cursor;
+        if (cursor + scalar.Length > 8192) { Line(false); timestamp = time; }
+        foreach (char c in scalar)
+        {
+            if (cursor < line.Length) line[cursor] = c;
+            else line.Append(c);
+            ++cursor;
+        }
+        // An overwrite ending halfway through the previous scalar also replaces its low half.
+        if (cursor < line.Length && char.IsLowSurrogate(line[cursor])) line.Remove(cursor, 1);
     }
 
     private void Command(char command, string args, long time)

@@ -26,6 +26,32 @@ internal sealed class Folder : IDisposable
 public sealed class TranscriptTests
 {
     [Fact]
+    public void ProjectionKeepsSupplementaryCharactersTogetherAtTheLineLimit()
+    {
+        List<TranscriptEvent> events = [];
+        var text = new TranscriptText(events.Add);
+        string prefix = new('x', 8191);
+        text.Accept(Encoding.UTF8.GetBytes(prefix), 1);
+        foreach (byte b in "🙂!"u8) text.Accept([b], 2);
+        text.Accept([], 3, true);
+        Assert.Equal([new TranscriptEvent(1, "OUTPUT", prefix), new TranscriptEvent(2, "OUTPUT", "🙂!")], events);
+    }
+
+    [Theory]
+    [InlineData("🙂\rX\e[K", "X")]
+    [InlineData("🙂\bX", "X")]
+    [InlineData("🙂\rX", "X")]
+    [InlineData("A🙂B\r🙂", "🙂B")]
+    [InlineData("🙂\b\e[K\n", "")]
+    public void ProjectionOverwritesWholeUnicodeCharacters(string input, string expected)
+    {
+        List<TranscriptEvent> events = [];
+        var text = new TranscriptText(events.Add);
+        text.Accept(Encoding.UTF8.GetBytes(input), 1, true);
+        Assert.Equal(expected, Assert.Single(events).Text);
+    }
+
+    [Fact]
     public void ProjectorHandlesSplitUtf8ReturnBackspaceTabsAndControlStrings()
     {
         List<TranscriptEvent> events = [];
