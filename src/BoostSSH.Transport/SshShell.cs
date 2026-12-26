@@ -172,6 +172,15 @@ public sealed partial class SshShell : IAsyncDisposable
         terminal = new Channel(this, terminal: true);
         nint channel = terminal.Handle;
         await RequestAsync(() => ssh_channel_open_session(channel), "Open SSH channel", token);
+        if (options.ForwardedAgent is { } agent)
+        {
+            lock (gate)
+            {
+                forwarding = new AgentForwarding(this, agent);
+                forwarding.Install();
+            }
+            await RequestAsync(() => ssh_channel_request_auth_agent(channel), "Request agent forwarding", token);
+        }
         await RequestAsync(() => ssh_channel_request_pty_size(channel, options.TerminalType,
             options.Columns, options.Rows), "Request terminal", token);
         await RequestAsync(() => ssh_channel_request_shell(channel), "Start shell", token);
@@ -298,12 +307,14 @@ public sealed partial class SshShell : IAsyncDisposable
         {
             if (session == 0) return;
             active = [.. forwards];
+            forwarding?.Stop();
             terminal?.Dispose();
             input?.Dispose();
             ssh_disconnect(session);
             ssh_free(session);
             session = 0;
         }
+        if (forwarding != null) await forwarding.ReleaseAsync().ConfigureAwait(false);
         foreach (var listener in active) await listener.DisposeAsync().ConfigureAwait(false);
         if (upstream is not null) await upstream.DisposeAsync().ConfigureAwait(false);
     }

@@ -13,7 +13,11 @@ $marker = Join-Path $root 'boostssh-vcpkg-version'
 $archive = Join-Path $cache "$version.tar.gz"
 $exe = Join-Path $root 'vcpkg.exe'
 $triplet = $RuntimeIdentifier.Substring(4) + '-boostssh'
-$installed = Join-Path $root "installed/$triplet"
+$patch = Join-Path $PSScriptRoot 'patches/libssh-client-agent.patch'
+$patchHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $patch).Hash
+# Keep the old, unpatched classic-mode install from satisfying this request.
+$installRoot = Join-Path $cache ('i-' + $patchHash.Substring(0, 12))
+$installed = Join-Path $installRoot $triplet
 $output = Join-Path $PSScriptRoot "out/$RuntimeIdentifier"
 $overlay = Join-Path $PSScriptRoot 'triplets'
 $priorRoot = $env:VCPKG_ROOT
@@ -37,7 +41,20 @@ try {
         $version | Set-Content -LiteralPath $marker -Encoding ascii
     }
 
-    & $exe install --classic "--overlay-triplets=$overlay" "libssh[core,zlib]:$triplet"
+    # Start from the checksum-pinned port, preserving its own patches and archive hash.
+    $port = Join-Path $cache 'ports/libssh'
+    New-Item -ItemType Directory -Force -Path $port | Out-Null
+    Get-ChildItem -LiteralPath (Join-Path $root 'ports/libssh') -File |
+        Copy-Item -Destination $port -Force
+    Copy-Item -LiteralPath $patch -Destination $port -Force
+    $recipe = Join-Path $port 'portfile.cmake'
+    $cmake = Get-Content -LiteralPath $recipe -Raw
+    $lastPatch = 'android-glob-tilde.diff'
+    if (!$cmake.Contains($lastPatch)) { throw 'Review the updated libssh patch list.' }
+    $cmake.Replace($lastPatch, "$lastPatch`n        libssh-client-agent.patch") |
+        Set-Content -LiteralPath $recipe -NoNewline -Encoding utf8
+    & $exe install --classic "--overlay-triplets=$overlay" "--overlay-ports=$port" `
+        "--x-install-root=$installRoot" "libssh[core,zlib]:$triplet"
     if ($LASTEXITCODE -ne 0) { throw "libssh build for $RuntimeIdentifier failed." }
     $binary = Join-Path $installed 'bin/ssh.dll'
     if (!(Test-Path -LiteralPath $binary)) { throw "Missing $binary" }
@@ -68,6 +85,8 @@ try {
         "=== $port ==="
         Get-Content -LiteralPath (Join-Path $installed "share/$port/copyright") -Raw
     }
+    $notices += "libssh 0.12.2 modified by BoostSSH for client-only agent forwarding. Patch SHA-256 $patchHash"
+    $notices += 'Source: https://github.com/X4BNet/boostssh-desktop/tree/main/native/patches'
     $notices += '=== mosh-rs v0.2.0, unmodified mosh-client.exe ==='
     $notices += 'Source: https://github.com/Arunjay4213/mosh-rs/tree/v0.2.0'
     $notices += Get-Content -LiteralPath (Join-Path $cache "$moshBase/LICENSE") -Raw

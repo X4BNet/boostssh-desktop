@@ -8,6 +8,7 @@ import stat
 import sys
 import threading
 import time
+from contextlib import ExitStack
 
 import paramiko
 
@@ -92,6 +93,11 @@ def accept_channels(server, peer):
 class Peer(paramiko.ServerInterface):
     def __init__(self):
         self.forwarded = set()
+        self.requested_agent = False
+
+    def check_channel_forward_agent_request(self, channel):
+        self.requested_agent = not hasattr(self, "initial")
+        return self.requested_agent
 
     def check_channel_direct_tcpip_request(self, chanid, origin, destination):
         if destination != ("fixture.local", 9001):
@@ -102,7 +108,7 @@ class Peer(paramiko.ServerInterface):
     def get_allowed_auths(self, username):
         if mode in ("repeat", "too-many"):
             return "keyboard-interactive"
-        return {"challenge": "keyboard-interactive", "key": "publickey",
+        return {"challenge": "keyboard-interactive", "key": "publickey", "agent-login": "publickey",
                 "key-challenge": "publickey,keyboard-interactive",
                 "two": "publickey,password"}.get(mode, "password")
 
@@ -167,6 +173,61 @@ class Peer(paramiko.ServerInterface):
         return True
 
 
+def verify_forwarded_login(agent_channel):
+    # Connect an isolated pair of SSH transports entirely within this process.
+    # The destination accepts only client_key. The outer PTY uses a password.
+    agent = paramiko.agent.AgentSSH()
+    agent._connect(agent_channel)
+    first, second = socket.socketpair()
+    with first, second, paramiko.Transport(first) as target, paramiko.Transport(second) as client:
+        target.add_server_key(host_key)
+        target.start_server(event=threading.Event(), server=Peer())
+        client.start_client(timeout=4)
+        assert client.get_remote_server_key() == host_key
+        client.auth_publickey("test", agent.get_keys()[0])
+        assert client.is_authenticated()
+
+
+def agent_test(server, data):
+    def open_agent():
+        stream = server.open_channel("auth-agent@openssh.com", timeout=4)
+        stream.settimeout(5)
+        return stream
+
+    held = 0
+    try:
+        with ExitStack() as stack:
+            if data == b"agent-limit":
+                for _ in range(8):
+                    stack.enter_context(open_agent())
+                    held += 1
+            stream = stack.enter_context(open_agent())
+            if data == b"agent-login":
+                probe = paramiko.agent.AgentSSH()
+                probe._conn = stream
+                assert probe._send_message(bytes([27]))[0] == 28
+                assert probe._send_message(bytes([17]))[0] == 5
+                verify_forwarded_login(stream)
+                return b"authenticated\n"
+            if data == b"agent-large":
+                stream.sendall((262145).to_bytes(4, "big"))
+            elif data == b"agent-short":
+                stream.sendall(bytes([0, 0, 0, 3, 11]))
+                stream.shutdown_write()
+            elif data == b"agent-query":
+                stream.sendall(bytes([0, 0]))
+                stream.sendall(bytes([0, 1, 11]))
+            else:
+                return b"open\n"
+            return b"closed\n" if not stream.recv(1) else b"unexpected reply\n"
+    except paramiko.ChannelException as error:
+        if error.code == paramiko.OPEN_FAILED_ADMINISTRATIVELY_PROHIBITED:
+            if data == b"agent-limit":
+                return f"denied after {held}\n".encode("ascii")
+            return b"denied\n"
+        raise
+
+
 with socket.socket() as listener:
     listener.bind(("127.0.0.1", 0))
     listener.listen(1)
@@ -216,6 +277,17 @@ with socket.socket() as listener:
                 data = channel.recv(65536)
                 if not data:
                     break
+                if mode == "agent" and data.startswith(b"agent-"):
+                    if data == b"agent-info":
+                        channel.sendall(b"before pty\n" if peer.requested_agent else b"off\n")
+                    elif data == b"agent-eof":
+                        channel.shutdown_write()
+                        # The shell ended. The existing SFTP channel remains usable.
+                        outcome = agent_test(server, b"agent-open").decode("ascii").strip()
+                        files["/" + outcome] = b"result"
+                    else:
+                        channel.sendall(agent_test(server, data))
+                    continue
                 if data == b"close-only":
                     channel.shutdown_write()
                     channel.recv(1)

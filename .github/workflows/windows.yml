@@ -61,7 +61,7 @@ jobs:
         id: deps
         with:
           path: native/out/${{ matrix.rid }}
-          key: native-v1-${{ matrix.rid }}-${{ hashFiles('native/*.cmake', 'native/triplets/**', 'native/Build-Libssh.ps1') }}
+          key: native-v2-${{ matrix.rid }}-${{ hashFiles('native/*.cmake', 'native/triplets/**', 'native/patches/**', 'native/Build-Libssh.ps1') }}
       - name: Compile dependencies for the target CPU
         if: steps.deps.outputs.cache-hit != 'true'
         run: ./native/Build-Libssh.ps1 -RuntimeIdentifier ${{ matrix.rid }}

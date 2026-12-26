@@ -67,6 +67,20 @@ internal static unsafe partial class LibSsh
     [LibraryImport(Library)]
     internal static partial int ssh_userauth_publickey(nint session, nint user, nint key);
     [LibraryImport(Library)]
+    internal static partial int ssh_userauth_agent(nint session, nint user);
+    [LibraryImport(Library, EntryPoint = "ssh_set_agent_socket")]
+    private static partial int WindowsAgentSocket(nint session, nint socket);
+    [LibraryImport(Library, EntryPoint = "ssh_set_agent_socket")]
+    private static partial int LinuxAgentSocket(nint session, int socket);
+    internal static int SetAgentSocket(nint session, nint socket) => OperatingSystem.IsLinux()
+        ? LinuxAgentSocket(session, checked((int)socket)) : WindowsAgentSocket(session, socket);
+    [LibraryImport("libc", SetLastError = true)]
+    internal static partial int socketpair(int family, int type, int protocol, int* pair);
+    [LibraryImport(Library)]
+    internal static partial int ssh_set_callbacks(nint session, nint callbacks);
+    [LibraryImport(Library)]
+    internal static partial int ssh_set_channel_callbacks(nint channel, nint callbacks);
+    [LibraryImport(Library)]
     internal static partial int ssh_pki_import_privkey_base64(nint data, nint passphrase, nint callback, nint state, out nint key);
     [LibraryImport(Library)]
     internal static partial int ssh_userauth_kbdint(nint session, nint user, nint submethods);
@@ -92,6 +106,10 @@ internal static unsafe partial class LibSsh
     internal static partial int ssh_channel_request_pty_size(nint channel, string term, int columns, int rows);
     [LibraryImport(Library)]
     internal static partial int ssh_channel_request_shell(nint channel);
+    [LibraryImport(Library)]
+    internal static partial int ssh_channel_request_auth_agent(nint channel);
+    [LibraryImport(Library)]
+    internal static partial int ssh_channel_poll(nint channel, int stderr);
     [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial int ssh_channel_request_exec(nint channel, string command);
     [LibraryImport(Library)]

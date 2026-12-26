@@ -86,6 +86,8 @@ public sealed partial class SshShell
                 // libssh reports socket errors on its next read, including an abrupt close.
                 int* events = stackalloc int[11];
                 WSAEnumNetworkEvents(WindowsSocket(Owner.session), ready.SafeWaitHandle, events);
+                // Service agent opens even while the terminal reader is applying backpressure.
+                Owner.forwarding?.Pump();
                 Wake();
             }
         }

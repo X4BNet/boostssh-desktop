@@ -1,0 +1,70 @@
+--- a/src/messages.c
++++ b/src/messages.c
+@@ -392,13 +392,41 @@
+     return SSH_AGAIN;
+ }
+ 
++#else
++/* Keep client-side channel refusal identical to the server.c implementation. */
++static int ssh_message_channel_request_open_reply_default(ssh_message msg) {
++    int rc;
++
++    SSH_LOG(SSH_LOG_FUNCTIONS, "Refusing a channel");
++
++    rc = ssh_buffer_pack(msg->session->out_buffer,
++                         "bdddd",
++                         SSH2_MSG_CHANNEL_OPEN_FAILURE,
++                         msg->channel_request_open.sender,
++                         SSH2_OPEN_ADMINISTRATIVELY_PROHIBITED,
++                         0,    /* reason is empty string */
++                         0);   /* language string */
++    if (rc != SSH_OK){
++        ssh_set_error_oom(msg->session);
++        return SSH_ERROR;
++    }
++
++    rc = ssh_packet_send(msg->session);
++    return rc;
++}
++#endif /* WITH_SERVER */
++
+ static int ssh_reply_channel_open_request(ssh_message msg, ssh_channel channel)
+ {
+     if (channel != NULL) {
+         return ssh_message_channel_request_open_reply_accept_channel(msg, channel);
+     }
+ 
++#ifdef WITH_SERVER
+     ssh_message_reply_default(msg);
++#else
++    ssh_message_channel_request_open_reply_default(msg);
++#endif
+ 
+     return SSH_OK;
+ }
+@@ -440,6 +468,7 @@
+     return rc;
+ }
+ 
++#ifdef WITH_SERVER
+ /** @internal
+  * Executes the callbacks defined in session->server_callbacks, out of an ssh_message
+  * I don't like ssh_message interface but it works.
+@@ -510,6 +539,17 @@
+      */
+     ret = ssh_execute_server_callbacks(session, message);
+     if (ret == SSH_OK) {
++        SSH_MESSAGE_FREE(message);
++        return;
++    }
++#else
++    /* A forwarded agent is a client feature. Leave all unrelated messages
++     * in the regular client queue, including forwarded-tcpip. */
++    if (message->type == SSH_REQUEST_CHANNEL_OPEN &&
++        message->channel_request_open.type == SSH_CHANNEL_AUTH_AGENT) {
++        if (ssh_execute_client_request(session, message) == SSH_AGAIN) {
++            ssh_message_channel_request_open_reply_default(message);
++        }
+         SSH_MESSAGE_FREE(message);
+         return;
+     }

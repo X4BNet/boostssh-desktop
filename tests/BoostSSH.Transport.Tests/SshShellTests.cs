@@ -4,7 +4,7 @@ using System.Net.Sockets;
 
 namespace BoostSSH.Transport.Tests;
 
-public sealed class SshShellTests
+public sealed partial class SshShellTests
 {
     private sealed class Prompts : ISshPrompts
     {

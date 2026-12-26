@@ -8,7 +8,7 @@ public sealed partial class SshShell
     private async Task AuthenticateAsync(SshOptions options, ISshPrompts prompts, CancellationToken token)
     {
         int result = await AuthAsync(() => ssh_userauth_none(session, 0), token);
-        bool useKey = options.PrivateKey != null || options.PrivateKeyPath != null;
+        bool useKey = options.LoginAgent != null || options.PrivateKey != null || options.PrivateKeyPath != null;
         int attempted = 0;
         while (result != 0)
         {
@@ -17,7 +17,9 @@ public sealed partial class SshShell
             if (useKey && (offered & PublicKey) != 0)
             {
                 attempted |= PublicKey;
-                result = await AuthenticateKeyAsync(options, prompts, token);
+                result = options.LoginAgent is { } agent
+                    ? await AuthenticateAgentAsync(agent, options.Username, token)
+                    : await AuthenticateKeyAsync(options, prompts, token);
             }
             else if ((!useKey || result == AuthPartial) && (offered & Password) != 0)
             {

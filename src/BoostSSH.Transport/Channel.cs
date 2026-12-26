@@ -9,13 +9,15 @@ public sealed partial class SshShell
     {
         private readonly SshShell owner;
         private readonly bool terminal;
+        private readonly CancellationToken authorization;
         private readonly SemaphoreSlim writeGate = new(1, 1);
         private nint pointer;
 
-        internal Channel(SshShell owner, bool terminal = false)
+        internal Channel(SshShell owner, bool terminal = false, CancellationToken authorization = default)
         {
             this.owner = owner;
             this.terminal = terminal;
+            this.authorization = authorization;
             lock (owner.gate)
             {
                 ObjectDisposedException.ThrowIf(owner.session == 0, owner);
@@ -48,7 +50,11 @@ public sealed partial class SshShell
                     bool progressed;
                     try { count = ReadFromChannel(buffer.Span); }
                     finally { progressed = readiness.DispatchBufferedPackets(); }
-                    if (count == Eof) return 0;
+                    if (count == Eof)
+                    {
+                        if (terminal) owner.forwarding?.Stop();
+                        return 0;
+                    }
                     if (count > 0) return count;
                     // Reading stderr may have queued stdout after we checked it.
                     if (progressed) continue;
@@ -91,6 +97,9 @@ public sealed partial class SshShell
 
         private unsafe int WriteToChannel(ReadOnlySpan<byte> data)
         {
+            // Recheck under the same gate that revokes the terminal's agent permission.
+            // An earlier cancellation check can race while waiting for this channel.
+            authorization.ThrowIfCancellationRequested();
             fixed (byte* address = data)
             {
                 int count = ssh_channel_write(Handle, address, (uint)Math.Min(data.Length, 32768));
