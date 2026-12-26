@@ -864,6 +864,30 @@ public sealed class AccountTests
     }
 
     [Fact]
+    public async Task ManualSyncConsumesPendingEditsWithoutASecondAutomaticRequest()
+    {
+        using var profile = new ProfileFixture();
+        using var drive = new TestDrive();
+        using var transport = new HttpClient(drive, false);
+        using var account = new Account(profile.Store);
+        int calls = 0;
+        account.ClientFactory = (_, checkpoint) =>
+        {
+            Interlocked.Increment(ref calls);
+            return new DriveSyncClient(transport, checkpoint);
+        };
+        await account.Run(true, _ => Task.FromResult<(DriveVault?, string)?>((null, Code())));
+        account.Edit(state => state.Upsert(new SyncedGroup(Id(), "A")));
+        account.Edit(state => state.Upsert(new SyncedGroup(Id(), "B")));
+        await account.Run(true, null);
+        Assert.False(account.State.HasPendingChanges);
+        int afterSync = Volatile.Read(ref calls);
+        // Wait beyond the normal five-second debounce period.
+        await Task.Delay(TimeSpan.FromSeconds(6), Token);
+        Assert.Equal(afterSync, Volatile.Read(ref calls));
+    }
+
+    [Fact]
     public async Task SerializedSyncCheckpointsAndRetrySurviveRestart()
     {
         using var profile = new ProfileFixture();
