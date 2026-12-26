@@ -16,6 +16,7 @@ public sealed class TranscriptWindow : Window
     private const int PageSize = 200;
     private readonly string root;
     private readonly Func<Task<HttpClient>>? drive;
+    internal Func<Guid?, string, CancellationToken, Task<TranscriptDrive.Outcome>>? BrokerTransfer { get; init; }
     private readonly CancellationTokenSource closing = new();
     private readonly CheckBox enabled = NameControl(new CheckBox { Content = "Record SSH output" }, "Enabled", "Record SSH output");
     private readonly CheckBox encrypt = NameControl(new CheckBox { Content = "Encrypt with a passphrase" }, "Encrypt", "Encrypt with a passphrase");
@@ -391,9 +392,10 @@ public sealed class TranscriptWindow : Window
         string phrase = password.Text ?? "";
         password.Text = "";
         var selected = sessions.SelectedItem as Recording;
-        var client = new TranscriptDrive(await drive!());
-        var result = await Task.Run(async () =>
+        var result = BrokerTransfer != null ? await BrokerTransfer(send ? selected!.Id : null, phrase, closing.Token)
+            : await Task.Run(async () =>
         {
+            var client = new TranscriptDrive(await drive!());
             using var store = new TranscriptStore(root);
             return send ? await client.UploadAsync(store, selected!.Id, closing.Token)
                         : await client.RestoreAsync(store, phrase, closing.Token);

@@ -57,6 +57,7 @@ internal sealed partial class App
 
     internal bool ValidatePin(string pin)
     {
+        if (Store.Broker != null) return Store.Broker.Call<bool>("unlock", pin);
         var code = Store.Get<LockCode>("pin");
         if (code == null) return true;
         bool accepted = code.Verify(pin, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), out var next);
@@ -67,6 +68,7 @@ internal sealed partial class App
     private async Task Unlock()
     {
         if (Store.Get<LockCode>("pin") == null || unlocking != null) return;
+        Store.Broker?.Call<bool>("lock");
         var wait = unlocking = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         // Hide the root content of each window, including owned dialogs, while preserving view state.
         var surfaces = lifetime.Windows.Select(x => x.Content).OfType<Control>().Where(c => c.IsVisible).ToArray();
@@ -140,7 +142,16 @@ internal sealed partial class Launcher
     private async void Logs()
     {
         var owner = OwnedWindows.LastOrDefault() ?? this;
-        try { await Transcripts.TranscriptWindow.OpenAsync(owner, Paths.Root, Account.TranscriptClient); }
+        try
+        {
+            if (Account.Broker is not { } broker)
+                await Transcripts.TranscriptWindow.OpenAsync(owner, Paths.Root, Account.TranscriptClient);
+            else await new Transcripts.TranscriptWindow(Paths.Root, Account.TranscriptClient)
+            {
+                BrokerTransfer = (id, phrase, ct) => broker.Request<Transcripts.TranscriptDrive.Outcome>(
+                    "transcript", new TransferRequest(id, phrase), ct)
+            }.ShowDialog(owner);
+        }
         catch (Exception e) { await Warn(owner, Account.Failure(e)); }
     }
 }

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -65,9 +66,11 @@ internal sealed record SavedKey(string Algorithm, string Value);
 /// are encrypted for this user before crossing the SQLite boundary.</summary>
 internal sealed class Profiles : IDisposable
 {
-    private readonly SqliteConnection db;
-    private readonly FileStream lease;
-    private readonly ProfileProtection protection;
+    private readonly SqliteConnection db = null!;
+    private readonly FileStream lease = null!;
+    private readonly ProfileProtection protection = null!;
+    internal BrokerChannel? Broker { get; }
+    internal Profiles(BrokerChannel broker) => Broker = broker;
 
     public Profiles(string root)
     {
@@ -90,8 +93,14 @@ internal sealed class Profiles : IDisposable
     public static string TrustKey(string host, int port) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{host.ToLowerInvariant()}:{port}")));
 
+    [MethodImpl(MethodImplOptions.Synchronized)]
     public T? Get<T>(string key) where T : class
     {
+        if (Broker != null)
+        {
+            var bytes = Broker.Call<byte[]?>("setting.read", key);
+            return bytes == null ? null : JsonSerializer.Deserialize<T>(bytes);
+        }
         using var read = db.CreateCommand();
         read.CommandText = "SELECT data FROM settings WHERE k=$k";
         read.Parameters.AddWithValue("$k", key);
@@ -101,8 +110,14 @@ internal sealed class Profiles : IDisposable
         finally { if (typeof(T) != typeof(byte[])) CryptographicOperations.ZeroMemory(plain); }
     }
 
+    [MethodImpl(MethodImplOptions.Synchronized)]
     public void Set<T>(string key, T value) where T : class
     {
+        if (Broker != null)
+        {
+            Broker.Call<bool>("setting.write", new ProfileSetting(key, JsonSerializer.SerializeToUtf8Bytes(value)));
+            return;
+        }
         byte[] plain = value as byte[] ?? JsonSerializer.SerializeToUtf8Bytes(value);
         try
         {
@@ -115,13 +130,16 @@ internal sealed class Profiles : IDisposable
         finally { if (value is not byte[]) CryptographicOperations.ZeroMemory(plain); }
     }
 
+    [MethodImpl(MethodImplOptions.Synchronized)]
     public void Remove(string key)
     {
+        if (Broker != null) { Broker.Call<bool>("setting.write", new ProfileSetting(key)); return; }
         using var cmd = db.CreateCommand();
         cmd.CommandText = "DELETE FROM settings WHERE k=$k";
         cmd.Parameters.AddWithValue("$k", key);
         cmd.ExecuteNonQuery();
     }
 
-    public void Dispose() { protection?.Dispose(); db.Dispose(); lease.Dispose(); }
+    [MethodImpl(MethodImplOptions.Synchronized)]
+    public void Dispose() { protection?.Dispose(); db?.Dispose(); lease?.Dispose(); }
 }

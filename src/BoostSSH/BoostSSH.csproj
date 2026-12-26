@@ -29,6 +29,8 @@
     <PackageReference Include="Google.Apis.Auth" Version="1.80.0" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
     <ProjectReference Include="../BoostSSH.Protection/BoostSSH.Protection.csproj" />
+    <PackageReference Include="SSH.NET" Version="2026.0.1" />
+    <EmbeddedResource Include="../../assets/agent/boostssh-agent.py" LogicalName="BoostSSH.Agent.Wsl" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\BoostSSH.TerminalView\BoostSSH.TerminalView.csproj" />

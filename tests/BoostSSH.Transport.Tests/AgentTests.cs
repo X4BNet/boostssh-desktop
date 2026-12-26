@@ -180,6 +180,10 @@ public sealed partial class SshShellTests
         Assert.Equal(262144, SshShell.AgentPacketSize(262144));
         Assert.Throws<InvalidDataException>(() => SshShell.AgentPacketSize(0));
         Assert.Throws<InvalidDataException>(() => SshShell.AgentPacketSize(262145));
+        SshShell.ValidateLoginQuery([11]);
+        Assert.Throws<InvalidDataException>(() => SshShell.ValidateLoginQuery([]));
+        Assert.Throws<InvalidDataException>(() => SshShell.ValidateLoginQuery([11, 0]));
+        Assert.Throws<InvalidDataException>(() => SshShell.ValidateLoginQuery([13]));
         byte[] label = Field("example"u8);
         byte[] key = [..Field("ssh-ed25519"u8), ..Field(new byte[32])];
         byte[] reply = [12, 0, 0, 0, 1, ..Field(key), ..label];

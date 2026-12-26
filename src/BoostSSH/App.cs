@@ -15,6 +15,7 @@ namespace BoostSSH;
 internal sealed partial class App : Application
 {
     internal static Link Hub = null!;
+    internal static BrokerChannel? Control;
     internal Profiles Store { get; private set; } = null!;
     internal Account Account { get; private set; } = null!;
     internal Preferences Options { get; private set; } = new();
@@ -58,7 +59,8 @@ internal sealed partial class App : Application
         {
             var profiles = OperatingSystem.IsLinux()
                 ? await Task.Run(() => new Profiles(Paths.Root))
-                : new Profiles(Paths.Root);
+                : new Profiles(Control ?? throw new InvalidOperationException("The credential broker is unavailable."));
+            Control?.Listen(FromBroker);
             try { InitializeProfile(profiles); }
             catch { profiles.Dispose(); throw; }
         }
@@ -73,6 +75,7 @@ internal sealed partial class App : Application
         syncTimer.Start();
         await Unlock();
         if (quitting) return;
+        Account.RefreshBroker();
         WatchLock();
         _ = Account.BackgroundSync();
         ReadMessages();
@@ -292,7 +295,7 @@ internal sealed partial class App : Application
 
     internal void Open(SyncedConnection p, string? keyFile, SyncedIdentity? identity, string? startup, Guid? group = null,
         IReadOnlyList<SyncedConnection>? available = null, IReadOnlyList<SyncedIdentity>? identities = null,
-        ForwardTarget[]? forwards = null)
+        ForwardTarget[]? forwards = null, string? collection = null)
     {
         if (Account.State.BlockedConnections.Contains(p.Id)) throw new InvalidOperationException("Resolve this connection’s sync conflicts before connecting.");
         var route = Route(p, available ?? Account.State.Connections);
@@ -302,6 +305,15 @@ internal sealed partial class App : Application
         {
             group = Windows.Values.FirstOrDefault(x => x.IsVisible)?.Group;
             if (group == null && pendingGroups.Count != 0) group = pendingGroups.Values.First();
+        }
+        if (Account.Broker is { } broker)
+        {
+            var placement = new Placement(group ?? Guid.NewGuid(), Active: true);
+            var request = new LoginRequest(id, p, Account.Revision, startup, forwards, collection);
+            string ticket = broker.Call<string>("issue", request);
+            pendingGroups.Add(id, placement.Group);
+            Send(new(Op.Open, id, ticket, Place: placement));
+            return;
         }
         var jumps = route.Select((hop,index) =>
         {

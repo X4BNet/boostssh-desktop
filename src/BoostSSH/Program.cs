@@ -13,12 +13,13 @@ internal static class Program
     {
         try
         {
+            if (OperatingSystem.IsWindows() && args is ["--wsl-agent"]) return AgentWsl.RelayAsync().GetAwaiter().GetResult();
             if (args is ["--worker" or "--desktop", var pipe, var pid] && int.TryParse(pid, out int parent))
             {
                 using var link = Link.Connect(pipe, parent);
                 return args[0] == "--worker"
                     ? Worker.Run(link, Paths.Root).GetAwaiter().GetResult()
-                    : Desktop(link);
+                    : Desktop(link, parent);
             }
             if (OperatingSystem.IsLinux())
             {
@@ -49,7 +50,11 @@ internal static class Program
                 open.Connect(5000);
                 return 0;
             }
-            try { return new Supervisor(name).Run().GetAwaiter().GetResult(); }
+            try
+            {
+                using var broker = OperatingSystem.IsWindows() ? new CredentialBroker(new Profiles(Paths.Root)) : null;
+                return new Supervisor(name, broker).Run().GetAwaiter().GetResult();
+            }
             finally { instance.ReleaseMutex(); }
         }
         catch (Exception ex)
@@ -61,8 +66,10 @@ internal static class Program
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static int Desktop(Link link)
+    private static int Desktop(Link link, int parent)
     {
+        using var broker = OperatingSystem.IsWindows() ? BrokerChannel.Connect(link, parent) : null;
+        App.Control = broker;
         App.Hub = link;
         return AppBuilder.Configure<App>().UsePlatformDetect().StartWithClassicDesktopLifetime([]);
     }

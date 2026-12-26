@@ -450,8 +450,14 @@ internal sealed partial class Launcher : Window
         var font = Across(Label("Terminal font size"), size, "*,135");
         foreach (Control c in new Control[] { tabs, compact, ask, pq, dark, font })
             body.Children.Add(c);
-        body.Children.Add(Row(Action("Security…", "Security", () => Security(dialog)),
-            Action("Logs", "Logs", Logs)));
+        var safety = Row(Action("Security…", "Security", () => Security(dialog)), Action("Logs", "Logs", Logs));
+        if (Account.Broker != null)
+            safety.Children.Add(Action("SSH agent…", "SshAgent", async () =>
+            {
+                try { await AgentWindows.Settings(dialog, Account); }
+                catch (Exception ex) { await Warn(dialog, ex.Message); }
+            }));
+        body.Children.Add(safety);
         body.Children.Add(UiDivider());
         body.Children.Add(Section("Encrypted backup files"));
         body.Children.Add(Row(Action("Import…", "Import", () => Backup(dialog, false)),
@@ -539,13 +545,12 @@ internal sealed partial class Launcher : Window
             {
                 if (await Ask(owner, "Encrypted backup", "Repeat file passphrase", true) != password)
                     throw new InvalidDataException("The passphrases do not match.");
-                await AtomicFile.Write(file, stream => LocalBackup.ExportAsync(Account.State, stream, password), true);
+                await Account.Backup(file, password, true);
             }
             else
             {
                 if (await Choose(owner, "Import", "Merge saved connections and credentials with this profile?", "Import", "Cancel") != "Import") return;
-                await using var input = File.OpenRead(file);
-                await Account.Import(input, password);
+                await Account.Backup(file, password, false);
             }
             await Warn(owner, export ? "Backup saved." : "Backup imported.");
         }

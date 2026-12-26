@@ -1,0 +1,328 @@
+using System.Text.Json;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using BoostSSH.Sync;
+
+namespace BoostSSH.Tests;
+
+// Use the production broker channel with a synthetic responder. No real
+// profile, external agent listener, shell launch, clipboard or export.
+public sealed class AgentWindowsTests
+{
+    private sealed class Fixture : IDisposable
+    {
+        // Real links are initialized before Avalonia starts. Never capture
+        // its UI context for the pipe writer which services synchronous calls.
+        private readonly PipePair pair;
+        private readonly BrokerChannel server;
+        internal readonly BrokerChannel Api;
+        internal readonly Profiles Profiles;
+        internal readonly Window Owner = new();
+        internal readonly Account Account;
+        internal AgentIdentity[] Keys;
+        internal AgentSettings Config = AgentSettings.Default;
+        internal RequestForwarding? Asked;
+        internal ForwardGrant? Grant;
+        internal ExportAliases? Export;
+        internal volatile bool Shell;
+        internal string? Failure;
+        internal int Saves;
+        internal readonly SyncState State = SyncState.CreateLocal();
+        private long revision;
+
+        public Fixture(int count = 2)
+        {
+            var context = SynchronizationContext.Current;
+            SynchronizationContext.SetSynchronizationContext(null);
+            try { pair = new PipePair(); }
+            finally { SynchronizationContext.SetSynchronizationContext(context); }
+            Keys = Enumerable.Range(1, count).Select(i =>
+                new AgentIdentity(Guid.NewGuid().ToString(), "Synthetic key " + i, "SHA256:fixture" + i)).ToArray();
+            foreach (var key in Keys) State.Upsert(new SyncedIdentity(key.Id, key.Label, "operator"));
+            server = new(pair.A);
+            Api = new(pair.B);
+            server.Listen((method, data) => Task.FromResult(Respond(method, data)));
+            Api.Listen((_, _) => throw new InvalidDataException());
+            Profiles = new(Api);
+            Account = new(Profiles);
+            Owner.Show();
+        }
+
+        internal SyncedConnection Add(string? via = null, string protocol = "ssh", bool linked = true)
+        {
+            var target = new SyncedConnection(Guid.NewGuid().ToString(), "Example", "example.invalid",
+                Username: "operator", Protocol: protocol, IdentityId: linked ? Keys[0].Id : null, ViaId: via);
+            State.Upsert(target);
+            Account.RefreshBroker();
+            return target;
+        }
+
+        private object? Respond(string op, JsonElement json)
+        {
+            if (Failure == op) throw new InvalidOperationException("Test decline");
+            switch (op)
+            {
+                case "setting.read": return null;
+                case "agent.get": return Config;
+                case "agent.keys": return Keys;
+                case "agent.save":
+                    Config = json.Deserialize<AgentSettings>()!;
+                    Interlocked.Increment(ref Saves);
+                    return Config;
+                case "aliases":
+                    Export = json.Deserialize<ExportAliases>();
+                    return @"C:\test's\config";
+                case "wsl.install": return "example setup command";
+                case "shell": Shell = true; return true;
+                case "forward.get":
+                    Asked = json.Deserialize<RequestForwarding>();
+                    return new AgentPicker(ForwardChoice.Off, Keys);
+                case "forward.save":
+                    Grant = json.Deserialize<ForwardGrant>();
+                    return true;
+                case "edit":
+                    foreach (var edit in json.Deserialize<EditBatch>()!.Changes) edit.Apply(State);
+                    goto case "view";
+                case "view": return new AccountView(State.Export(), false, "Local test", false, ++revision);
+                default: throw new InvalidOperationException("Unexpected operation " + op);
+            }
+        }
+        public void Dispose()
+        {
+            Owner.Close();
+            Pump();
+            Account.Dispose();
+            Profiles.Dispose();
+            Api.Dispose();
+            server.Dispose();
+            pair.Dispose();
+        }
+    }
+
+    private static void Pump()
+    {
+        Dispatcher.UIThread.RunJobs();
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        Dispatcher.UIThread.RunJobs();
+    }
+    private static async Task Until(Func<bool> ready)
+    {
+        for (int i = 0; i < 300 && !ready(); i++)
+        {
+            await Task.Delay(10, TestContext.Current.CancellationToken);
+            Pump();
+        }
+        Pump();
+        Assert.True(ready());
+    }
+    private static async Task<Window> Child(Window owner)
+    {
+        await Until(() => owner.OwnedWindows.Any());
+        var dialog = Assert.Single(owner.OwnedWindows);
+        Assert.False(dialog.CanResize);
+        Assert.InRange(dialog.Width, 320, 580);
+        Assert.InRange(dialog.MaxHeight, 200, 690);
+        return dialog;
+    }
+    private static T Find<T>(Window w, string id) where T : Control =>
+        w.GetVisualDescendants().OfType<T>().Single(x => AutomationProperties.GetAutomationId(x) == id);
+    private static void Click(Window w, string id)
+    {
+        var button = Find<Button>(w, id);
+        Assert.True(button.IsEffectivelyEnabled && button.IsEffectivelyVisible, id);
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Pump();
+    }
+    private static void Check(Window w, string id, bool on = true)
+    {
+        Find<CheckBox>(w, id).IsChecked = on;
+        Pump();
+    }
+    private static async Task Finish(Task pending)
+    {
+        await Until(() => pending.IsCompleted);
+        await pending;
+    }
+
+    [AvaloniaFact]
+    public async Task LauncherSettingsOpensLocalAgentWithSeparateBoundedLists()
+    {
+        using var f = new Fixture(40);
+        var app = (App)Application.Current!;
+        app.InitializeProfile(f.Profiles);
+        app.ShowLauncher();
+        Pump();
+        var launcher = app.Launcher!;
+        try
+        {
+            Click(launcher, "Settings");
+            var settings = await Child(launcher);
+            Click(settings, "SshAgent");
+            var win = await Child(settings);
+            Assert.False(Find<Button>(win, "TrustedShell").IsEffectivelyVisible);
+            Check(win, "EnableWindowsAgent");
+            var native = Find<ScrollViewer>(win, "WindowsAgentKeys");
+            Assert.Equal(245, native.MaxHeight);
+            Check(win, "EnableWslAgent");
+            var linux = Find<ScrollViewer>(win, "WslAgentKeys");
+            foreach (var list in new[] { native, linux })
+            {
+                Assert.Equal(110, list.MaxHeight);
+                Assert.True(list.Extent.Height > list.Viewport.Height);
+            }
+            Check(win, "WindowsKey" + f.Keys[0].Id);
+            Check(win, "WslKey" + f.Keys[1].Id);
+            Click(win, "ApplyAgent");
+            await Until(() => Find<Button>(win, "TrustedShell").IsEffectivelyVisible);
+            Assert.Equal(f.Keys[0].Id, Assert.Single(f.Config.Keys));
+            Assert.Equal(f.Keys[1].Id, Assert.Single(f.Config.WslKeys));
+            Assert.InRange(win.Bounds.Height, 200, 644);
+            Click(win, "TrustedShell");
+            await Until(() => f.Shell);
+            Check(win, "WindowsKey" + f.Keys[2].Id);
+            Assert.False(Find<Button>(win, "WindowsAgentSetup").IsEffectivelyVisible);
+            Check(win, "EnableWindowsAgent", false);
+            Check(win, "EnableWslAgent", false);
+            Click(win, "ApplyAgent");
+            await Until(() => f.Saves == 2);
+            Assert.False(f.Config.Windows || f.Config.Wsl);
+            Click(win, "Close");
+            settings.Close();
+        }
+        finally { launcher.Close(); Pump(); app.Account.Dispose(); }
+    }
+
+    [AvaloniaFact]
+    public async Task ForwardsHandleEmptyUnavailableKeysAndScope()
+    {
+        using var f = new Fixture(0);
+        var pending = AgentWindows.Forward(f.Owner, f.Api, null, "team", new ForwardChoice(AgentMode.Selected, ["removed"]));
+        var window = await Child(f.Owner);
+        Assert.Equal(new RequestForwarding("", "team"), f.Asked);
+        Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), label => label.Text?.Contains("unavailable") == true);
+        Click(window, "ForwardSave");
+        Click(await Child(window), "OK");
+        var mode = Find<ComboBox>(window, "ForwardMode");
+        mode.SelectedIndex = 2;
+        Assert.False(Find<ScrollViewer>(window, "ForwardKeyList").IsVisible);
+        Click(window, "ForwardSave");
+        await Finish(pending);
+        Assert.Equal(AgentMode.All, (await pending)!.Mode);
+        pending = AgentWindows.Forward(f.Owner, f.Api, "test");
+        window = await Child(f.Owner);
+        Click(window, "Cancel");
+        Assert.Null(await pending);
+    }
+
+    [AvaloniaFact]
+    public async Task SshEditorRemembersDraftAndBindsGrantAfterSaving()
+    {
+        using var f = new Fixture();
+        var connection = f.Add();
+        var pending = Editors.Profile(f.Owner, f.Account, connection);
+        var form = await Child(f.Owner);
+        var protocol = Find<ComboBox>(form, "ProfileProtocol");
+        foreach (var index in new[] { 1, 2, 3 })
+        {
+            protocol.SelectedIndex = index;
+            Assert.False(Find<Button>(form, "ForwardKeys").IsVisible);
+        }
+        protocol.SelectedIndex = 0;
+        Click(form, "ForwardKeys");
+        var picker = await Child(form);
+        Assert.Equal(connection.Id, f.Asked!.Id);
+        var mode = Find<ComboBox>(picker, "ForwardMode");
+        Assert.Equal(0, mode.SelectedIndex);
+        mode.SelectedIndex = 1;
+        Pump();
+        Check(picker, "ForwardKey" + f.Keys[1].Id);
+        Click(picker, "ForwardSave");
+        await Until(() => Find<Button>(form, "ForwardKeys").Content!.ToString()!.Contains('1'));
+        Assert.Null(f.Grant);
+        Click(form, "ForwardKeys");
+        picker = await Child(form);
+        Assert.True(Find<CheckBox>(picker, "ForwardKey" + f.Keys[1].Id).IsChecked);
+        Click(picker, "Cancel");
+        Click(form, "SaveProfile");
+        await Finish(pending);
+        Assert.True(f.Grant!.Matches(connection));
+        Assert.Equal(f.Keys[1].Id, Assert.Single(f.Grant.Choice.Keys));
+    }
+
+    [AvaloniaFact]
+    public async Task SettingsReviewsApplicationsAndReportsDeclinedSave()
+    {
+        using var f = new Fixture();
+        var pending = AgentWindows.Settings(f.Owner, f.Account);
+        var win = await Child(f.Owner);
+        foreach (var value in new[] { AgentCallerMode.AllowList, AgentCallerMode.BlockList, AgentCallerMode.Off })
+        {
+            Click(win, "AgentRulesEdit");
+            var rules = await Child(win);
+            Find<ComboBox>(rules, "AgentMode").SelectedIndex = (int)value;
+            Check(rules, "AgentTrustedOnly");
+            Click(rules, "AgentSave");
+            Click(win, "ApplyAgent");
+            await Until(() => f.Config.Policy.Mode == value);
+            Assert.True(f.Config.Policy.TrustedOnly);
+        }
+        Click(win, "AgentRulesEdit");
+        Click(await Child(win), "AgentCancel");
+        f.Failure = "agent.save";
+        Click(win, "ApplyAgent");
+        Click(await Child(win), "OK");
+        win.KeyPress(Key.A, RawInputModifiers.None, PhysicalKey.A, null);
+        win.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        await Finish(pending);
+    }
+
+    [AvaloniaFact]
+    public async Task OpenSshSetupAndAliasExportNeverSelectJumpRoutes()
+    {
+        using var f = new Fixture();
+        string[] selected = [f.Keys[0].Id];
+        f.Config = new(true, true, selected, selected, new());
+        var pending = AgentWindows.Settings(f.Owner, f.Account);
+        var win = await Child(f.Owner);
+        Click(win, "WindowsAliases");
+        Click(await Child(win), "OK");
+        var connection = f.Add();
+        f.Add(connection.Id);
+        f.Add(linked: false);
+        f.Add(protocol: "telnet", linked: false);
+        foreach (var wsl in new[] { false, true })
+        {
+            Click(win, wsl ? "WslAgentSetup" : "WindowsAgentSetup");
+            var setup = await Child(win);
+            var command = Find<TextBox>(setup, "AgentCommand");
+            Assert.True(command.IsReadOnly);
+            Assert.Contains(wsl ? "example setup command" : "SSH_AUTH_SOCK", command.Text);
+            Click(setup, "Close");
+            Click(win, wsl ? "WslAliases" : "WindowsAliases");
+            var aliases = await Child(win);
+            Assert.Single(aliases.GetVisualDescendants().OfType<CheckBox>());
+            Assert.False(Find<Button>(aliases, "ExportAgentAliases").IsEnabled);
+            Check(aliases, "Alias" + connection.Id);
+            f.Failure = "aliases";
+            Click(aliases, "ExportAgentAliases");
+            Click(await Child(aliases), "OK");
+            f.Failure = null;
+            Click(aliases, "ExportAgentAliases");
+            var result = await Child(aliases);
+            Assert.Equal(wsl, f.Export!.Wsl);
+            Assert.Equal(connection.Id, Assert.Single(f.Export.Connections));
+            Assert.Contains(wsl ? "wslpath" : "test''s", Find<TextBox>(result, "AgentCommand").Text);
+            Click(result, "Close");
+            await Until(() => !aliases.IsVisible);
+        }
+        Click(win, "Close");
+        await Finish(pending);
+    }
+}

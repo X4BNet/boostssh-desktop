@@ -27,6 +27,26 @@ internal enum ConnectionFailure { Other, Timeout, Network, MissingFile }
 internal sealed class Worker(Link parent, string? profileRoot = null) : ISshPrompts
 {
     private readonly CancellationTokenSource stop = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, TaskCompletionSource<byte[]>> agentRequests = new();
+
+    private sealed class PrivateAgent(Worker owner, Op operation, int hop) : IForwardedAgent
+    {
+        public async Task<byte[]> ReplyAsync(byte[] packet, CancellationToken token)
+        {
+            var request = Guid.NewGuid();
+            var done = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+            owner.agentRequests[request] = done;
+            using var cancel = CancellationTokenSource.CreateLinkedTokenSource(token, owner.stop.Token);
+            cancel.CancelAfter(TimeSpan.FromMinutes(2));
+            try
+            {
+                await owner.parentLink.Send(new(operation, B: hop, Request: request, Data: packet.ToArray()), cancel.Token);
+                return await done.Task.WaitAsync(cancel.Token);
+            }
+            finally { owner.agentRequests.TryRemove(request, out _); }
+        }
+    }
+    private Link parentLink => parent;
     private readonly TerminalEngine engine = new(90, 28);
     private readonly WorkerFiles files = new(parent);
     private readonly object gate = new();
@@ -80,7 +100,7 @@ internal sealed class Worker(Link parent, string? profileRoot = null) : ISshProm
         public ValueTask ReportPhaseAsync(SshConnectionPhase phase, CancellationToken ct) =>
             owner.ReportPhase(phase, hop, ct);
         public Task<HostKeyDecision> VerifyHostKeyAsync(SshHostKey key, CancellationToken ct) =>
-            owner.VerifyHostKeyAsync(key, ct);
+            owner.VerifyHostKeyAsync(key, ct, hop);
         public Task<string?> GetPasswordAsync(CancellationToken ct) =>
             owner.Ask(new(Op.Password, Text: host, B: hop, Request: Guid.NewGuid()), ct);
         public Task<string?> GetKeyPassphraseAsync(string path, CancellationToken ct) =>
@@ -100,11 +120,13 @@ internal sealed class Worker(Link parent, string? profileRoot = null) : ISshProm
         return parent.Send(notice, ct);
     }
 
-    private SshOptions Options(StartSpec spec) => new(spec.Host, spec.Port, spec.User)
+    private SshOptions Options(StartSpec spec, int index = 0) => new(spec.Host, spec.Port, spec.User)
     {
         Columns = 90, Rows = 28, PrivateKeyPath = spec.KeyFile, PrivateKey = spec.PrivateKey,
+        LoginAgent = spec.LoginAgent ? new PrivateAgent(this, Op.AgentLogin, index) : null,
+        ForwardedAgent = spec.ForwardAgent && index == 0 ? new PrivateAgent(this, Op.AgentForward, 0) : null,
         RequirePostQuantum = spec.PqOnly, JumpHosts = (spec.JumpHosts ?? [])
-            .Select((hop,i) => new SshJump(Options(hop), new JumpPrompts(this, i + 1, hop.Host))).ToList()
+            .Select((hop,i) => new SshJump(Options(hop, i + 1), new JumpPrompts(this, i + 1, hop.Host))).ToList()
     };
 
     private async Task<IShell> StartMosh(StartSpec spec, CancellationToken ct)
@@ -177,6 +199,10 @@ internal sealed class Worker(Link parent, string? profileRoot = null) : ISshProm
                 switch (msg.Kind)
                 {
                     case Op.Close: return;
+                    case Op.AgentResponse:
+                        if (agentRequests.TryGetValue(msg.Request, out var pendingAgent))
+                            pendingAgent.TrySetResult(msg.Data ?? [5]);
+                        break;
                     case Op.Answer:
                         lock (gate)
                             if (msg.Request == prompt?.Request) answer?.TrySetResult(msg.Text);
@@ -332,9 +358,11 @@ internal sealed class Worker(Link parent, string? profileRoot = null) : ISshProm
         finally { lock (gate) { answer = null; prompt = null; } }
     }
 
-    public async Task<HostKeyDecision> VerifyHostKeyAsync(SshHostKey key, CancellationToken ct)
+    public Task<HostKeyDecision> VerifyHostKeyAsync(SshHostKey key, CancellationToken ct) => VerifyHostKeyAsync(key, ct, 0);
+
+    private async Task<HostKeyDecision> VerifyHostKeyAsync(SshHostKey key, CancellationToken ct, int hop)
     {
-        var result = await Ask(new(Op.AskHost, Text: key.Host, A: key.Port,
+        var result = await Ask(new(Op.AskHost, Text: key.Host, A: key.Port, B: hop,
             Data: JsonSerializer.SerializeToUtf8Bytes(new[] { key.Algorithm, key.Base64, key.Fingerprint }, WorkerJson.Default.StringArray),
             Request: Guid.NewGuid()), ct);
         return result switch { "save" => HostKeyDecision.Save, "once" => HostKeyDecision.Once, _ => HostKeyDecision.Cancel };

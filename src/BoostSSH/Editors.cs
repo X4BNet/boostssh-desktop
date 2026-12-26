@@ -77,6 +77,25 @@ internal static class Editors
         var group = Field("Group (optional)", "Group", originalGroup?.Name);
         var forwards = new SavedForwards(source, p?.Id);
         var ports = Action("Local forwards…", "SavedPorts", () => forwards.Edit(dialog));
+        ForwardChoice? forwarding = null;
+        Button agent = null!;
+        agent = Action("Forward SSH keys…", "ForwardKeys", EditAgent);
+        async void EditAgent()
+        {
+            try
+            {
+                var choice = await AgentWindows.Forward(dialog, account.Broker!, duplicateProfile ? null : p?.Id, current: forwarding);
+                if (choice == null) return;
+                forwarding = choice;
+                agent.Content = choice.Mode switch
+                {
+                    AgentMode.All => "Forward all keys…",
+                    AgentMode.Selected => $"Forward {choice.Keys.Length} key(s)…",
+                    _ => "Forward SSH keys · Off…"
+                };
+            }
+            catch (Exception e) { await Warn(dialog, e.Message); }
+        }
         var hostCaption = Label("Host");
         var portCaption = Label("Port");
         AutomationProperties.SetLabeledBy(host, hostCaption);
@@ -90,6 +109,7 @@ internal static class Editors
             bool shell = protocol.SelectedIndex == 2;
             bool ssh = protocol.SelectedIndex is 0 or 3;
             ports.IsVisible = protocol.SelectedIndex == 0;
+            agent.IsVisible = ports.IsVisible && account.Broker != null;
             portRow.IsVisible = !shell;
             identityRow.IsVisible = ssh && identities.Count != 0;
             loginRow.IsVisible = ssh && identity.SelectedIndex == 0;
@@ -110,7 +130,7 @@ internal static class Editors
             Labeled("Name", Across(name, iconButton), name),
             Labeled("Protocol", Across(protocol, portRow), protocol),
             Across(hostCaption, host, "96,*"), identityRow, loginRow, routeRow,
-            Section("Options"), Labeled("Group", group), Labeled("Startup", startup), ports
+            Section("Options"), Labeled("Group", group), Labeled("Startup", startup), Row(ports, agent)
         }) body.Children.Add(control);
         async void Save(bool duplicate)
         {
@@ -145,6 +165,15 @@ internal static class Editors
                     if (duplicate || icon != originalIcon) guard.Icon(id, icon);
                     if (type == "ssh") forwards.Apply(s, id, duplicate);
                 });
+                if (forwarding != null && type == "ssh" && (!duplicate || duplicateProfile))
+                {
+                    try
+                    {
+                        var target = account.State.Connections.Single(x => x.Id == id);
+                        await account.Broker!.Request<bool>("forward.save", ForwardGrant.Bind(target, forwarding));
+                    }
+                    catch (Exception e) { await Warn(dialog, "The connection was saved. Forwarding was not updated. " + e.Message); }
+                }
                 dialog.Close();
             }
             catch (Exception e)
@@ -182,6 +211,9 @@ internal static class Editors
         var user = Field("Username", "User");
         var password = Field("Password (optional)", "Password", secret: true);
         var phrase = Field("Key passphrase", "Passphrase", secret: true);
+        var clearPassword = Ui.Check("Remove saved password", "RemovePassword", false);
+        var clearPhrase = Ui.Check("Remove saved passphrase", "RemovePhrase", false);
+        clearPassword.IsVisible = clearPhrase.IsVisible = false;
         var file = Label("No key", 13);
         file.Classes.Add("muted");
         string key = "";
@@ -194,8 +226,12 @@ internal static class Editors
             copyIdentity.IsVisible = selected != null;
             name.Text = selected?.Name;
             user.Text = selected?.Username;
-            password.Text = selected?.Password;
-            phrase.Text = selected?.Passphrase;
+            password.Text = phrase.Text = "";
+            password.PlaceholderText = selected?.Password.Length > 0 ? "Saved · type to replace" : "Password (optional)";
+            phrase.PlaceholderText = selected?.Passphrase.Length > 0 ? "Saved · type to replace" : "Key passphrase";
+            clearPassword.IsChecked = clearPhrase.IsChecked = false;
+            clearPassword.IsVisible = selected?.Password.Length > 0;
+            clearPhrase.IsVisible = selected?.Passphrase.Length > 0;
             key = selected?.PrivateKey ?? "";
             file.Text = key.Length == 0 ? "No key" : "Saved private key";
         };
@@ -206,6 +242,7 @@ internal static class Editors
                 var pick = await dialog.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "Open private key" });
                 if (pick.FirstOrDefault()?.TryGetLocalPath() is not { } path) return;
                 key = await ReadPrivateKey(path);
+                clearPhrase.IsChecked = true;
                 file.Text = Path.GetFileName(path);
             }
             catch (Exception e) { await Warn(dialog, e.Message); }
@@ -215,7 +252,10 @@ internal static class Editors
             try
             {
                 var draft = new SyncedIdentity(copy ? Guid.NewGuid().ToString() : selected?.Id ?? Guid.NewGuid().ToString(),
-                    Required(name, "a name"), Required(user, "a username"), password.Text ?? "", key, phrase.Text ?? "", selected?.SnippetId);
+                    Required(name, "a name"), Required(user, "a username"),
+                    password.Text is {Length: > 0} pw ? pw : clearPassword.IsChecked == true ? "" : selected?.Password ?? "",
+                    key, phrase.Text is {Length: > 0} ph ? ph : clearPhrase.IsChecked == true ? "" : selected?.Passphrase ?? "",
+                    selected?.SnippetId);
                 account.Edit(s =>
                 {
                     var guard = new EditGuard(state, s);
@@ -231,7 +271,7 @@ internal static class Editors
                 if (e is FormatException) (string.IsNullOrWhiteSpace(name.Text) ? name : user).Focus();
             }
         }
-        var clear = Action("Clear key", "ClearKey", () => { key = ""; file.Text = "No key"; phrase.Text = ""; });
+        var clear = Action("Clear key", "ClearKey", () => { key = ""; file.Text = "No key"; phrase.Text = ""; clearPhrase.IsChecked = true; });
         var keyActions = Actions(import, clear);
         keyActions.HorizontalAlignment = HorizontalAlignment.Left;
         var note = Label("Saved credentials are protected for your user account and included in personal encrypted sync.", 13);
@@ -239,9 +279,9 @@ internal static class Editors
         foreach (Control c in new Control[]
         {
             Section("Sign-in details"), Labeled("Identity", select), Labeled("Name", name),
-            Labeled("Username", user), Labeled("Password", password),
+            Labeled("Username", user), Labeled("Password", password), clearPassword,
             Section("Private key"), Labeled("Key file", new StackPanel { Spacing = 8, Children = { file, keyActions } }, file),
-            Labeled("Passphrase", phrase), note,
+            Labeled("Passphrase", phrase), clearPhrase, note,
             SaveButtons(dialog, "SaveIdentity", () => Save(false), copyIdentity)
         }) body.Children.Add(c);
         dialog.Opened += (_, _) => name.Focus();

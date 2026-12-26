@@ -105,10 +105,7 @@ public sealed partial class SshShell
             try
             {
                 await TransferAsync(request, send: false);
-                if (selected == null)
-                {
-                    if (request is not [11]) throw new InvalidDataException("Expected an identity query.");
-                }
+                if (selected == null) ValidateLoginQuery(request);
                 else ValidateLoginRequest(request, user, selected);
                 byte[] response = await broker.ReplyAsync(request, token).WaitAsync(token);
                 try
@@ -135,6 +132,11 @@ public sealed partial class SshShell
         }
     }
 
+    internal static void ValidateLoginQuery(ReadOnlySpan<byte> request)
+    {
+        if (request is not [11]) throw new InvalidDataException("Expected an identity query.");
+    }
+
     internal static byte[] ReadLoginIdentity(ReadOnlySpan<byte> reply)
     {
         ReadOnlySpan<byte> oneKey = [12, 0, 0, 0, 1];
@@ -146,9 +148,11 @@ public sealed partial class SshShell
         return key.ToArray();
     }
 
-    // Only libssh's request for the current, already host-verified SSH login may
-    // reach this capability. This endpoint is never used by forwarded channels.
-    internal static void ValidateLoginRequest(ReadOnlySpan<byte> request, string user, ReadOnlySpan<byte> key)
+    /// <summary>Validate an unframed signature request against the approved username and
+    /// SSH public key blob. The caller must separately enforce host trust and single use.
+    /// Forwarded agent traffic uses a different authorization.</summary>
+    /// <exception cref="InvalidDataException">The packet is not a matching public-key login.</exception>
+    public static void ValidateLoginRequest(ReadOnlySpan<byte> request, string user, ReadOnlySpan<byte> key)
     {
         if (request is not [13, ..]) throw new InvalidDataException("Expected a login signature.");
         request = request[1..];

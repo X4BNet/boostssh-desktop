@@ -62,14 +62,14 @@ internal sealed partial class Launcher
             collections.SelectedIndex = names.Count == 0 ? -1 : 0;
             UpdateActions();
         }
-        void Access(TeamView view)
+        void Access(CollectionView view)
         {
             if (view.CanEdit) readOnly.Remove(view.Collection.Id);
             else readOnly.Add(view.Collection.Id);
             status.Text = view.CanEdit ? "Editor" : "Read only";
             UpdateActions();
         }
-        void Display(TeamView view)
+        void Display(CollectionView view)
         {
             sessions.Items.Clear();
             foreach (var c in view.Connections)
@@ -110,8 +110,8 @@ internal sealed partial class Launcher
             }
             finally { UpdateActions(); body.IsEnabled = true; }
         }
-        async Task<TeamView> Read(string id) => await Account.Shared(async (api, state, ct) =>
-            await api.OpenCollectionAsync(state, id, ct)) ?? throw new InvalidDataException("Collection unavailable.");
+        async Task<CollectionView> Read(string id) => await Account.Team(new("read", id))
+            ?? throw new InvalidDataException("Collection unavailable.");
 
         async Task Join()
         {
@@ -119,7 +119,7 @@ internal sealed partial class Launcher
             if (string.IsNullOrWhiteSpace(folder)) return;
             string? code = await Ask(dialog, "Join shared collection", "Collection recovery code", true);
             if (string.IsNullOrWhiteSpace(code)) return;
-            await Account.SaveCollection((api, state, ct) => api.JoinCollectionAsync(state, folder.Trim(), code.Trim(), ct));
+            await Account.Team(new("join", folder.Trim(), Code: code.Trim()));
             RefreshTeams();
             status.Text = "Joined collection";
         }
@@ -142,7 +142,7 @@ internal sealed partial class Launcher
             content.Children.Add(Label("Keep this code separate from the shared folder link. Drive permissions govern folder access."));
             content.Children.Add(Actions(Action("I saved the code · Create collection", "Create", () => confirm.Close(true), true), cancel));
             if (!await confirm.ShowDialog<bool>(dialog)) return;
-            await Account.SaveCollection((api, state, ct) => api.CreateCollectionAsync(state, parent.Trim(), name, code, ct));
+            await Account.Team(new("create", parent.Trim(), name, code));
             RefreshTeams();
             status.Text = "Created. Share the folder in Google Drive.";
         }
@@ -156,8 +156,7 @@ internal sealed partial class Launcher
             string title = preview.IncludeCredentials ? "Publish including credentials" : "Publish shared copy";
             if (await Choose(dialog, title, $"Publish to {target.Name}?\n\n" + string.Join("\n", preview.Items),
                 "Publish", "Cancel") != "Publish") return;
-            var result = await Account.Shared(async (api, state, token) =>
-                await api.PublishConnectionAsync(state, target.Id, preview, token));
+            var result = await Account.Team(new("publish", target.Id, preview.ConnectionId, Include: preview.IncludeCredentials));
             Display(result!);
             attach.IsChecked = false;
         }
@@ -181,7 +180,7 @@ internal sealed partial class Launcher
             string? command = fresh.Snippets.FirstOrDefault(s => s.Id == (profile.SnippetId ?? identity?.SnippetId))?.Content;
             if (await Choose(dialog,"Connect to shared host", $"{profile.Username}@{profile.Host}:{profile.Port}\n{command}",
                 "Connect","Cancel") != "Connect") return;
-            app.Open(profile, null, identity, command, available: fresh.Connections, identities: fresh.Identities);
+            app.Open(profile, null, identity, command, available: fresh.Connections, identities: fresh.Identities, collection: fresh.Collection.Id);
             dialog.Close();
         }
         async Task Leave()
@@ -208,7 +207,17 @@ internal sealed partial class Launcher
             Action("Join…", "Join", () => _ = Run(Join)), leave)));
         body.Children.Add(Editors.Labeled("Collection", Across(collections, refresh), collections));
         body.Children.Add(new Grid { Children = { sessions, empty } });
-        body.Children.Add(Across(status, open));
+        var keys = Action("Forward SSH keys…", "ForwardSharedKeys", () => _ = Run(async () =>
+        {
+            if (sessions.SelectedItem is not ListBoxItem { Tag: string id }) return;
+            var collection = Target().Id;
+            var view = await Read(collection);
+            var saved = view.Connections.Single(c => c.Id == id);
+            var selection = await AgentWindows.Forward(dialog, Account.Broker!, id, collection);
+            if (selection != null) await Account.Broker!.Request<bool>("forward.save", ForwardGrant.Bind(saved, selection, collection));
+        }));
+        keys.IsVisible = Account.Broker != null;
+        body.Children.Add(Across(status, Row(keys, open)));
         body.Children.Add(Section("Share a personal connection"));
         body.Children.Add(publishHint);
         body.Children.Add(Editors.Labeled("Connection", published));

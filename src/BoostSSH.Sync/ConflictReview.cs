@@ -31,6 +31,7 @@ public sealed partial class SyncState
     /// <summary>Only resolve the exact alternatives displayed to the user.</summary>
     public void Resolve(SyncConflict reviewed, string dot)
     {
+        Capture?.Invoke(new ConflictDecision(reviewed, dot));
         string key = reviewed.Key;
         if (!Snapshot.Records.TryGetValue(key, out var versions) ||
             !versions.Select(v => v.Dot).ToHashSet().SetEquals(reviewed.Choices.Select(c => c.Dot)) ||
