@@ -12,7 +12,13 @@ sudo apt-get install libssh-4 libsecret-1-0 gnome-keyring mosh \
   libxext6 libxi6 libxrandr2 libxrender1 libxcursor1
 ```
 
-Download **BoostSSH-linux-x64** from a successful [desktop workflow](../.github/workflows/windows.yml) and unzip the GitHub artifact. Extract the tarball into a new directory, keeping the launcher, worker and libraries together. It includes the .NET runtime.
+Download `BoostSSH-linux-x64.tar.gz` and `SHA256SUMS` from the same [release](https://github.com/X4BNet/boostssh-desktop/releases). In the download directory, verify the archive and check for `BoostSSH-linux-x64.tar.gz: OK` before extracting it.
+
+```bash
+sha256sum --check --ignore-missing SHA256SUMS
+```
+
+Extract the archive into a new directory. Keep the launcher, worker and libraries together. The .NET runtime is included.
 
 ```bash
 mkdir boostssh

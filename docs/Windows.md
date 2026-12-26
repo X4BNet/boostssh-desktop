@@ -1,10 +1,18 @@
 # Using BoostSSH on Windows
 
-This guide covers Windows 10 from version 1809 and Windows 11 on x64. Start from the [build instructions](../README.md#build-on-windows). To try a new build, finish your sessions and choose **Exit** in the launcher first. The existing process can otherwise reopen the earlier build for the same profile.
+This guide covers Windows 10 from version 1809 and Windows 11 on x64. Download `BoostSSH-win-x64.exe`, `BoostSSH-notices.zip` and `SHA256SUMS` from the same [release](https://github.com/X4BNet/boostssh-desktop/releases) or [build from source](../README.md#build-on-windows).
+
+In the download directory, run this PowerShell command and compare the hash with the line for `BoostSSH-win-x64.exe` in `SHA256SUMS`.
+
+```powershell
+Get-FileHash .\BoostSSH-win-x64.exe -Algorithm SHA256
+```
+
+To try a new build, finish your sessions and choose **Exit** in the launcher first. The existing process can otherwise reopen the earlier build for the same profile.
 
 ## Open a session
 
-1. Launch `BoostSSH.exe`. Type `user@host`, `host:2222` or `user@[IPv6]:2222` and press Enter. **Save…** keeps an address. Sessions open in separate windows by default.
+1. Launch the EXE. Type `user@host`, `host:2222` or `user@[IPv6]:2222` and press Enter. **Save…** keeps an address. Sessions open in separate windows by default.
 2. Compare a new SSH fingerprint with a trusted source. **Save** remembers it in the address book. **Once** applies to this connection. A changed key blocks the connection.
 3. The connection log shows progress through the network, host key and authentication steps, including jump hosts. It clears when the shell opens. If connecting fails, choose **Copy log** to keep the diagnostic steps.
 4. Minimize a window to keep it running. Closing asks before disconnecting by default. Settings also offers immediate disconnection. **Exit** shuts down the client.
