@@ -68,6 +68,58 @@ public class SupervisorTests
         Assert.Equal(0,await running.WaitAsync(ct));
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public async Task FailedRelaunchKeepsTheWorkerAndRestoresTheNextDesktop(int failures)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        var token = deadline.Token;
+        int attempts = 0;
+        var failed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var supervisor = new Supervisor(instance)
+        {
+            StartChild = (role, ct) =>
+            {
+                if (role == "--desktop" && ++attempts > 1 && attempts <= failures + 1)
+                {
+                    if (attempts == failures + 1) failed.SetResult();
+                    throw new IOException("Temporary startup failure");
+                }
+                return Spawn(role, ct);
+            }
+        };
+        var running = supervisor.Run();
+        using var ui = await desktop.Reader.ReadAsync(token);
+        Assert.Equal(Op.Launch, (await ui.Read(token)).Kind);
+        var open = new Packet(Op.Open, Guid.NewGuid(), "Build", Start: new("host", 22, "test", "ssh"));
+        await ui.Send(open, token);
+        using var worker = await workers.Reader.ReadAsync(token);
+        Assert.Equal(open, await worker.Read(token));
+        var header = await ui.Read(token);
+        ui.Dispose();
+
+        if (failures == 3)
+        {
+            // Automatic attempts are exhausted. A launch must still find the original worker.
+            await failed.Task.WaitAsync(token);
+            using var launch = new NamedPipeClientStream(".", instance, PipeDirection.Out);
+            await launch.ConnectAsync(2000, token);
+        }
+        var replacement = desktop.Reader.ReadAsync(token).AsTask();
+        if (await Task.WhenAny(replacement, running) == running)
+            Assert.Fail($"Supervisor stopped during recovery with status {await running}.");
+        using var recovered = await replacement;
+        Assert.Equal(failures + 2, attempts);
+        Assert.Equal(header, await recovered.Read(token));
+        Assert.Equal(Op.Attach, (await worker.Read(token)).Kind);
+        Assert.False(workers.Reader.TryRead(out _));
+        await worker.Send(new(Op.Ready), token);
+        Assert.Equal(new Packet(Op.Ready, open.Id), await recovered.Read(token));
+        await recovered.Send(new(Op.Exit), token);
+        Assert.Equal(0, await running.WaitAsync(token));
+    }
+
     [Fact]
     public async Task RateLimitStartsWhenDesktopKeepsFailing()
     {

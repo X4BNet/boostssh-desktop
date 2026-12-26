@@ -156,6 +156,32 @@ internal sealed class Supervisor(string instance)
         _ = Listen();
         var launching = StartWorkers();
         var restarts = new Queue<DateTime>();
+
+        async Task<bool> RestoreDesktop(bool manual)
+        {
+            if (manual) restarts.Clear();
+            while (restarts.TryPeek(out var first) && DateTime.UtcNow - first > TimeSpan.FromMinutes(1))
+                restarts.Dequeue();
+            while (restarts.Count < 3)
+            {
+                restarts.Enqueue(DateTime.UtcNow);
+                if (!manual || restarts.Count > 1) await Task.Delay(restarts.Count * 300, stop.Token);
+                try
+                {
+                    await StartDesktop();
+                    return true;
+                }
+                catch (Exception ex) when (desktop == null && !stop.IsCancellationRequested)
+                {
+                    // A failed spawn never reaches Relay, so it cannot post an
+                    // Ended event. Count it here without tearing down workers.
+                    Paths.Log(ex);
+                }
+            }
+            // A manual launch can attach again after automatic retries run out.
+            return sessions.Count != 0 || starting.Count != 0;
+        }
+
         try
         {
             await StartDesktop();
@@ -175,24 +201,15 @@ internal sealed class Supervisor(string instance)
                 }
                 else if (source == null)
                 {
-                    if (desktop == null) { restarts.Clear(); await StartDesktop(); }
-                    else await Deliver(desktop, msg);
+                    if (desktop != null) await Deliver(desktop, msg);
+                    else if (!await RestoreDesktop(manual: true)) return 1;
                 }
                 else if (source == desktop)
                 {
                     if (msg.Kind == Op.Ended)
                     {
                         desktop = null;
-                        while (restarts.TryPeek(out var first) && DateTime.UtcNow - first > TimeSpan.FromMinutes(1))
-                            restarts.Dequeue();
-                        if (restarts.Count < 3)
-                        {
-                            restarts.Enqueue(DateTime.UtcNow);
-                            await Task.Delay(restarts.Count * 300);
-                            await StartDesktop();
-                        }
-                        else if (sessions.Count == 0) return 1;
-                        // When repeated starts fail, a new launch reattaches surviving workers.
+                        if (!await RestoreDesktop(manual: false)) return 1;
                     }
                     else if (!await FromDesktop(msg)) break;
                 }
