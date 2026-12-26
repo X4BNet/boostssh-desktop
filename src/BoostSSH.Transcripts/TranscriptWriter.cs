@@ -18,27 +18,31 @@ public sealed class TranscriptWriter : IDisposable
     internal const int QueueLimit = 1024 * 1024;
     private static long Now => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
-    public static TranscriptWriter? Open(string rootFolder, string host, string username)
+    public static TranscriptWriter? Open(string rootFolder, string host, string username) =>
+        Open(rootFolder, host, username, Task.Run);
+
+    internal static TranscriptWriter? Open(string rootFolder, string host, string username, Func<Action, Task> schedule)
     {
         if (!File.Exists(Path.Combine(rootFolder, "transcripts.db"))) return null;
         var store = new TranscriptStore(rootFolder);
         try
         {
-            var settings = store.Preferences();
-            if (!settings.Enabled) { store.Dispose(); return null; }
+            var session = Guid.NewGuid();
+            var settings = store.RegisterWriter(session);
+            if (settings == null) { store.Dispose(); return null; }
             string destination = string.IsNullOrEmpty(username) ? host : $"{username}@{host}";
             int length = Math.Min(destination.Length, 2048);
             if (length > 0 && char.IsHighSurrogate(destination[length - 1])) length--;
-            return new TranscriptWriter(store, settings, destination[..length]);
+            return new TranscriptWriter(store, session, settings, destination[..length], schedule);
         }
         catch { store.Dispose(); throw; }
     }
 
-    private TranscriptWriter(TranscriptStore store, Settings settings, string destination)
+    private TranscriptWriter(TranscriptStore store, Guid session, Settings settings, string destination, Func<Action, Task> schedule)
     {
-        draining = Task.Run(() =>
+        draining = schedule(() =>
         {
-            try { Record(store, settings, destination); }
+            try { Record(store, session, settings, destination); }
             catch { failed = true; }
             finally
             {
@@ -67,15 +71,13 @@ public sealed class TranscriptWriter : IDisposable
         }
     }
 
-    private void Record(TranscriptStore store, Settings settings, string destination)
+    private void Record(TranscriptStore store, Guid session, Settings settings, string destination)
     {
         store.Prune(settings.RetentionDays);
         var epoch = settings.Encrypted ? settings.Epoch : null;
         byte[]? key = store.Key(epoch);
         if (settings.Encrypted && key == null) throw TranscriptCodec.Invalid();
         long started = Now;
-        var session = Guid.NewGuid();
-        using var lease = store.Lease(session);
         int sequence = 0, size = 0;
         string previous = "";
         List<TranscriptEvent> lines = [];
@@ -110,12 +112,8 @@ public sealed class TranscriptWriter : IDisposable
         long cutoff = long.MaxValue;
         void CheckStopped()
         {
-            if (cutoff != long.MaxValue) return;
-            var current = store.Preferences();
-            if (current.Enabled && current.StopVersion == settings.StopVersion) return;
-            // Monotonic timestamps compare across workers on this boot only.
-            // If multiple stops were missed the first cutoff is no longer known.
-            cutoff = current.StopVersion == settings.StopVersion + 1 ? current.StoppedAt : 0;
+            if (cutoff != long.MaxValue || store.FirstStop(session) is not { } firstStop) return;
+            cutoff = firstStop;
             complete = false;
         }
 
