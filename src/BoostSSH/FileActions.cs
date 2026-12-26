@@ -107,7 +107,7 @@ internal static class FileActions
             Action("Up", "Up", () => _ = Run(() => Load(directory.TrimEnd('/') + "/.."))))));
         body.Children.Add(list);
         body.Children.Add(status);
-        var close = Action("Close", "Close", dialog.Close);
+        var close = Action(Strings.Get("Close"), "Close", dialog.Close);
         close.IsCancel = true;
         body.Children.Add(Actions(Action("Open or download", "Download", () => _ = Run(Open), true),
             Action("Upload…", "Upload", () => _ = Run(Upload)), close));
@@ -142,7 +142,7 @@ internal static class FileActions
         });
         stop.IsEnabled = false;
         list.SelectionChanged += (_, _) => stop.IsEnabled = list.SelectedItem is int;
-        var close = Action("Close", "Close", dialog.Close);
+        var close = Action(Strings.Get("Close"), "Close", dialog.Close);
         close.IsCancel = true;
         async Task Run(Packet? request)
         {

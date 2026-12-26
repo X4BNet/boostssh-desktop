@@ -75,7 +75,7 @@ internal sealed partial class Launcher
         Control trailing;
         if (owner == null)
         {
-            var button = Action("Connect", "Connect-" + p.Id, () =>
+            var button = Action(Strings.Get("Connect"), "Connect-" + p.Id, () =>
             {
                 list.SelectedItem = item;
                 OpenSelected();
@@ -86,7 +86,7 @@ internal sealed partial class Launcher
             button.IsTabStop = false;
             button.GotFocus += (_, _) => list.SelectedItem = item;
             button.DoubleTapped += (_, e) => e.Handled = true;
-            AutomationProperties.SetName(button, "Connect to " + label);
+            AutomationProperties.SetName(button, $"{button.Content} · {label}");
             rowButtons.Add(p.Id, button);
             trailing = button;
             if (blocked)
@@ -187,11 +187,11 @@ internal sealed partial class Launcher
     private ContextMenu ManageMenu()
     {
         var menu = new ContextMenu();
-        menu.Items.Add(Command("Identities…", "Identities", () => Editors.Identities(this, Account)));
-        menu.Items.Add(Command("Groups…", "Groups", () => ManageProfiles(ProfileSection.Group)));
-        menu.Items.Add(Command("Snippets…", "Snippets", () => Editors.Snippets(this, app)));
-        menu.Items.Add(Command("Port forwards…", "PortForwards", () => ManageProfiles(ProfileSection.LocalForwards)));
-        menu.Items.Add(Command("Shared connections…", "Teams", Teams));
+        menu.Items.Add(Command(Strings.Get("Identities…"), "Identities", () => Editors.Identities(this, Account)));
+        menu.Items.Add(Command(Strings.Get("Groups…"), "Groups", () => ManageProfiles(ProfileSection.Group)));
+        menu.Items.Add(Command(Strings.Get("Snippets…"), "Snippets", () => Editors.Snippets(this, app)));
+        menu.Items.Add(Command(Strings.Get("Port forwards…"), "PortForwards", () => ManageProfiles(ProfileSection.LocalForwards)));
+        menu.Items.Add(Command(Strings.Get("Shared connections…"), "Teams", Teams));
         menu.Items.Add(new Separator());
         menu.Items.Add(Command("Kubernetes…", "Kubernetes", async () =>
         {
@@ -213,12 +213,12 @@ internal sealed partial class Launcher
         // A reload may change the selected row while a menu is open.
         var profile = Selected!;
         var menu = new ContextMenu();
-        menu.Items.Add(Command("Edit…", "RowEdit", () => Edit(profile)));
-        menu.Items.Add(Command("Connection icon…", "ConnectionIcon", async () =>
+        menu.Items.Add(Command(Strings.Get("Edit…"), "RowEdit", () => Edit(profile)));
+        menu.Items.Add(Command(Strings.Get("Connection icon…"), "ConnectionIcon", async () =>
             await EditIcon(this, profile.Id, profile.DisplayName(), profile.Host)));
-        menu.Items.Add(Command("Duplicate…", "DuplicateProfile", () => Edit(profile, true)));
+        menu.Items.Add(Command(Strings.Get("Duplicate…"), "DuplicateProfile", () => Edit(profile, true)));
         menu.Items.Add(new Separator());
-        menu.Items.Add(Command("Delete…", "Delete", () => Delete(profile)));
+        menu.Items.Add(Command(Strings.Get("Delete…"), "Delete", () => Delete(profile)));
         return menu;
     }
 

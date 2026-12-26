@@ -1,0 +1,9 @@
+{
+  "Host": "Хост",
+  "Identities": "SSH таних мэдээлэл",
+  "Local": "Дотоод",
+  "Port": "Порт",
+  "Port forwards": "Порт дамжуулалт",
+  "Snippets": "Кодын хэсгүүд",
+  "user@host or IP address": "user@host эсвэл IP хаяг"
+}

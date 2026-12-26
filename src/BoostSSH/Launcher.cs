@@ -14,14 +14,14 @@ namespace BoostSSH;
 internal sealed partial class Launcher : Window
 {
     private readonly App app;
-    private readonly TextBox host = Field("user@host or IP address", "Host");
-    private readonly ComboBox protocol = new ComboBox { ItemsSource = new[] { "SSH", "Telnet", "Local", "Mosh" },
-        SelectedIndex = 0, Width = 100 }.Id("Protocol");
-    private readonly TextBox search = Field("Search by name, group or host", "Search");
+    private readonly TextBox host = Field(Strings.Get("user@host or IP address"), "Host");
+    private readonly ComboBox protocol = new ComboBox { ItemsSource = new[] { "SSH", "Telnet", Strings.Get("Local"), "Mosh" },
+        SelectedIndex = 0, MinWidth = 100, MaxWidth = 150 }.Id("Protocol");
+    private readonly TextBox search = Field(Strings.Get("Search by name, group or host"), "Search");
     private readonly ListBox list = new ListBox { MinHeight = 94 }.Id("Connections");
     private readonly TextBlock status = Label("", 13).Id("Status");
     private readonly TextBlock quickError = Label("", 13).Id("QuickError");
-    private const string EmptyAddressBook = "Save a connection or sync your address book.";
+    private static string EmptyAddressBook => Strings.Get("Save a connection or sync your address book.");
     private readonly TextBlock empty = Label(EmptyAddressBook, 13);
     private readonly Button sync, cancelSignIn, edit, more, connect;
     private readonly Dictionary<string, Button> rowButtons = [];
@@ -29,7 +29,7 @@ internal sealed partial class Launcher : Window
     private readonly HashSet<string> collapsedMatches = [];
     private Button? primaryRow;
     private readonly Button clearSearch;
-    private readonly ComboBox sort = new ComboBox { ItemsSource = new[] { "Name A–Z", "Most used" }, Width = 122 }.Id("Sort");
+    private readonly ComboBox sort = new ComboBox { ItemsSource = new[] { Strings.Get("Name A–Z"), Strings.Get("Most used") }, MinWidth = 122, MaxWidth = 185 }.Id("Sort");
     private readonly Dictionary<string, int> useCounts;
     private readonly Button cancelTarget;
     private readonly TextBlock targetName = Label("", 13, true);
@@ -74,60 +74,60 @@ internal sealed partial class Launcher : Window
             panel.Children.Add(control);
         }
 
-        sync = Tool("Sync", "Sync", Sync, "sync");
-        cancelSignIn = Tool("Cancel sign-in", "CancelSignIn", Account.CancelSignIn, "close");
-        var tools = Row(sync, cancelSignIn, Tool("Settings", "Settings", Settings, "settings"),
-            Tool("Logs", "Logs", Logs, "logs"));
+        sync = Tool(Strings.Get("Sync"), "Sync", Sync, "sync");
+        cancelSignIn = Tool(Strings.Get("Cancel sign-in"), "CancelSignIn", Account.CancelSignIn, "close");
+        var tools = Row(sync, cancelSignIn, Tool(Strings.Get("Settings"), "Settings", Settings, "settings"),
+            Tool(Strings.Get("Logs"), "Logs", Logs, "logs"));
         tools.Spacing = 0;
         var brand = Label("BoostSSH", 20, true);
         var bar = Across(Row(Brand(), brand), tools);
         Place(Bar(bar, top: true), 0);
 
         var top = new StackPanel { Spacing = 8, Margin = new Thickness(20, 16, 20, 10) };
-        top.Children.Add(Section("Quick connect"));
-        connect = Action("Connect", "Connect", Quick, true);
+        top.Children.Add(Section(Strings.Get("Quick connect")));
+        connect = Action(Strings.Get("Connect"), "Connect", Quick, true);
         connect.MinWidth = 88;
-        var saveQuick = Action("Save…", "SaveQuick", SaveQuick);
+        var saveQuick = Action(Strings.Get("Save…"), "SaveQuick", SaveQuick);
         saveQuick.IsEnabled = false;
         ToolTip.SetTip(saveQuick, "Save this address as a connection");
-        AutomationProperties.SetName(protocol, "Protocol");
-        AutomationProperties.SetName(host, "Host");
+        AutomationProperties.SetName(protocol, Strings.Get("Protocol"));
+        AutomationProperties.SetName(host, Strings.Get("Host"));
         top.Children.Add(Across(protocol, Across(host, Row(connect, saveQuick)), "Auto,*"));
         quickError.IsVisible = false;
         quickError.Classes.Add("danger");
         top.Children.Add(quickError);
 
-        var manage = MenuButton("Manage…", "Manage", ManageMenu);
+        var manage = MenuButton(Strings.Get("Manage…"), "Manage", ManageMenu);
         manage.Classes.Add("flat");
         ToolTip.SetTip(manage, "Identities, groups, port forwards, snippets, shared connections and Kubernetes");
-        var create = Action("New", "NewProfile", () => Edit(null));
+        var create = Action(Strings.Get("New"), "NewProfile", () => Edit(null));
         Decorate(create, "add");
-        var heading = Across(Section("Saved connections"), Row(manage, create));
+        var heading = Across(Section(Strings.Get("Saved connections")), Row(manage, create));
         heading.Margin = new Thickness(0, 8, 0, 0);
         top.Children.Add(heading);
-        AutomationProperties.SetName(search, "Search saved connections");
+        AutomationProperties.SetName(search, Strings.Get("Search saved connections"));
         search.Padding = new Thickness(34, 5, 8, 5);
         var magnifier = Glyph(SearchPath);
         magnifier.Margin = new Thickness(11, 0, 0, 0);
         magnifier.HorizontalAlignment = HorizontalAlignment.Left;
-        clearSearch = Action("Clear", "ClearSearch", () => { search.Text = ""; search.Focus(); });
-        AutomationProperties.SetName(clearSearch, "Clear search");
+        clearSearch = Action(Strings.Get("Clear"), "ClearSearch", () => { search.Text = ""; search.Focus(); });
+        AutomationProperties.SetName(clearSearch, Strings.Get("Clear search"));
         clearSearch.Classes.Add("flat");
         clearSearch.IsVisible = false;
-        AutomationProperties.SetName(sort, "Sort saved connections");
+        AutomationProperties.SetName(sort, Strings.Get("Sort saved connections"));
         ToolTip.SetTip(sort, "Sort each group by name or how often you open each connection on this PC");
         sort.SelectionChanged += (_, _) =>
         {
             app.Store.Set("savedSort", sort.SelectedIndex == 1 ? "frequent" : "name");
             Refresh();
         };
-        var by = Label("Sort by", 13);
+        var by = Label(Strings.Get("Sort by"), 13);
         by.Classes.Add("muted");
         top.Children.Add(Across(new Grid { Children = { search, magnifier } }, Row(clearSearch, by, sort)));
         Place(top, 1);
 
         var center = new Grid { Margin = new Thickness(20, 0) };
-        AutomationProperties.SetName(list, "Saved connections");
+        AutomationProperties.SetName(list, Strings.Get("Saved connections"));
         center.Children.Add(list);
         empty.HorizontalAlignment = HorizontalAlignment.Center;
         empty.Classes.Add("muted");
@@ -135,17 +135,17 @@ internal sealed partial class Launcher : Window
         center.Children.Add(empty);
         Place(center, 2);
 
-        edit = Action("Edit…", "Edit", () => Edit(Selected));
-        more = MenuButton("More", "More", ConnectionMenu);
+        edit = Action(Strings.Get("Edit…"), "Edit", () => Edit(Selected));
+        more = MenuButton(Strings.Get("More"), "More", ConnectionMenu);
         Decorate(more, "more");
         ToolTip.SetTip(more, "Change the icon, duplicate or delete this connection (Shift+F10)");
         var actions = Row(edit, more);
         actions.Margin = new Thickness(20, 12, 20, 16);
         Place(actions, 3);
         status.Classes.Add("muted");
-        var exit = Action("Exit", "Exit", ExitAll);
+        var exit = Action(Strings.Get("Exit"), "Exit", ExitAll);
         exit.Classes.Add("flat");
-        cancelTarget = Action("Cancel", "CancelNewTab", () => TargetGroup = null);
+        cancelTarget = Action(Strings.Get("Cancel"), "CancelNewTab", () => TargetGroup = null);
         cancelTarget.Classes.Add("flat");
         targetName.TextTrimming = TextTrimming.CharacterEllipsis;
         targetName.TextWrapping = TextWrapping.NoWrap;
@@ -209,7 +209,7 @@ internal sealed partial class Launcher : Window
         {
             host.PlaceholderText = Protocol switch
             {
-                "local" => ShellHint, "telnet" => "host or host:port", _ => "user@host or IP address"
+                "local" => ShellHint, "telnet" => "host or host:port", _ => Strings.Get("user@host or IP address")
             };
             UpdateQuick();
             host.Focus();
@@ -282,13 +282,13 @@ internal sealed partial class Launcher : Window
         {
             string key = p.GroupId != null && groups.ContainsKey(p.GroupId) ? p.GroupId : "ungrouped";
             string address = RouteDetail(p, connections);
-            string text = $"{p.DisplayName()} {address} {groups.GetValueOrDefault(key, "Ungrouped")}";
+            string text = $"{p.DisplayName()} {address} {groups.GetValueOrDefault(key, Strings.Get("Ungrouped"))}";
             return new { Profile = p, Key = key, Address = address, Text = text };
         }).Where(row => terms.All(term => row.Text.Contains(term, StringComparison.OrdinalIgnoreCase)));
         foreach (var group in matches.GroupBy(row => row.Key)
-            .OrderBy(g => groups.GetValueOrDefault(g.Key, "Ungrouped"), StringComparer.CurrentCultureIgnoreCase))
+            .OrderBy(g => groups.GetValueOrDefault(g.Key, Strings.Get("Ungrouped")), StringComparer.CurrentCultureIgnoreCase))
         {
-            var title = groups.GetValueOrDefault(group.Key, "Ungrouped");
+            var title = groups.GetValueOrDefault(group.Key, Strings.Get("Ungrouped"));
             if (grouped)
             {
                 bool folded = Folded.Contains(group.Key);
@@ -308,7 +308,7 @@ internal sealed partial class Launcher : Window
         if (restoreFocus && list.SelectedItem is ListBoxItem selected) FocusRow(selected);
         clearSearch.IsVisible = !string.IsNullOrEmpty(search.Text);
         empty.IsVisible = list.Items.Count == 0;
-        empty.Text = q.Length == 0 ? EmptyAddressBook : "No matching connections";
+        empty.Text = q.Length == 0 ? EmptyAddressBook : Strings.Get("No matching connections");
         sync.IsEnabled = !Account.Busy;
         sync.IsVisible = !Account.SigningIn;
         cancelSignIn.IsVisible = Account.SigningIn;
@@ -377,7 +377,7 @@ internal sealed partial class Launcher : Window
                 "This session sends your input, including passwords, in plain text.", "Connect", "Cancel") != "Connect") return;
             if (p.Protocol is "ssh" or "mosh" && string.IsNullOrEmpty(p.Username))
             {
-                var name = await Ask(this, "SSH login", "Username");
+                var name = await Ask(this, Strings.Get("SSH login"), Strings.Get("Username"));
                 if (string.IsNullOrWhiteSpace(name)) return;
                 p = p with { Username = name };
             }
@@ -437,50 +437,57 @@ internal sealed partial class Launcher : Window
     private async void ExitAll()
     {
         if (app.HasConnections && app.Options.Ask &&
-            await Choose(this, "Exit BoostSSH", "Disconnect all sessions and exit?", "Disconnect", "Cancel") != "Disconnect") return;
+            await Choose(this, "Exit BoostSSH", Strings.Get("Disconnect all sessions and exit?"), "Disconnect", "Cancel") != "Disconnect") return;
         app.Exit();
     }
 
     private async void Settings()
     {
-        var dialog = Panel("Settings", out var body);
+        var dialog = Panel(Strings.Get("Settings"), out var body).Id("SettingsDialog");
         body.Spacing = 8;
-        body.Children.Add(Section("Terminal"));
-        var tabs = Check("Open connections as tabs", "Tabs", app.Options.Tabs);
+        body.Children.Add(Section(Strings.Get("Terminal")));
+        var tabs = Check(Strings.Get("Open connections as tabs"), "Tabs", app.Options.Tabs);
         var compact = Check("Show only icons on inactive tabs when space is tight", "CompactTabs", app.Options.CompactTabs);
         ToolTip.SetTip(compact, "The active tab always keeps its label. Hover over any tab to see its destination.");
-        var ask = Check("Ask before disconnecting", "AskBeforeClosing", app.Options.Ask);
+        var ask = Check(Strings.Get("Ask before disconnecting"), "AskBeforeClosing", app.Options.Ask);
         var pq = Check("Require post-quantum SSH key exchange", "PQ", app.Options.PqOnly);
-        var dark = Check("Use dark theme", "Dark", app.ActualThemeVariant == Avalonia.Styling.ThemeVariant.Dark);
+        var dark = Check(Strings.Get("Use dark theme"), "Dark", app.ActualThemeVariant == Avalonia.Styling.ThemeVariant.Dark);
         var size = new NumericUpDown { Minimum = 8, Maximum = 42, Value = (decimal)app.Options.Font };
-        AutomationProperties.SetName(size, "Terminal font size");
-        var font = Across(Label("Terminal font size"), size, "*,135");
+        AutomationProperties.SetName(size, Strings.Get("Terminal font size"));
+        var font = Across(Label(Strings.Get("Terminal font size")), size, "*,135");
         foreach (Control c in new Control[] { tabs, compact, ask, pq, dark, font })
             body.Children.Add(c);
-        var safety = Row(Action("Security…", "Security", () => Security(dialog)), Action("Logs", "Logs", Logs));
+        static WrapPanel Options(params Control[] buttons)
+        {
+            var panel = Actions(buttons);
+            panel.HorizontalAlignment = HorizontalAlignment.Left;
+            panel.Margin = default;
+            return panel;
+        }
+        var safety = Options(Action(Strings.Get("Security…"), "Security", () => Security(dialog)), Action(Strings.Get("Logs"), "Logs", Logs));
         if (Account.Broker != null && OperatingSystem.IsWindows())
-            safety.Children.Add(Action("SSH agent…", "SshAgent", async () =>
+            safety.Children.Add(Action(Strings.Get("SSH agent…"), "SshAgent", async () =>
             {
                 try { await AgentWindows.Settings(dialog, Account); }
                 catch (Exception ex) { await Warn(dialog, ex.Message); }
             }));
         body.Children.Add(safety);
         body.Children.Add(UiDivider());
-        body.Children.Add(Section("Encrypted backup files"));
-        body.Children.Add(Row(Action("Import…", "Import", () => Backup(dialog, false)),
-            Action("Export…", "Export", () => Backup(dialog, true))));
+        body.Children.Add(Section(Strings.Get("Encrypted backup files")));
+        body.Children.Add(Options(Action(Strings.Get("Import…"), "Import", () => Backup(dialog, false)),
+            Action(Strings.Get("Export…"), "Export", () => Backup(dialog, true))));
         body.Children.Add(UiDivider());
         body.Children.Add(Section("Google Drive"));
         var driveStatus = Label(Account.Status, 13).Id("DriveStatus");
         driveStatus.Classes.Add("muted");
         body.Children.Add(driveStatus);
-        var signOut = Action("Sign out", "SignOut", async () =>
+        var signOut = Action(Strings.Get("Sign out"), "SignOut", async () =>
         {
             try { Account.SignOut(); dialog.Close(); }
             catch (Exception e) { await Warn(dialog, e.Message); }
         });
-        var connectDrive = Action("Connect Google Drive…", "ConnectDrive", async () => await SyncFrom(dialog));
-        var recover = Action("Recover…", "RecoverLinked", async () =>
+        var connectDrive = Action(Strings.Get("Connect Google Drive…"), "ConnectDrive", async () => await SyncFrom(dialog));
+        var recover = Action(Strings.Get("Recover…"), "RecoverLinked", async () =>
         {
             var code = await Ask(dialog, "Recover linked vault", "Current recovery code for this Google Drive vault", true);
             if (string.IsNullOrWhiteSpace(code)) return;
@@ -500,17 +507,17 @@ internal sealed partial class Launcher : Window
         {
             driveStatus.Text = Account.Status;
             connectDrive.IsEnabled = Account.SigningIn || !Account.Busy;
-            connectDrive.Content = Account.SigningIn ? "Cancel sign-in" :
-                Account.State.IsLinked && Account.CanSignOut ? "Sync now" : "Connect Google Drive…";
+            connectDrive.Content = Account.SigningIn ? Strings.Get("Cancel sign-in") :
+                Account.State.IsLinked && Account.CanSignOut ? Strings.Get("Sync now") : Strings.Get("Connect Google Drive…");
             signOut.IsEnabled = Account.CanSignOut;
             recover.IsEnabled = Account.State.IsLinked && !Account.Busy;
         }
         RefreshDrive();
         Account.Changed += RefreshDrive;
         dialog.Closed += (_, _) => Account.Changed -= RefreshDrive;
-        body.Children.Add(Row(connectDrive, recover, signOut));
+        body.Children.Add(Options(connectDrive, recover, signOut));
         body.Children.Add(UiDivider());
-        var save = Action("Save", "SaveSettings", async () =>
+        var save = Action(Strings.Get("Save"), "SaveSettings", async () =>
         {
             try
             {
@@ -520,7 +527,7 @@ internal sealed partial class Launcher : Window
             }
             catch (Exception e) { await Warn(dialog, e.Message); }
         }, true);
-        var cancel = Action("Cancel", "Cancel", dialog.Close);
+        var cancel = Action(Strings.Get("Cancel"), "Cancel", dialog.Close);
         cancel.IsCancel = true;
         body.Children.Add(Actions(save, cancel));
         await dialog.ShowDialog(this);
@@ -629,7 +636,7 @@ internal sealed partial class Launcher : Window
             stack.Children.Add(Section("Personal recovery key"));
             stack.Children.Add(Label("Save this recovery code in a safe place. You’ll need it to unlock the vault on another device."));
             stack.Children.Add(key);
-            var cancel = Action("Cancel", "Cancel", dlg.Close);
+            var cancel = Action(Strings.Get("Cancel"), "Cancel", dlg.Close);
             cancel.IsCancel = true;
             dlg.Opened += (_, _) => cancel.Focus();
             stack.Children.Add(Actions(Action("I saved the key · Create vault", "CreateVault", () => dlg.Close(true), true), cancel));
@@ -652,12 +659,12 @@ internal sealed partial class Launcher : Window
         body.Children.Add(Section("Personal recovery key"));
         body.Children.Add(Label("On your other device, open Google Drive sync → Recovery → Personal recovery key.", 13));
         body.Children.Add(recovery);
-        var recover = Action("Recover", "Recover", () => dialog.Close(true), true);
+        var recover = Action(Strings.Get("Recover"), "Recover", () => dialog.Close(true), true);
         recover.IsEnabled = false;
         void Update() => recover.IsEnabled = target.SelectedIndex >= 0 && !string.IsNullOrWhiteSpace(recovery.Text);
         recovery.TextChanging += (_, _) => Update();
         target.SelectionChanged += (_, _) => Update();
-        var dismiss = Action("Cancel", "Cancel", dialog.Close);
+        var dismiss = Action(Strings.Get("Cancel"), "Cancel", dialog.Close);
         dismiss.IsCancel = true;
         body.Children.Add(Actions(recover, dismiss));
         dialog.Opened += (_, _) =>

@@ -87,7 +87,7 @@ internal sealed partial class Session
     {
         if (Message.StartsWith("Failed", StringComparison.Ordinal)) { Window.UpdateTitle(); return; }
         if (opening != null) AppendConnectionLine("Connection closed.");
-        Status("Disconnected");
+        Status(Strings.Get("Disconnected"));
     }
 }
 
@@ -99,7 +99,7 @@ internal sealed partial class SessionWindow
 
     private sealed class ConnectionPanel : Grid
     {
-        private readonly TextBlock heading = Label("Connection log", 17, true);
+        private readonly TextBlock heading = Label(Strings.Get("Connection log"), 17, true);
         private readonly TextBlock lines = Label("", 14).Id("ConnectionLog");
         private readonly Button cancel;
 
@@ -108,7 +108,7 @@ internal sealed partial class SessionWindow
             Background = CanvasColor;
             RowDefinitions = new("Auto,*");
             heading[!TextBlock.ForegroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("AccentYellow");
-            var copy = Action("Copy log", "CopyConnectionLog", async () =>
+            var copy = Action(Strings.Get("Copy log"), "CopyConnectionLog", async () =>
             {
                 try
                 {
@@ -116,7 +116,7 @@ internal sealed partial class SessionWindow
                 }
                 catch (Exception) { await Warn(owner, "Could not copy the connection log."); }
             });
-            cancel = Action("Cancel", "CancelConnection", () =>
+            cancel = Action(Strings.Get("Cancel"), "CancelConnection", () =>
             {
                 if (owner.active is { } session) _ = owner.CloseSessions([session]);
             });
@@ -139,8 +139,8 @@ internal sealed partial class SessionWindow
 
         internal void ShowLog(string text, bool alive)
         {
-            heading.Text = alive ? "Connection log" : "Connection closed";
-            cancel.Content = alive ? "Cancel" : "Close";
+            heading.Text = alive ? Strings.Get("Connection log") : Strings.Get("Connection closed");
+            cancel.Content = Strings.Get(alive ? "Cancel" : "Close");
             lines.Text = text;
         }
     }

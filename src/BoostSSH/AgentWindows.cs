@@ -39,7 +39,7 @@ internal static class AgentWindows
         body.Children.Add(Section("Which keys can this server use?"));
         var mode = new ComboBox
         {
-            ItemsSource = new[] { "Off", "Selected keys", "All available keys" },
+            ItemsSource = new[] { Strings.Get("Off"), "Selected keys", "All available keys" },
             SelectedIndex = (int)current.Mode, HorizontalAlignment = HorizontalAlignment.Stretch
         }.Id("ForwardMode");
         AutomationProperties.SetName(mode, "SSH agent forwarding");
@@ -80,7 +80,7 @@ internal static class AgentWindows
         CancellationTokenSource? loading = null;
         string? error = null;
         var done = Action("Use selection", "ForwardSave", Save, true);
-        body.Children.Add(Actions(done, Action("Cancel", "Cancel", window.Close)));
+        body.Children.Add(Actions(done, Action(Strings.Get("Cancel"), "Cancel", window.Close)));
         AgentOrigin Origin() => (AgentSource)source.SelectedIndex switch
         {
             AgentSource.System => new(AgentSource.System),
@@ -221,10 +221,10 @@ internal static class AgentWindows
         input.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
         AutomationProperties.SetName(input, title);
         body.Children.Add(input);
-        body.Children.Add(Actions(Action("Copy", "CopyAgentCommand", async () =>
+        body.Children.Add(Actions(Action(Strings.Get("Copy"), "CopyAgentCommand", async () =>
         {
             if (win.Clipboard != null) await win.Clipboard.SetTextAsync(command);
-        }, true), Action("Close", "Close", win.Close)));
+        }, true), Action(Strings.Get("Close"), "Close", win.Close)));
         await win.ShowDialog(owner);
     }
 
@@ -241,7 +241,7 @@ internal static class AgentWindows
         var aliases = new StackPanel();
         foreach (var entry in entries) aliases.Children.Add(entry);
         body.Children.Add(new ScrollViewer { Content = aliases, MaxHeight = 300 });
-        var export = Action("Export…", "ExportAgentAliases", async () =>
+        var export = Action(Strings.Get("Export…"), "ExportAgentAliases", async () =>
         {
             try
             {
@@ -261,7 +261,7 @@ internal static class AgentWindows
         export.IsEnabled = false;
         foreach (var entry in entries)
             entry.IsCheckedChanged += (_, _) => export.IsEnabled = entries.Any(x => x.IsChecked == true);
-        body.Children.Add(Actions(export, Action("Cancel", "Cancel", window.Close)));
+        body.Children.Add(Actions(export, Action(Strings.Get("Cancel"), "Cancel", window.Close)));
         await window.ShowDialog(owner);
     }
 
@@ -271,7 +271,7 @@ internal static class AgentWindows
         var config = await api.Request<AgentSettings>("agent.get");
         var keys = await api.Request<AgentIdentity[]>("agent.keys");
         var reviewed = keys.ToDictionary(k => k.Id, k => k.Version);
-        var window = Dialog("SSH agent", out var body, 552);
+        var window = Dialog(Strings.Get("SSH agent"), out var body, 552);
         var enable = Check("Use the Windows agent", "EnableWindowsAgent", config.Windows);
         var wsl = Check("Allow requests from WSL", "EnableWslAgent", config.Wsl);
         var tray = Check("Keep the agent in the notification area after closing all windows",
@@ -368,7 +368,7 @@ internal static class AgentWindows
         body.Children.Add(linuxTools);
         body.Children.Add(tray);
         body.Children.Add(status);
-        body.Children.Add(Actions(apply, Action("Close", "Close", window.Close)));
+        body.Children.Add(Actions(apply, Action(Strings.Get("Close"), "Close", window.Close)));
         Refresh();
         await window.ShowDialog(owner);
     }

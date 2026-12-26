@@ -53,7 +53,7 @@ internal sealed partial class App
         var menu = new NativeMenu();
         var open = new NativeMenuItem { Header = "Open BoostSSH" };
         var protect = new NativeMenuItem { Header = "Lock BoostSSH" };
-        var exit = new NativeMenuItem { Header = "Exit BoostSSH" };
+        var exit = new NativeMenuItem { Header = Strings.Get("Exit BoostSSH") };
         open.Click += (_, _) => OpenFromTray();
         protect.Click += async (_, _) =>
         {

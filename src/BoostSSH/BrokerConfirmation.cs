@@ -134,7 +134,7 @@ internal sealed class BrokerConfirmation(Link link) : Application
         string text = string.Join('\n', message.ReplaceLineEndings("\n").Split('\n').Select(AgentPrompt.Display));
         body.Children.Add(Label(text).Id("ConfirmationMessage"));
         bool allowed = false;
-        var cancel = Action(retry ? "Exit" : "Cancel", "Cancel", dialog.Close);
+        var cancel = Action(Strings.Get(retry ? "Exit" : "Cancel"), "Cancel", dialog.Close);
         cancel.IsDefault = cancel.IsCancel = true;
         var accept = Action(retry ? "Try again" : "Allow", retry ? "RetryProfile" : "Allow", () =>
         {

@@ -1,0 +1,9 @@
+{
+  "Host": "ម៉ាស៊ីន",
+  "Identities": "អត្តសញ្ញាណ SSH",
+  "Local": "មូលដ្ឋាន",
+  "Port": "ច្រក",
+  "Port forwards": "ការបញ្ជូនច្រកបន្ត",
+  "Snippets": "បំណែកកូដ",
+  "user@host or IP address": "user@host ឬអាសយដ្ឋាន IP"
+}

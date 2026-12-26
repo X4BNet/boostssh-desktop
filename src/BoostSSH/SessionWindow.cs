@@ -16,7 +16,7 @@ internal sealed partial class Session
     public string Name { get; }
     public SessionAddress? Address { get; }
     public string Destination => Address?.Endpoint ?? Name;
-    public string Message { get; private set; } = "Connecting…";
+    public string Message { get; private set; } = Strings.Get("Connecting…");
     public bool Alive = true, Closing;
     internal Placement? LastPlacement;
     public SessionWindow Window = null!;
@@ -29,7 +29,7 @@ internal sealed partial class Session
         this.app = app;
         Address = address;
         Id = id;
-        Name = string.IsNullOrWhiteSpace(name) ? address?.Endpoint ?? "Terminal" : name;
+        Name = string.IsNullOrWhiteSpace(name) ? address?.Endpoint ?? Strings.Get("Terminal") : name;
         View = new TerminalControl
         {
             FontSize = app.Options.Font, TerminalType = "xterm", BackspaceCharacter = app.BackspaceCharacter
@@ -102,7 +102,7 @@ internal sealed partial class SessionWindow : Window
     private Session? active;
     private bool allowClose, asking;
     public Guid Group { get; }
-    public string Caption => active?.Name ?? "Terminal";
+    public string Caption => active?.Name ?? Strings.Get("Terminal");
     public bool HasRunning => tabs.Any(x => x.Alive);
     internal IEnumerable<Session> LiveSessions => tabs.Where(x => x.Alive && !x.Closing);
     private readonly DispatcherTimer save = new() { Interval = TimeSpan.FromMilliseconds(180) };

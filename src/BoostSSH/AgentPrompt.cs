@@ -190,7 +190,7 @@ internal static class AgentPrompt
         body.Children.Add(Actions(
             Action("Allow app…", "AgentAddAllow", () => _ = Add(true)),
             Action("Block app…", "AgentAddBlock", () => _ = Add(false)),
-            Action("Remove", "AgentRemove", () =>
+            Action(Strings.Get("Remove"), "AgentRemove", () =>
             {
                 if (rules.SelectedItem is ListBoxItem { Tag: AgentCallerRule rule })
                 {
@@ -198,8 +198,8 @@ internal static class AgentPrompt
                     Refresh();
                 }
             })));
-        body.Children.Add(Actions(Action("Cancel", "AgentCancel", dialog.Close),
-            Action("Save", "AgentSave", () => dialog.Close(policy with
+        body.Children.Add(Actions(Action(Strings.Get("Cancel"), "AgentCancel", dialog.Close),
+            Action(Strings.Get("Save"), "AgentSave", () => dialog.Close(policy with
             {
                 Mode = (AgentCallerMode)mode.SelectedIndex, TrustedOnly = trusted.IsChecked == true,
                 BlockAi = ai.IsChecked == true, BlockCodex = codex.IsChecked == true,

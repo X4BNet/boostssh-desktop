@@ -328,7 +328,7 @@ internal sealed partial class App : Application
                 session.Window.Resume(session);
                 value = await Ui.Ask(session.Window, session.Name, msg.Kind switch
                 {
-                    Op.Password => "Password", Op.Passphrase => "Private key passphrase",
+                    Op.Password => Strings.Get("Password"), Op.Passphrase => "Private key passphrase",
                     _ => msg.Text ?? "Authentication"
                 }, msg.A == 0);
             }

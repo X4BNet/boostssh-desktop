@@ -134,13 +134,13 @@ internal static class Ui
 
     public static Task<string?> Choose(Window owner, string title, string message, params string[] choices)
     {
-        var dialog = Panel(title, out var body);
+        var dialog = Panel(Strings.Get(title), out var body);
         body.Children.Add(Label(message));
         var row = Actions();
         bool destructive = choices[0] is "Disconnect" or "Delete" or "Remove" or "Exit" or "Leave";
         foreach (var choice in choices)
         {
-            var button = Action(choice, choice.Replace(" ", ""), () => dialog.Close(choice),
+            var button = Action(Strings.Get(choice), choice.Replace(" ", ""), () => dialog.Close(choice),
                 choice == choices[0] && !destructive);
             if (destructive && choice == choices[0]) button.Classes.Add("danger");
             if (choice == "Cancel")
@@ -166,8 +166,8 @@ internal static class Ui
             ? "BoostSSH stopped this connection. Confirm the new key with the server administrator before updating the saved key."
             : "Compare this fingerprint with one from the server administrator before connecting."));
         body.Children.Add(UiDivider());
-        body.Children.Add(Across(Label("Host"), Label(host, 14, true).Id("TrustHost"), "94,*"));
-        body.Children.Add(Across(Label("Port"), Label(port.ToString()).Id("TrustPort"), "94,*"));
+        body.Children.Add(Across(Label(Strings.Get("Host")), Label(host, 14, true).Id("TrustHost"), "94,*"));
+        body.Children.Add(Across(Label(Strings.Get("Port")), Label(port.ToString()).Id("TrustPort"), "94,*"));
         body.Children.Add(Across(Label("Algorithm"), Label(algorithm).Id("TrustAlgorithm"), "94,*"));
         body.Children.Add(Label("Fingerprint", 13, true));
         var value = Field("Fingerprint", "Fingerprint", fingerprint);
@@ -175,7 +175,7 @@ internal static class Ui
         value.FontFamily = Monospace;
         value.TextWrapping = TextWrapping.Wrap;
         body.Children.Add(value);
-        var cancel = Action(changed ? "OK" : "Cancel", changed ? "OK" : "Cancel", dialog.Close);
+        var cancel = Action(changed ? "OK" : Strings.Get("Cancel"), changed ? "OK" : "Cancel", dialog.Close);
         cancel.IsCancel = true;
         body.Children.Add(changed ? Actions(cancel) : Actions(
             Action("Trust and save", "Save", () => dialog.Close("Save"), true),
@@ -191,9 +191,9 @@ internal static class Ui
         AutomationProperties.SetName(field, label);
         body.Children.Add(Label(label));
         body.Children.Add(field);
-        var ok = Action("Continue", "Continue", () => dialog.Close(field.Text ?? ""), true);
+        var ok = Action(Strings.Get("Continue"), "Continue", () => dialog.Close(field.Text ?? ""), true);
         ok.IsDefault = true;
-        var cancel = Action("Cancel", "Cancel", dialog.Close);
+        var cancel = Action(Strings.Get("Cancel"), "Cancel", dialog.Close);
         cancel.IsCancel = true;
         body.Children.Add(Actions(ok, cancel));
         dialog.Opened += (_, _) => field.Focus();

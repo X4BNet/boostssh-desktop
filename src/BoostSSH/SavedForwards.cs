@@ -70,9 +70,9 @@ internal sealed class SavedForwards
             AutomationProperties.SetName(item, description);
             body.Children.Add(item);
         }
-        var cancel = Action("Cancel", "Cancel", dialog.Close);
+        var cancel = Action(Strings.Get("Cancel"), "Cancel", dialog.Close);
         cancel.IsCancel = true;
-        body.Children.Add(Actions(Action("Connect", "OpenPorts", () =>
+        body.Children.Add(Actions(Action(Strings.Get("Connect"), "OpenPorts", () =>
             dialog.Close(saved.Where((_, i) => checks[i].IsChecked == true)
                 .Select(f => new ForwardTarget(f.LocalPort, f.Host, f.RemotePort)).ToArray()), true), cancel));
         return await dialog.ShowDialog<ForwardTarget[]?>(owner);
@@ -86,7 +86,7 @@ internal sealed class SavedForwards
         var rules = Section("Local forwards");
         AutomationProperties.SetLabeledBy(list, rules);
         var editor = Section("New forward");
-        var name = Field("Name", "PortLabel");
+        var name = Field(Strings.Get("Name"), "PortLabel");
         var local = Field("Local port", "PortNumber");
         var destination = Field("Destination host:port", "PortDestination");
         var start = Check("Select on connect", "AutoStart", false);
@@ -97,8 +97,8 @@ internal sealed class SavedForwards
             (name.Text ?? "", local.Text ?? "", destination.Text ?? "", start.IsChecked == true);
         var unchanged = Fields();
         Button apply = null!, remove = null!;
-        apply = Action("Add", "ApplyPort", () => Save(), true);
-        remove = Action("Remove", "DeletePort", () =>
+        apply = Action(Strings.Get("Add"), "ApplyPort", () => Save(), true);
+        remove = Action(Strings.Get("Remove"), "DeletePort", () =>
         {
             draft.RemoveAt(list.SelectedIndex);
             Reload();
@@ -113,7 +113,7 @@ internal sealed class SavedForwards
             start.IsChecked = selected?.AutoStart ?? false;
             unchanged = Fields();
             editor.Text = selected == null ? "New forward" : "Edit forward";
-            apply.Content = selected == null ? "Add" : "Update";
+            apply.Content = selected == null ? Strings.Get("Add") : Strings.Get("Update");
             remove.IsEnabled = selected != null;
             error.IsVisible = false;
         }
@@ -157,8 +157,8 @@ internal sealed class SavedForwards
         }
         var note = Label("Save the connection to keep changes. Only local forwards are shown.", 13);
         note.Classes.Add("muted");
-        var add = Action("New", "NewPort", () => { list.SelectedIndex = -1; name.Focus(); });
-        var done = Action("Done", "Done", dialog.Close);
+        var add = Action(Strings.Get("New"), "NewPort", () => { list.SelectedIndex = -1; name.Focus(); });
+        var done = Action(Strings.Get("Done"), "Done", dialog.Close);
         done.IsCancel = true;
         bool prompting = false;
         dialog.Closing += (_, e) =>
@@ -187,7 +187,7 @@ internal sealed class SavedForwards
         body.Children.Add(list);
         body.Children.Add(note);
         body.Children.Add(editor);
-        body.Children.Add(Editors.Labeled("Name", name));
+        body.Children.Add(Editors.Labeled(Strings.Get("Name"), name));
         body.Children.Add(Editors.Labeled("Local port", local));
         body.Children.Add(Editors.Labeled("Destination", destination));
         body.Children.Add(start);
