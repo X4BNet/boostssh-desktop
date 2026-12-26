@@ -161,6 +161,56 @@ public class BackupTests
         Assert.Contains("DeletedItem:" + value, restored.Data.DeviceRows.Keys);
     }
 
+    [Theory]
+    [InlineData("portForwards", "connection")]
+    [InlineData("connectionCounters", "connection")]
+    [InlineData("connectionIdentities", "connection")]
+    [InlineData("connectionIdentities", "identity")]
+    [InlineData("groupMemberships", "connection")]
+    [InlineData("groupMemberships", "group")]
+    [InlineData("configValues", "field")]
+    public void UnsetRequiredParentsDoNotSpoilOtherBackupRows(string section, string missing)
+    {
+        var payload = Payload();
+        string host = Id(), login = Id(), group = Id(), omitted = Id(), absent = Id();
+        Add(payload, "connections", host, 1, ("address", "host.test"));
+        Add(payload, "identities", login, 1, ("username", "test"));
+        Add(payload, "groups", group, 1, ("name", "Test"));
+        (string, string?)[] remaining = (section, missing) switch
+        {
+            ("connectionIdentities", "connection") => [("identity", login)],
+            ("groupMemberships", "connection") => [("group", group)],
+            (_, "identity" or "group") => [("connection", host)],
+            _ => []
+        };
+        Add(payload, section, omitted, 2, remaining);
+        Add(payload, section, absent, 2, remaining);
+        payload[section]![1]!["values"]![missing] = null;
+
+        var result = Merge(SyncState.CreateLocal(), payload);
+        var restored = RestoreBackup(result);
+        Assert.Equal(host, Assert.Single(restored.Connections).Id);
+        Assert.Equal(login, Assert.Single(restored.Identities).Id);
+        Assert.Equal(group, Assert.Single(restored.Groups).Id);
+        foreach (string id in new[] { omitted, absent })
+        {
+            // Android ignores unbound preferences and retires other orphaned rows.
+            if (section != "configValues") Assert.Contains("DeletedItem:" + id, restored.Data.DeviceRows.Keys);
+            Assert.DoesNotContain(result.Data.DeviceRows, pair => pair.Value.Id == id && VaultSnapshot.Kind(pair.Key) != "DeletedItem");
+            Assert.DoesNotContain(result.Snapshot.Records.Keys, key => VaultSnapshot.Id(key) == id && result.Snapshot.Get(key) != null);
+        }
+    }
+
+    [Fact]
+    public void MissingOneParentDoesNotExcuseAnExplicitlyWrongOtherParent()
+    {
+        var payload = Payload();
+        string group = Id();
+        Add(payload, "groups", group, 1, ("name", "Test"));
+        Add(payload, "connectionIdentities", Id(), 2, ("connection", group));
+        Assert.Throws<InvalidDataException>(() => Merge(SyncState.CreateLocal(), payload));
+    }
+
     [Fact]
     public void OnlyWinningBackupDeletionsRetireDependentConnectionRows()
     {
