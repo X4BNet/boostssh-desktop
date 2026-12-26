@@ -63,6 +63,29 @@ public sealed class TerminalEngineTests
     }
 
     [Fact]
+    public void WordLookupStaysWithinTheViewport()
+    {
+        using var terminal = new TerminalEngine(6, 2);
+        terminal.Feed("first!second"u8);
+        var frame = terminal.Snapshot();
+        Assert.Null(frame.WordAt(new(6, 0)));
+        Assert.Null(frame.WordAt(new(-1, 1)));
+        Assert.Null(frame.WebLinkAt(new(0, -1)));
+        Assert.Null(frame.WebLinkAt(new(0, 2)));
+    }
+
+    [Theory]
+    [InlineData("https://example.test/page_(one)")]
+    [InlineData("(https://example.test/page_(one)).")]
+    [InlineData("<https://example.test/page_(one)>")]
+    public void LinkKeepsBalancedParenthesesAcrossSoftWraps(string line)
+    {
+        using var terminal = new TerminalEngine(10, 5);
+        terminal.Feed(Encoding.UTF8.GetBytes(line));
+        Assert.Equal("https://example.test/page_(one)", terminal.Snapshot().WebLinkAt(new(4, 1))!.AbsoluteUri);
+    }
+
+    [Fact]
     public void WordAndWebLinksRespectHardLinesAndWideGlyphs()
     {
         using var terminal = new TerminalEngine(7, 6);

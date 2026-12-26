@@ -68,6 +68,7 @@ public sealed record TerminalSnapshot(
             return false;
         }
 
+        if ((uint)point.Column >= (uint)Columns || (uint)point.Row >= (uint)Rows) return null;
         int first = point.Row * Columns + point.Column, last = first;
         if (!IsWord(first)) return null;
         while (first > 0 && (first % Columns != 0 || Lines[first / Columns].IsWrapped)
@@ -82,8 +83,13 @@ public sealed record TerminalSnapshot(
     public Uri? WebLinkAt(CellPosition point)
     {
         if (WordAt(point) is not { } word) return null;
-        string target = Select(word.Start, word.End).Trim('<', '>', '"', '\'', '(', ')', ',', '.');
-        return Uri.TryCreate(target, UriKind.Absolute, out var uri) &&
+        // Keep parentheses belonging to the URL, including a balanced pair at the end.
+        const string punctuation = "<>\"',.";
+        var target = Select(word.Start, word.End).AsSpan().TrimStart(punctuation + "(").TrimEnd(punctuation);
+        int unmatched = target.Count(')') - target.Count('(');
+        while (unmatched-- > 0 && target.EndsWith(")"))
+            target = target[..^1].TrimEnd(punctuation);
+        return Uri.TryCreate(target.ToString(), UriKind.Absolute, out var uri) &&
                uri.Scheme is "https" or "http" && uri.UserInfo.Length == 0 ? uri : null;
     }
 
