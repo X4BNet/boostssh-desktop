@@ -217,8 +217,11 @@ public sealed class TranscriptTests
         using var db = folder.Open();
         db.Configure(true, 30, false, "");
         using (TranscriptWriter.Open(folder.Root, "host", "user")) { }
+        string stale = Path.Combine(folder.Root, $"transcript-{Assert.Single(db.List()).Id:N}.lock");
+        File.WriteAllBytes(stale, []);
         folder.Sql("DELETE FROM parts WHERE number=1");
         db.Prune(30);
+        Assert.False(File.Exists(stale));
         var item = Assert.Single(db.List());
         Assert.Equal("INTERRUPTED", item.State);
         db.Delete(item.Id);
