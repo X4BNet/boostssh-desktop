@@ -1,5 +1,7 @@
 # BoostSSH Desktop
 
+WARNING: This is still a WIP. Do not use this yet.
+
 BoostSSH is a desktop SSH client with a quick-connect field, a saved address book and detachable terminals. It uses C#, .NET 10, Avalonia and libssh. On Windows and Linux each connection runs in a separate worker so that a restarted desktop can reattach to active sessions.
 
 | Target | Status | Build |
