@@ -254,6 +254,11 @@ jobs:
       - name: Require the real Partner Center identity
         if: needs.store.outputs.production != 'true'
         run: throw 'Refusing to submit a validation package'
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /scripts/submit_store.py
       - uses: actions/download-artifact@v8
         with:
           name: Microsoft-Store-x64
@@ -270,7 +275,7 @@ jobs:
       - uses: microsoft/microsoft-store-apppublisher@0e8bfddbd02f92e490dcefec6466af3439074ae6
         with:
           version: v0.4.5
-      - name: Submit the package to the existing free product
+      - name: Configure Partner Center
         env:
           PRODUCT_ID: ${{ vars.STORE_PRODUCT_ID }}
           TENANT: ${{ secrets.AZURE_AD_TENANT_ID }}
@@ -283,8 +288,10 @@ jobs:
           }
           msstore reconfigure --tenantId $env:TENANT --sellerId $env:SELLER --clientId $env:CLIENT --clientSecret $env:CLIENT_SECRET
           if ($LASTEXITCODE) { throw 'Microsoft Store authentication failed' }
-          msstore publish $env:MSIX_PATH --appId $env:PRODUCT_ID --priceId Free
-          if ($LASTEXITCODE) { throw 'Microsoft Store submission failed' }
+      - name: Submit for certification and hold for manual release
+        env:
+          PRODUCT_ID: ${{ vars.STORE_PRODUCT_ID }}
+        run: python -I -B scripts/submit_store.py
 
   interactive:
     if: github.event_name == 'workflow_dispatch' && inputs.interactive && github.ref == 'refs/heads/main'

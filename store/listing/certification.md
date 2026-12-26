@@ -9,7 +9,7 @@ BoostSSH uses `runFullTrust` to run its Win32 terminal UI, a credential broker a
 BoostSSH is a free SSH client. No BoostSSH login or subscription is required. Users supply their own remote servers. The hostnames in the screenshots are fictional.
 
 1. Launch BoostSSH from Start. To try a local session without a server, select **Local** in Quick connect, type `cmd`, then choose **Connect**. Enter `echo Hello`, then `exit`. A managed device may restrict local shells.
-2. For SSH, use the isolated review server and test account supplied privately. Select **SSH**, enter the username and host in the form `user@host:port`, and choose **Connect**. Compare the host fingerprint with the supplied value. Stop on a mismatch. Choose **Connect once** and sign in.
+2. For SSH, use a test server you control. Select **SSH**, enter the username and host in the form `user@host:port`, and choose **Connect**. Compare the host fingerprint with your server's fingerprint. Stop on a mismatch. Choose **Connect once** and sign in.
 3. In the terminal, run `pwd`. Right-click and choose **Files** to browse the test account's directory over SFTP. Close the terminal and confirm disconnection if prompted.
 4. In the launcher, open **Settings**, enable **Open connections as tabs**, then save. Open two connections and switch between tabs. Select **Exit** in the launcher when finished.
 
@@ -20,7 +20,7 @@ Optional Kubernetes browsing is under **Manage… → Kubernetes**. Importing a 
 ## Maintainer checks before submission
 
 - Use [the English listing](en-US.json) as Partner Center field values. Keep the base price free. Check that the support, privacy, license and versioned source links work while signed out. Include the corresponding source for the exact submitted package.
-- Add details of a working, disposable test server, port, account and host fingerprint **only** in the private Partner Center notes. Confirm SSH and SFTP work during review. Never put credentials in this file, the listing or screenshots.
+- If a reviewer needs a temporary test account, share it only through the **Credentials** section of Partner Center’s **Additional Testing Information**. Keep secrets out of the description, this file, the listing and screenshots.
 - For a Drive-enabled build, verify recovery and sync between Windows and Android. Explain in private review notes that Google sign-in is optional and opens in the browser. The base listing makes no Drive claim.
 - Complete the age rating and export review, check the publisher identity, and validate the installed package before certification.
 
