@@ -80,7 +80,9 @@ Review agent permissions separately in each app. Local recordings, device-specif
 
 You can use local profiles without a Google account. SQLite values use Windows DPAPI protection for the current user. Use an encrypted export to move data between Windows accounts.
 
-Use a build with Google sign-in enabled for personal sync. The standard CI build has no embedded Google client. Personal sync uses BoostSSH’s private Google Drive app data folder. BoostSSH connects directly using Google sign-in in the system browser. You can leave Drive for desktop uninstalled.
+Current official Windows releases and previews include Google sign-in. BoostSSH uses your browser to connect to its private Google Drive app data folder. You can leave Drive for desktop uninstalled.
+
+If **Sync paused** says Google Drive sign-in is unavailable in this build, download a [release or preview with Drive support](https://github.com/X4BNet/boostssh-desktop/releases). Finish active sessions and choose **Exit** in the old launcher. Replace the portable EXE, keep your existing profile, then open the new EXE and choose **Sync**.
 
 On Android, open **Google Drive sync**, check the account and choose **Sync now**. Wait for the latest backup to complete before recovering it on Windows. For important data, also keep a separate encrypted file backup.
 

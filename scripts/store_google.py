@@ -1,4 +1,4 @@
-"""Validate the optional Google desktop client for the Windows Store build."""
+"""Validate the Google desktop client for portable and Store builds."""
 
 import json
 from pathlib import Path
@@ -34,4 +34,4 @@ def verify_resource(assembly: Path, payload: bytes | None) -> None:
     if (_RESOURCE in data) != (payload is not None) or (
         payload is not None and len(payload).to_bytes(4, "little") + payload not in data
     ):
-        raise ValueError("Unexpected Google desktop client packaging in BoostSSH.dll.")
+        raise ValueError("Unexpected Google desktop client packaging in the desktop application.")

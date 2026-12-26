@@ -61,11 +61,13 @@ $env:BOOSTSSH_DATA_DIR = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid()
 ./artifacts/win-x64/BoostSSH.exe
 ```
 
-For local Google Drive testing only, point `BOOSTSSH_GOOGLE_CLIENT` at a desktop OAuth configuration outside the checkout. For two-device tests both test clients need the same Google project and account. Release maintainers can supply `-GoogleDesktopClient` to [Publish.ps1](scripts/Publish.ps1) for an authorized BoostSSH desktop client. The package embeds the desktop client ID and client secret. Both can be recovered from the executable. Never supply a service account, user token or vault recovery key for publication. Omit the option for ordinary builds.
+For local Google Drive testing, point `BOOSTSSH_GOOGLE_CLIENT` at a desktop OAuth configuration outside the checkout. This overrides the embedded client. Unset it before testing official downloads. Both devices need the same Google project and account. Windows maintainers can still pass `-GoogleDesktopClient` to [Publish.ps1](scripts/Publish.ps1) for an authorized local build.
 
 ## Automatic releases
 
 The [desktop workflow](.github/workflows/windows.yml) packages the tested artifacts once the baseline checks, Windows and Linux builds, x64 tests and 90% coverage gate pass. Pull requests and manual workflow runs exercise packaging without publishing.
+
+For official `X4BNet/boostssh-desktop` previews and supported version tags, Windows and Linux CI use the [`store-build` environment](docs/Store.md) secret `BOOSTSSH_GOOGLE_CLIENT_JSON`. The desktop client ID and client secret are recoverable from each launcher. Never supply user tokens, service accounts or recovery keys. Forks, pull requests and ordinary local builds omit the official client.
 
 - A push to `main` creates a `git-<full commit SHA>` prerelease unless the commit already has a version tag. Previews leave the latest stable release in place.
 - Push a version tag such as `v1.2.3` or `1.2.3` to release that commit. A suffix such as `-rc.1` creates a prerelease. Complete the checklist below before tagging.

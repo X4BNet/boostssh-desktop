@@ -40,7 +40,9 @@ Use `./BoostSSH --viewer` to open a local UTF-8 ANSI capture of up to 2 MiB in a
 
 By default the profile is under `$XDG_DATA_HOME/BoostSSH`, normally `~/.local/share/BoostSSH`. Set `BOOSTSSH_DATA_DIR` to an absolute, private directory for an isolated profile. A fresh profile gets an opaque `keyring.id` and a random data protection key stored in the desktop’s Secret Service. The key is required to reopen protected data. If the keyring is locked, unlock it and choose **Try again**. If the service is missing, install or enable it and sign in to your desktop again. Removing the keyring entry or ID can make saved data inaccessible.
 
-To move between systems, use an [encrypted backup](Windows.md#transfer-an-encrypted-file) or [Google Drive sync](Windows.md#sharing-configuration-with-android). The on-disk profile is tied to the user’s keyring. CI packages contain no OAuth client. For a developer build, set `BOOSTSSH_GOOGLE_CLIENT` to the absolute path of the matching Google **Desktop** client file before launching the supervisor. Keep the file outside the checkout.
+Current official Linux releases and previews include [Google Drive sync](Windows.md#sharing-configuration-with-android). Choose **Sync** to sign in through your browser. For a one-time transfer, use an [encrypted backup](Windows.md#transfer-an-encrypted-file).
+
+If **Sync paused** says sign-in is unavailable in an older build, finish active sessions and choose **Exit** in the old launcher. [Extract the new package](#install-and-connect) into a fresh directory. Keep your existing profile and keyring entry, start the new launcher and choose **Sync**.
 
 ## Platform adapters
 
@@ -55,6 +57,8 @@ To move between systems, use an [encrypted backup](Windows.md#transfer-an-encryp
 Linux currently relies on the desktop environment for the touch keyboard and window-manager behavior. Use the terminal’s **Move to window** command where native title-bar drag merging is unavailable. Logging out or terminating the supervisor ends its sessions.
 
 ## Build and test
+
+For local Drive testing, set `BOOSTSSH_GOOGLE_CLIENT` to the absolute path of the matching Google **Desktop** client file outside the checkout before launching the supervisor. Unset it to use the client in an official download.
 
 Use the .NET 10 SDK, Bash, Python 3.11 or newer and an x64 Linux host with glibc 2.34 or newer. PowerShell 7 runs the shared test script. Install the runtime dependencies above and `openssh-client` for the disposable agent test, then use a dedicated Python environment.
 

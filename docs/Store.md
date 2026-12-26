@@ -35,7 +35,7 @@ See [Source](Source.md) for building from a ZIP. The output is in `artifacts/sto
 | store-build | Variable | `STORE_IDENTITY_NAME` | Package/Identity/Name |
 | store-build | Variable | `STORE_PUBLISHER` | Package/Identity/Publisher including CN= |
 | store-build | Variable | `STORE_PUBLISHER_DISPLAY_NAME` | Package/Properties/PublisherDisplayName |
-| store-build | Secret | `BOOSTSSH_GOOGLE_CLIENT_JSON` | Installed desktop client JSON with the BoostSSH project ID |
+| store-build | Secret | `BOOSTSSH_GOOGLE_CLIENT_JSON` | Installed desktop client JSON for the BoostSSH project, shared by production MSIX builds and official Windows and Linux GitHub downloads, including previews |
 | microsoft-store | Variable | `STORE_PRODUCT_ID` | Microsoft Store Product ID |
 | microsoft-store | Secrets | `AZURE_AD_TENANT_ID`, `SELLER_ID`, `AZURE_AD_APPLICATION_CLIENT_ID`, `AZURE_AD_APPLICATION_SECRET` | [Linked Entra application with Partner Center submission access](https://learn.microsoft.com/en-us/windows/apps/publish/msstore-dev-cli/github-actions?tabs=msix) |
 

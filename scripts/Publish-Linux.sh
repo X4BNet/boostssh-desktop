@@ -12,7 +12,8 @@ publish=(-c Release -r "$rid" --self-contained true "-p:RuntimeFrameworkVersion=
 worker="$PWD/artifacts/worker/$rid"
 dotnet publish native/worker/BoostSSH.Worker.csproj "${publish[@]}" -o "$worker"
 test -x "$worker/BoostSSH.Worker"
-dotnet publish src/BoostSSH/BoostSSH.csproj "${publish[@]}" -p:PublishSingleFile=true \
+dotnet publish src/BoostSSH/BoostSSH.csproj "${publish[@]}" -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=false \
+  "-p:BoostSshDesktopClientResource=${1:-}" \
   "-p:WorkerImage=$worker/BoostSSH.Worker" -p:DebugType=None -o "$out"
 test -x "$out/BoostSSH"
 install -m 755 "$worker/BoostSSH.Worker" "$worker/libboostssh-pty.so" "$worker/libe_sqlite3.so" "$out/"
