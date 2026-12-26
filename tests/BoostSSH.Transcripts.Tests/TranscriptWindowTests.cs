@@ -19,6 +19,47 @@ public sealed class TranscriptApp : Application
 
 public sealed class TranscriptWindowTests
 {
+    [AvaloniaTheory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task DamagedRecordingCanBeRemovedWithoutHidingHealthySessions(int part)
+    {
+        using var folder = new Folder();
+        using var db = folder.Open();
+        db.Configure(true, 30, false, "");
+        using (var writer = TranscriptWriter.Open(folder.Root, "healthy", "")!) writer.Append("preserved"u8);
+        using (var writer = TranscriptWriter.Open(folder.Root, "damaged", "")!) writer.Append("other"u8);
+        Guid damaged = Assert.Single(db.List("damaged")).Id;
+        folder.Sql($"UPDATE parts SET packet=x'00' WHERE session='{damaged}' AND number={part}");
+
+        var window = new TranscriptWindow(folder.Root, () => throw new InvalidOperationException());
+        T Find<T>(string id) where T : Control => window.GetVisualDescendants().OfType<T>()
+            .Single(c => AutomationProperties.GetAutomationId(c) == "Transcripts." + id);
+        window.Show();
+        try
+        {
+            await window.Pending;
+            var sessions = Find<ListBox>("Sessions");
+            Assert.Equal(2, sessions.ItemCount);
+            sessions.SelectedItem = sessions.Items.OfType<Recording>().Single(r => r.Id == damaged);
+            await window.Pending;
+            Assert.Contains("danger", Find<TextBlock>("Status").Classes);
+            Assert.Empty(Find<TextBox>("Output").Text!);
+            Assert.False(Find<Button>("Upload").IsEnabled);
+            Assert.Single(db.List("preserved"));
+            var delete = Find<Button>("Delete");
+            Assert.True(delete.IsEnabled);
+            for (int i = 0; i < 2; i++)
+            {
+                delete.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await window.Pending;
+            }
+            Assert.Single(db.List());
+            Assert.Contains("preserved", Find<TextBox>("Output").Text);
+        }
+        finally { window.Close(); }
+    }
+
     [AvaloniaFact]
     public async Task UnavailableStorageShowsSafeErrorAndLeavesCloseReachable()
     {

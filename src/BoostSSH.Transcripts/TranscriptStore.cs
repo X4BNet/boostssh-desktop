@@ -9,7 +9,7 @@ namespace BoostSSH.Transcripts;
 
 internal sealed record Settings(bool Enabled = false, int RetentionDays = 30, bool Encrypted = false,
     string? Epoch = null, string? Wrapped = null);
-internal sealed record Recording(Guid Id, string Destination, long Started, string State, bool Encrypted)
+internal sealed record Recording(Guid Id, string Destination, long Started, string State, bool Encrypted, bool Unreadable = false)
 {
     public override string ToString() =>
         $"{Destination}\n{DateTimeOffset.FromUnixTimeMilliseconds(Started).LocalDateTime:g} · {State.ToLowerInvariant()}";
@@ -290,11 +290,14 @@ internal sealed class TranscriptStore : IDisposable
         }
     }
 
+    internal static bool IsUnreadable(Exception error) =>
+        error is CryptographicException or InvalidDataException or JsonException;
+
     internal List<Recording> List(string query = "")
     {
         var result = new List<Recording>();
         using var command = Command("""
-            SELECT session,id,packet,state FROM parts
+            SELECT session,id,packet,state,modified,epoch FROM parts
             WHERE (session,number) IN (SELECT session,MAX(number) FROM parts GROUP BY session)
             ORDER BY modified DESC
             """);
@@ -302,15 +305,21 @@ internal sealed class TranscriptStore : IDisposable
         while (rows.Read())
         {
             Guid id = rows.GetGuid(0);
-            byte[] bytes = Protect(rows.GetString(1), (byte[])rows[2], true);
             try
             {
-                var packet = TranscriptCodec.Parse(bytes);
-                var payload = Decode(packet);
+                byte[] bytes = Protect(rows.GetString(1), (byte[])rows[2], true);
+                TranscriptPayload payload;
+                try { payload = Decode(TranscriptCodec.Parse(bytes)); }
+                finally { CryptographicOperations.ZeroMemory(bytes); }
                 if (payload.Destination.Contains(query, StringComparison.OrdinalIgnoreCase) || Read(id, query).Any())
-                    result.Add(new(id, payload.Destination, payload.Started, rows.GetString(3), packet.Epoch != null));
+                    result.Add(new(id, payload.Destination, payload.Started, rows.GetString(3), rows.GetString(5) != ""));
             }
-            finally { CryptographicOperations.ZeroMemory(bytes); }
+            catch (Exception error) when (IsUnreadable(error))
+            {
+                // Keep the entry available for repair or removal without losing the rest of the list.
+                if (query.Length == 0)
+                    result.Add(new(id, "Unreadable transcript", rows.GetInt64(4), rows.GetString(3), rows.GetString(5) != "", true));
+            }
         }
         return result;
     }

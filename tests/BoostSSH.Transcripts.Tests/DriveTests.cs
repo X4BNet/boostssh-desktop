@@ -61,6 +61,30 @@ internal sealed class FakeDrive : HttpMessageHandler
 public sealed class DriveTests
 {
     [Fact]
+    public async Task MissingMetadataDoesNotPreventRestoringOtherRecordings()
+    {
+        using var src = new Folder();
+        using var dst = new Folder();
+        using var db = src.Open();
+        using var other = dst.Open();
+        using var fake = new FakeDrive();
+        using var http = new HttpClient(fake);
+        var drive = new TranscriptDrive(http);
+        var token = TestContext.Current.CancellationToken;
+        db.Configure(true, 30, false, "");
+        using (var writer = TranscriptWriter.Open(src.Root, "healthy", "")!) writer.Append("preserved"u8);
+        var session = Assert.Single(db.List());
+        await drive.UploadAsync(db, session.Id, token);
+        fake.Items.Insert(0, new { id = "missing-properties" });
+        fake.Items.Insert(0, new { appProperties = new { } });
+        fake.Items.Insert(0, null!);
+
+        Assert.Equal(new TranscriptDrive.Outcome(2, 3), await drive.RestoreAsync(other, "", token));
+        Assert.Equal("preserved", Assert.Single(other.Read(session.Id, "preserved")).Text);
+        Assert.Equal(new TranscriptDrive.Outcome(0, 3), await drive.UploadAsync(db, session.Id, token));
+    }
+
+    [Fact]
     public async Task EncryptedPacketRestoresOnSecondDeviceAfterExplicitUploadAndPassphrase()
     {
         using var src = new Folder();

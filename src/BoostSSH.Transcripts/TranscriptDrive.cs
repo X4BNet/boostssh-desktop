@@ -11,8 +11,8 @@ internal sealed class TranscriptDrive(HttpClient http)
     private const string Files = "https://www.googleapis.com/drive/v3/files";
     private const string Upload = "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id";
     private const string Query = "trashed = false and 'appDataFolder' in parents and appProperties has { key='boostssh-kind' and value='transcript' }";
-    private sealed record Remote(string Id, Dictionary<string, string> AppProperties);
-    private sealed record Page(Remote[] Files, string? NextPageToken = null, bool IncompleteSearch = false);
+    private sealed record Remote(string? Id = null, Dictionary<string, string>? AppProperties = null);
+    private sealed record Page(Remote?[] Files, string? NextPageToken = null, bool IncompleteSearch = false);
     internal sealed record Outcome(int Processed, int Problems);
 
     private async Task<byte[]> Send(HttpRequestMessage request, CancellationToken token)
@@ -42,8 +42,8 @@ internal sealed class TranscriptDrive(HttpClient http)
             if (result.IncompleteSearch) throw TranscriptCodec.Invalid();
             foreach (var item in result.Files)
             {
-                var metadata = item.AppProperties;
-                if (metadata.GetValueOrDefault("boostssh-kind") != "transcript" ||
+                if (item?.AppProperties is not { } metadata || item.Id is null ||
+                    metadata.GetValueOrDefault("boostssh-kind") != "transcript" ||
                     !Guid.TryParseExact(metadata.GetValueOrDefault("boostssh-vault"), "D", out var session) ||
                     !Guid.TryParseExact(metadata.GetValueOrDefault("boostssh-snapshot"), "D", out var part) ||
                     !int.TryParse(metadata.GetValueOrDefault("boostssh-epoch"), NumberStyles.None,
