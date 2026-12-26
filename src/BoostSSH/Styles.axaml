@@ -1,0 +1,293 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Styles.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="Paper" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="Surface" Color="#F0F3F4" />
+          <SolidColorBrush x:Key="Ink" Color="#263238" />
+          <SolidColorBrush x:Key="Muted" Color="#586E75" />
+          <SolidColorBrush x:Key="Rule" Color="#D3DCDF" />
+          <SolidColorBrush x:Key="Edge" Color="#71858C" />
+          <SolidColorBrush x:Key="AccentYellow" Color="#FFE24C" />
+          <SolidColorBrush x:Key="SelectionMark" Color="#876000" />
+          <SolidColorBrush x:Key="SelectedFill" Color="#FFF6C8" />
+          <SolidColorBrush x:Key="FocusInk" Color="#076876" />
+          <SolidColorBrush x:Key="ErrorInk" Color="#B3261E" />
+          <SolidColorBrush x:Key="SuccessInk" Color="#186347" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="Paper" Color="#161C20" />
+          <SolidColorBrush x:Key="Surface" Color="#232C30" />
+          <SolidColorBrush x:Key="Ink" Color="#F4F7F8" />
+          <SolidColorBrush x:Key="Muted" Color="#B0BEC5" />
+          <SolidColorBrush x:Key="Rule" Color="#3D494E" />
+          <SolidColorBrush x:Key="Edge" Color="#81969E" />
+          <SolidColorBrush x:Key="AccentYellow" Color="#FFE24C" />
+          <SolidColorBrush x:Key="SelectionMark" Color="#FFE24C" />
+          <SolidColorBrush x:Key="SelectedFill" Color="#423A20" />
+          <SolidColorBrush x:Key="FocusInk" Color="#81DFE6" />
+          <SolidColorBrush x:Key="ErrorInk" Color="#FFB4AB" />
+          <SolidColorBrush x:Key="SuccessInk" Color="#89DABD" />
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+  </Styles.Resources>
+
+  <Style Selector="Window">
+    <Setter Property="Icon" Value="avares://BoostSSH/AppIcon.ico"/>
+    <Setter Property="Background" Value="{DynamicResource Paper}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+    <Setter Property="FontFamily" Value="Segoe UI"/>
+    <Setter Property="FontSize" Value="14"/>
+  </Style>
+  <Style Selector="TextBlock.header">
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="FontSize" Value="15"/>
+  </Style>
+  <Style Selector="TextBlock.muted">
+    <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+  </Style>
+  <Style Selector="TextBlock.danger">
+    <Setter Property="Foreground" Value="{DynamicResource ErrorInk}"/>
+  </Style>
+  <Style Selector="Border.footer">
+    <Setter Property="Background" Value="{DynamicResource Surface}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Rule}"/>
+    <Setter Property="BorderThickness" Value="0,1,0,0"/>
+  </Style>
+  <Style Selector="Button">
+    <Setter Property="Background" Value="{DynamicResource Paper}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Edge}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="Padding" Value="10,5"/>
+    <Setter Property="MinHeight" Value="34"/>
+    <Setter Property="CornerRadius" Value="5"/>
+  </Style>
+  <Style Selector="Button.flat, Button.tab">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderBrush" Value="Transparent"/>
+    <Setter Property="Padding" Value="8,4"/>
+  </Style>
+  <Style Selector="Button:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Surface}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Edge}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+  </Style>
+  <Style Selector="Button:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Rule}"/>
+  </Style>
+  <Style Selector="Button.chosen /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource SelectedFill}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource SelectionMark}"/>
+    <Setter Property="BorderThickness" Value="2"/>
+    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+  </Style>
+  <Style Selector="Button.accent">
+    <Setter Property="Background" Value="{DynamicResource AccentYellow}"/>
+    <Setter Property="Foreground" Value="#073642"/>
+    <Setter Property="BorderBrush" Value="#B19122"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+  </Style>
+  <!-- Fluent supplies its own accent fill on the presenter. Override both
+       the logical button and the visible template in each interaction state. -->
+  <Style Selector="Button.accent /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource AccentYellow}"/>
+    <Setter Property="Foreground" Value="#073642"/>
+    <Setter Property="BorderBrush" Value="#B19122"/>
+  </Style>
+  <Style Selector="Button.accent:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#FFEB80"/>
+    <Setter Property="Foreground" Value="#073642"/>
+    <Setter Property="BorderBrush" Value="#B19122"/>
+  </Style>
+  <Style Selector="Button.accent:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#F0D235"/>
+    <Setter Property="Foreground" Value="#073642"/>
+  </Style>
+  <!-- The session strip lives in the caption. Selection spans the whole tab,
+       including the independent close target. -->
+  <Style Selector="Border.tabBar">
+    <Setter Property="Background" Value="{DynamicResource Surface}"/>
+  </Style>
+  <Style Selector="Border.sessionTab">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderBrush" Value="Transparent"/>
+    <Setter Property="BorderThickness" Value="0,0,0,3"/>
+    <Setter Property="CornerRadius" Value="9,9,0,0"/>
+  </Style>
+  <Style Selector="Border.sessionTab:pointerover">
+    <Setter Property="Background" Value="{DynamicResource Rule}"/>
+  </Style>
+  <Style Selector="Border.sessionTab.selected">
+    <Setter Property="Background" Value="{DynamicResource Paper}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource AccentYellow}"/>
+  </Style>
+  <Style Selector="Button.tab, Button.tab.accent">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    <Setter Property="Padding" Value="8,0,2,0"/>
+    <Setter Property="FontWeight" Value="Normal"/>
+  </Style>
+  <Style Selector="Button.tab /template/ ContentPresenter#PART_ContentPresenter, Button.tab.accent /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+    <Setter Property="BorderBrush" Value="Transparent"/>
+  </Style>
+  <Style Selector="Button.danger">
+    <Setter Property="Foreground" Value="{DynamicResource ErrorInk}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource ErrorInk}"/>
+    <Setter Property="Background" Value="{DynamicResource Paper}"/>
+  </Style>
+  <Style Selector="Button.danger /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Foreground" Value="{DynamicResource ErrorInk}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource ErrorInk}"/>
+    <Setter Property="Background" Value="{DynamicResource Paper}"/>
+  </Style>
+  <Style Selector="Button:disabled /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Surface}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Rule}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+  </Style>
+  <Style Selector="TextBox, ComboBox">
+    <Setter Property="Background" Value="{DynamicResource Paper}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Edge}"/>
+    <Setter Property="CornerRadius" Value="5"/>
+    <Setter Property="MinHeight" Value="34"/>
+    <Setter Property="BorderThickness" Value="1"/>
+  </Style>
+  <Style Selector="TextBox">
+    <Setter Property="PlaceholderForeground" Value="{DynamicResource Muted}"/>
+  </Style>
+  <!-- The template uses a TextBlock for the hint and a separate TextPresenter for input. -->
+  <Style Selector="TextBox:enabled /template/ TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+    <Setter Property="Opacity" Value="1"/>
+  </Style>
+  <Style Selector="TextBox:focus /template/ Border#PART_BorderElement">
+    <Setter Property="BorderBrush" Value="{DynamicResource FocusInk}"/>
+  </Style>
+  <Style Selector="AdornerLayer">
+    <Setter Property="DefaultFocusAdorner">
+      <Template>
+        <Border BorderBrush="{DynamicResource FocusInk}" BorderThickness="2" CornerRadius="7"
+                Margin="-4" IsHitTestVisible="False"/>
+      </Template>
+    </Setter>
+  </Style>
+  <Style Selector="ComboBox:focus-visible, NumericUpDown:focus-within">
+    <Setter Property="BorderBrush" Value="{DynamicResource FocusInk}"/>
+  </Style>
+  <Style Selector="NumericUpDown, ContextMenu, ToolTip">
+    <Setter Property="Background" Value="{DynamicResource Paper}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Edge}"/>
+    <Setter Property="CornerRadius" Value="5"/>
+  </Style>
+  <Style Selector="MenuItem, ComboBoxItem, CheckBox">
+    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+    <Setter Property="MinHeight" Value="34"/>
+  </Style>
+  <Style Selector="MenuItem:pointerover, MenuItem:selected, ComboBoxItem:pointerover">
+    <Setter Property="Background" Value="{DynamicResource Surface}"/>
+  </Style>
+  <Style Selector="ComboBoxItem:selected">
+    <Setter Property="Background" Value="{DynamicResource SelectedFill}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+  </Style>
+  <Style Selector="CheckBox">
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Grid ColumnDefinitions="Auto,*" Background="Transparent">
+          <Border Name="mark" Width="19" Height="19" BorderThickness="1" CornerRadius="4"
+                  BorderBrush="{DynamicResource Edge}" Background="{DynamicResource Paper}">
+            <Path Name="tick" Data="M 2,7 L 6,11 L 14,2" Width="12" Height="10" Stretch="Uniform"
+                  StrokeThickness="2" Stroke="{DynamicResource Paper}" IsVisible="False"/>
+          </Border>
+          <ContentPresenter Grid.Column="1" Name="PART_ContentPresenter" Margin="9,0,0,0"
+                            Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                            VerticalContentAlignment="Center" RecognizesAccessKey="True"/>
+        </Grid>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="CheckBox:pointerover /template/ Border#mark">
+    <Setter Property="BorderBrush" Value="{DynamicResource FocusInk}"/>
+    <Setter Property="BorderThickness" Value="2"/>
+  </Style>
+  <Style Selector="CheckBox:checked /template/ Border#mark, CheckBox:indeterminate /template/ Border#mark">
+    <Setter Property="Background" Value="{DynamicResource FocusInk}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource FocusInk}"/>
+  </Style>
+  <Style Selector="CheckBox:checked /template/ Path#tick, CheckBox:indeterminate /template/ Path#tick">
+    <Setter Property="IsVisible" Value="True"/>
+  </Style>
+  <Style Selector="CheckBox:indeterminate /template/ Path#tick">
+    <Setter Property="Data" Value="M 1,5 L 12,5"/>
+  </Style>
+  <Style Selector="CheckBox:disabled">
+    <Setter Property="Opacity" Value="0.6"/>
+  </Style>
+  <Style Selector="ListBox">
+    <Setter Property="Background" Value="{DynamicResource Paper}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Rule}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="5"/>
+  </Style>
+  <Style Selector="ListBoxItem.group /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Padding" Value="0"/>
+    <Setter Property="CornerRadius" Value="0"/>
+    <Setter Property="BorderThickness" Value="0"/>
+  </Style>
+  <Style Selector="Button.groupHeader">
+    <Setter Property="Background" Value="{DynamicResource Surface}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Rule}"/>
+    <Setter Property="BorderThickness" Value="0,0,0,1"/>
+    <Setter Property="CornerRadius" Value="0"/>
+    <Setter Property="MinHeight" Value="34"/>
+  </Style>
+  <Style Selector="ListBoxItem.group:selected Button.groupHeader /template/ ContentPresenter#PART_ContentPresenter, Button.groupHeader:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource SelectedFill}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource SelectionMark}"/>
+  </Style>
+  <Style Selector="Button.rowConnect">
+    <Setter Property="MinWidth" Value="80"/>
+    <Setter Property="HorizontalContentAlignment" Value="Center"/>
+  </Style>
+  <Style Selector="ListBoxItem.profile">
+    <Setter Property="BorderThickness" Value="4,0,0,1"/>
+    <Setter Property="BorderBrush" Value="Transparent"/>
+    <Setter Property="Padding" Value="10,7"/>
+    <Setter Property="MinHeight" Value="54"/>
+  </Style>
+  <Style Selector="ListBoxItem.profile /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="BorderBrush" Value="{DynamicResource Rule}"/>
+    <Setter Property="BorderThickness" Value="0,0,0,1"/>
+    <Setter Property="Padding" Value="14,7,10,7"/>
+    <Setter Property="CornerRadius" Value="0"/>
+  </Style>
+  <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Surface}"/>
+  </Style>
+  <Style Selector="ListBoxItem:selected">
+    <Setter Property="Background" Value="{DynamicResource SelectedFill}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+  </Style>
+  <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource SelectedFill}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+  </Style>
+  <Style Selector="ListBoxItem.profile:selected">
+    <Setter Property="BorderBrush" Value="{DynamicResource SelectionMark}"/>
+    <Setter Property="BorderThickness" Value="4,0,0,0"/>
+  </Style>
+  <Style Selector="ListBoxItem.profile:selected /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="BorderBrush" Value="{DynamicResource SelectionMark}"/>
+    <Setter Property="BorderThickness" Value="4,0,0,0"/>
+    <Setter Property="Padding" Value="10,7"/>
+  </Style>
+</Styles>

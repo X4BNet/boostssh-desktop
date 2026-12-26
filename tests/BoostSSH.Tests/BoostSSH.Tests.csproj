@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><IsTestProject>true</IsTestProject></PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Headless.XUnit" Version="12.2.2" />
+    <None Include="../BoostSSH.Transport.Tests/loopback.py" Link="loopback.py" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../contracts/formats/icons/ConnectionIcons.json" Link="ConnectionIcons.json" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Include="../BoostSSH.Sync.Tests/TestDrive.cs" Link="TestDrive.cs" />
+    <Compile Include="../BoostSSH.Transport.Tests/LoopbackServer.cs" Link="LoopbackServer.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/BoostSSH/BoostSSH.csproj" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.1" />
+    <PackageReference Include="xunit.v3" Version="3.2.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2" PrivateAssets="all" />
+    <PackageReference Include="coverlet.collector" Version="10.1.1" PrivateAssets="all" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

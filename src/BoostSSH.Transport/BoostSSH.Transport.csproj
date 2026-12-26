@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <LibsshRid Condition="'$(RuntimeIdentifier)' == 'win-arm64'">win-arm64</LibsshRid>
+    <LibsshRid Condition="'$(RuntimeIdentifier)' == 'win-x64' Or ('$(RuntimeIdentifier)' == '' And '$(OS)' == 'Windows_NT')">win-x64</LibsshRid>
+    <LibsshRoot>$(MSBuildThisFileDirectory)../../native/out/$(LibsshRid)</LibsshRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="BoostSSH.Transport.Tests" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(LibsshRid)' != ''">
+    <Content Include="$(LibsshRoot)/*.dll" Link="%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(LibsshRoot)/mosh-client.exe" Link="mosh-client.exe" Condition="Exists('$(LibsshRoot)/mosh-client.exe')"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <EmbeddedResource Include="$(LibsshRoot)/NOTICES.txt" Condition="Exists('$(LibsshRoot)/NOTICES.txt')"
+                      LogicalName="BoostSSH.Transport.NOTICES.txt" />
+  </ItemGroup>
+</Project>

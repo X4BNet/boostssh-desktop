@@ -1,0 +1,214 @@
+using System.Diagnostics;
+using System.IO.Pipes;
+using System.Threading.Channels;
+
+namespace BoostSSH;
+
+internal sealed class Supervisor(string instance)
+{
+    // Reattach only display data. Neither the registry nor a replacement desktop
+    // needs the original keys, startup commands or jump identities.
+    internal static Packet SessionHeader(Packet open)
+    {
+        var start = open.Start!;
+        var address = start.Protocol == "local"
+            ? new SessionAddress("Local", start.Host is "cmd" or "powershell" or "bash" ? start.Host : "Local shell")
+            : new SessionAddress(start.Protocol.ToUpperInvariant(), ConnectionAddress.Format(start.Protocol, start.User, start.Host, start.Port));
+        string label = string.IsNullOrWhiteSpace(open.Text) ? address.Protocol == "Local" ? address.Endpoint : start.Host : open.Text;
+        return new(Op.Attached, open.Id, label, Place: open.Place,
+            Address: address with { ProfileId = open.Address?.ProfileId });
+    }
+
+    private sealed class Live(Packet open, Link link)
+    {
+        public Packet Header = SessionHeader(open);
+        public Link Worker = link;
+    }
+
+    private readonly Dictionary<Guid, Live> sessions = [];
+    private readonly CancellationTokenSource stop = new();
+    private sealed record Event(Link? Source, Packet Message, Process? Child = null, bool Opened = false);
+    private readonly Channel<Event> events =
+        Channel.CreateBounded<Event>(new BoundedChannelOptions(256) { SingleReader = true });
+    private readonly Channel<Packet> launches = Channel.CreateBounded<Packet>(128);
+    private readonly HashSet<Guid> starting = [];
+    private Link? desktop;
+    private readonly HashSet<Task> children = [];
+    internal Func<string, CancellationToken, Task<(Process? Process, Link Link)>> StartChild { get; init; }
+        = async (role, ct) => await Link.Start(role, ct);
+
+    private void Watch(Process? child, Link link, Guid id)
+    {
+        children.RemoveWhere(t => t.IsCompleted);
+        children.Add(Relay(child, link, id));
+    }
+
+    private async Task Listen()
+    {
+        while (!stop.IsCancellationRequested)
+        {
+            using var server = new NamedPipeServerStream(instance, PipeDirection.In, 1, PipeTransmissionMode.Byte,
+                PipeOptions.CurrentUserOnly | PipeOptions.Asynchronous);
+            await server.WaitForConnectionAsync(stop.Token);
+            await events.Writer.WriteAsync(new(null, new(Op.Launch)), stop.Token);
+        }
+    }
+
+    private async Task Relay(Process? child, Link link, Guid id)
+    {
+        using (child)
+        using (link)
+        {
+            try
+            {
+                while (true)
+                {
+                    var msg = await link.Read(stop.Token);
+                    await events.Writer.WriteAsync(new(link, id == Guid.Empty ? msg : msg with { Id = id }), stop.Token);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException
+                or System.Text.Json.JsonException or InvalidDataException) { }
+            finally
+            {
+                link.Dispose();
+                if (child != null)
+                {
+                    // The entire application must drain, even after cancelling the event loop.
+                    try { await child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(6)); }
+                    catch (TimeoutException)
+                    {
+                        if (!child.HasExited)
+                        {
+                            child.Kill(entireProcessTree: true);
+                            await child.WaitForExitAsync();
+                        }
+                    }
+                }
+                if (!stop.IsCancellationRequested)
+                    await events.Writer.WriteAsync(new(link, new(Op.Ended, id)), stop.Token);
+            }
+        }
+    }
+
+    private async Task StartDesktop()
+    {
+        var (child, link) = await StartChild("--desktop", stop.Token);
+        desktop = link;
+        Watch(child, link, Guid.Empty);
+        foreach (var session in sessions.Values.OrderBy(x => x.Header.Place?.Index))
+        {
+            await Deliver(desktop, session.Header);
+            await Deliver(session.Worker, new(Op.Attach));
+        }
+        if (sessions.Count == 0)
+            await Deliver(desktop, new(Op.Launch));
+    }
+
+    private static async Task Deliver(Link? target, Packet msg)
+    {
+        if (target == null) return;
+        try { await target.Send(msg); }
+        catch (ChannelClosedException) { /* Relay posts Ended after the pipe closes. */ }
+    }
+
+    // A launch can wait on extraction, antivirus or process startup. Do not let a burst
+    // of launches strand existing host-key prompts, file progress or screen acknowledgements.
+    private async Task StartWorkers()
+    {
+        await foreach (var msg in launches.Reader.ReadAllAsync(stop.Token))
+        {
+            Process? child = null;
+            Link? pipe = null;
+            try { (child, pipe) = await StartChild("--worker", stop.Token); }
+            catch (Exception e) when (!stop.IsCancellationRequested) { Paths.Log(e); }
+            try { await events.Writer.WriteAsync(new(pipe, msg, child, true), stop.Token); }
+            catch (OperationCanceledException) { pipe?.Dispose(); child?.Dispose(); return; }
+        }
+    }
+
+    private async Task<bool> FromDesktop(Packet msg)
+    {
+        if (msg.Kind == Op.Exit) return false;
+        if (msg.Kind == Op.Open)
+        {
+            if (msg.Id == Guid.Empty || msg.Start == null || sessions.ContainsKey(msg.Id) || !starting.Add(msg.Id))
+                return true;
+            if (!launches.Writer.TryWrite(msg))
+            {
+                starting.Remove(msg.Id);
+                await Deliver(desktop, new(Op.Fail, msg.Id, "Too many pending connections."));
+            }
+        }
+        else if (sessions.TryGetValue(msg.Id, out var live))
+        {
+            if (msg.Kind == Op.Layout) { live.Header = live.Header with { Place = msg.Place }; await Deliver(live.Worker, msg); }
+            else await Deliver(live.Worker, msg);
+        }
+        return true;
+    }
+
+    public async Task<int> Run()
+    {
+        _ = Listen();
+        var launching = StartWorkers();
+        var restarts = new Queue<DateTime>();
+        try
+        {
+            await StartDesktop();
+            await foreach (var (source, msg, child, opened) in events.Reader.ReadAllAsync())
+            {
+                if (opened)
+                {
+                    starting.Remove(msg.Id);
+                    if (source == null) await Deliver(desktop, new(Op.Fail, msg.Id, "Could not start the connection process."));
+                    else
+                    {
+                        sessions.Add(msg.Id, new Live(msg, source));
+                        Watch(child, source, msg.Id);
+                        await Deliver(desktop, sessions[msg.Id].Header);
+                        await Deliver(source, msg);
+                    }
+                }
+                else if (source == null)
+                {
+                    if (desktop == null) { restarts.Clear(); await StartDesktop(); }
+                    else await Deliver(desktop, msg);
+                }
+                else if (source == desktop)
+                {
+                    if (msg.Kind == Op.Ended)
+                    {
+                        desktop = null;
+                        while (restarts.TryPeek(out var first) && DateTime.UtcNow - first > TimeSpan.FromMinutes(1))
+                            restarts.Dequeue();
+                        if (restarts.Count < 3)
+                        {
+                            restarts.Enqueue(DateTime.UtcNow);
+                            await Task.Delay(restarts.Count * 300);
+                            await StartDesktop();
+                        }
+                        else if (sessions.Count == 0) return 1;
+                        // When repeated starts fail, a new launch reattaches surviving workers.
+                    }
+                    else if (!await FromDesktop(msg)) break;
+                }
+                else if (sessions.TryGetValue(msg.Id, out var live) && live.Worker == source)
+                {
+                    if (msg.Kind == Op.Ended) sessions.Remove(msg.Id);
+                    await Deliver(desktop, msg);
+                }
+            }
+            return 0;
+        }
+        finally
+        {
+            stop.Cancel();
+            foreach (var live in sessions.Values) live.Worker.Dispose();
+            desktop?.Dispose();
+            children.Add(launching);
+            try { await Task.WhenAll(children); }
+            catch (OperationCanceledException) { }
+        }
+    }
+}

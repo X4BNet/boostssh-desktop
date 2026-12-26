@@ -1,0 +1,191 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace BoostSSH.Sync.Tests;
+
+public class BackupTests
+{
+    private static string Id() => Guid.NewGuid().ToString();
+    private static string Fixture => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Interop", "AndroidLocal.json"));
+    private static MemoryStream Bytes(string text) => new(Encoding.UTF8.GetBytes(text));
+
+    [Fact]
+    public async Task AuthenticatesBeforeReadingPlaintextAndRejectsWrongHeaders()
+    {
+        var initial = SyncState.CreateLocal();
+        var before = initial.Export();
+        Task<SyncState> Import(string text) => LocalBackup.ImportAsync(initial, Bytes(text), "wrong");
+        var sample = Fixture;
+        await Assert.ThrowsAsync<InvalidDataException>(() => Import(sample));
+        foreach (var (field, value) in new (string, JsonNode)[]
+        {
+            ("formatVersion", 1), ("schemaVersion", 2), ("kdf.name", "unsupported"),
+            ("kdf.memoryKiB", 1024), ("kdf.iterations", 5), ("kdf.parallelism", 0),
+            ("cipher.name", "unsupported"), ("createdAt", "bad"), ("createdAt", "T"),
+            ("createdAt", "TZ"), ("kdf.salt", "AA"), ("cipher.nonce", "AA")
+        })
+        {
+            var header = JsonNode.Parse(sample)!;
+            var parts = field.Split('.');
+            var section = parts.Length > 1 ? header[parts[0]]! : header;
+            section[parts[^1]] = value;
+            await Assert.ThrowsAsync<InvalidDataException>(() => Import(header.ToJsonString()));
+        }
+        foreach (string malformed in new[]
+        {
+            "", "{}", "{\"ciphertext\":1}", "{\"ciphertext\"!}", "{\"ciphertext\":\"\"}",
+            "{\"ciphertext\":\"a\",\"ciphertext\":\"b\"}", "{\"ciphertext\":\"\\u0",
+            "{\"ciphertext\":\"\\uXXXX\"}", "{\"ciphertext\":\"\\n\"}", "{\"ciphertext\":\"AB C\"}",
+            "{\"ciphertext\":\"A=BB\"}", "{\"ciphertext\":\"Aπ\"}", "{\"ciphertext\":\"!!\"}",
+            "{\"ciphertext\":\"abcd", "{\"abc", new string(' ', 65537), sample + "{}",
+            sample.Replace("\"formatVersion\":2", "\"formatVersion\":2,\"formatVersion\":2")
+        })
+            await Assert.ThrowsAsync<InvalidDataException>(() => Import(malformed));
+        Assert.Equal(before, initial.Export());
+    }
+
+    [Fact]
+    public async Task AcceptsLegacyEscapesWhitespaceAndPadding()
+    {
+        var json = JsonNode.Parse(Fixture)!;
+        string data = json["cipher"]!["ciphertext"]!.GetValue<string>();
+        string padded = data.PadRight((data.Length + 3) / 4 * 4, '=');
+        string escaped = "\\u" + ((int)padded[0]).ToString("X4") + padded[1..].Replace("/", "\\/").Replace("=", "\\u003d");
+        string legacy = Fixture.Replace(data, escaped).Replace("\"ciphertext\":", "\"ciphertext\"\r\n:\t ");
+        var imported = await LocalBackup.ImportAsync(SyncState.CreateLocal(), Bytes(legacy), "fixture-π");
+        Assert.Single(imported.Connections);
+    }
+
+    private static JsonObject Payload()
+    {
+        using var stream = new MemoryStream();
+        using var writer = new Utf8JsonWriter(stream);
+        BackupRows.Write(SyncState.CreateLocal(), writer, 1024, default);
+        return JsonNode.Parse(stream.ToArray())!.AsObject();
+    }
+
+    private static void Add(JsonObject payload, string section, string id, long modified,
+        params (string, string?)[] values)
+    {
+        var record = new VaultRow(id, modified, values.ToDictionary(v => v.Item1, v => v.Item2));
+        payload[section]!.AsArray().Add(JsonNode.Parse(Wire.Encode(record)));
+    }
+
+    private static SyncState Merge(SyncState state, JsonObject value) =>
+        BackupRows.Merge(state, Bytes(value.ToJsonString()), default);
+
+    [Fact]
+    public void OnlyWinningConnectionDeletionsRemoveIconsFromPersonalBackups()
+    {
+        string profile = Id(), shared = Id(), cluster = Id();
+        var first = Payload();
+        Add(first, "connections", profile, 12, ("nickname", "Server"), ("type", "0"));
+        foreach (var name in new[] { SyncState.ConnectionIconKey(profile), SyncState.ConnectionIconKey(shared),
+                     SyncState.ConnectionIconKey(cluster, true) })
+        {
+            var field = Id();
+            Add(first, "configFields", field, 11, ("name", name));
+            Add(first, "configValues", Id(), 11, ("field", field), ("value", "server|⭐"));
+        }
+        var state = Merge(SyncState.CreateLocal(), first);
+        foreach (int time in new[] { 10, 14 })
+        {
+            var deletion = Payload();
+            Add(deletion, "deletedItems", profile, time);
+            state = Merge(state, deletion);
+            Assert.Equal(time == 10 ? "server|⭐" : null, state.GetPreference(SyncState.ConnectionIconKey(profile)));
+            Assert.Equal("server|⭐", state.GetPreference(SyncState.ConnectionIconKey(shared)));
+            Assert.Equal("server|⭐", state.GetPreference(SyncState.ConnectionIconKey(cluster, true)));
+        }
+    }
+
+    [Fact]
+    public void PersonalMergeProtectsDeviceMetadataAndNewerRows()
+    {
+        var first = Payload();
+        string user = Id(), profile = Id(), counter = Id(), config = Id(), ignored = Id(), snippet = Id();
+        Add(first, "users", user, 1, ("name", "Personal"), ("disabled", "false"));
+        Add(first, "connections", profile, 9, ("nickname", "Main"), ("type", "0"), ("port", "22"));
+        Add(first, "connectionCounters", counter, 6, ("connection", profile), ("count", "4"));
+        Add(first, "configFields", config, 8, ("name", "notifications:enabled"));
+        Add(first, "configValues", Id(), 9, ("field", config), ("value", "true"));
+        Add(first, "configFields", ignored, 2, ("name", "pinlock:pin"));
+        Add(first, "configValues", Id(), 9, ("field", ignored), ("value", "never"));
+        Add(first, "configFields", Id(), 0, ("name", "terminal:font_size"));
+        Add(first, "configValues", Id(), 1);
+        Add(first, "snippets", snippet, 10, ("name", "keep"));
+        var state = Merge(SyncState.CreateLocal(), first);
+        Assert.Equal(4, state.Data.DeviceRows.Count);
+        Assert.Equal(2, state.Snapshot.Records.Count);
+        Assert.DoesNotContain("never", Encoding.UTF8.GetString(state.Export()));
+        var original = state.Export();
+        Assert.Equal(original, Merge(state, first).Export());
+        var deletions = Payload();
+        Add(deletions, "deletedItems", profile, 9);
+        Add(deletions, "deletedItems", counter, 6);
+        Add(deletions, "deletedItems", snippet, 8);
+        Add(deletions, "deletedItems", Id(), 2);
+        Add(deletions, "deletedItems", SyncState.Owner, 2);
+        state = Merge(state, deletions);
+        Assert.Empty(state.Connections);
+        Assert.Single(state.Snippets);
+        Assert.Equal(state.Export(), Merge(state, deletions).Export());
+        Assert.Empty(Merge(state, first).Connections);
+        var restore = Payload();
+        Add(restore, "connections", profile, 10, ("nickname", "Restored"));
+        Assert.Equal("Restored", Assert.Single(Merge(state, restore).Connections).Name);
+    }
+
+    [Fact]
+    public void RejectsDuplicateIdsWrongScalarTypesAndDanglingReferences()
+    {
+        var state = SyncState.CreateLocal();
+        string id = Id();
+        state.Upsert(new SyncedGroup(id, "Existing"));
+        void Invalid(Action<JsonObject> change)
+        {
+            var invalid = Payload();
+            change(invalid);
+            Assert.Throws<InvalidDataException>(() => Merge(state, invalid));
+        }
+        Invalid(p => p["payloadVersion"] = 3);
+        Invalid(p => p.Remove("hosts"));
+        Invalid(p => p["unknown"] = new JsonArray());
+        Invalid(p => p["users"]!.AsArray().Add((JsonNode?)null));
+        Invalid(p => Add(p, "snippets", id, 5));
+        Invalid(p => { Add(p, "snippets", id, 1); Add(p, "groups", id, 1); });
+        Invalid(p => Add(p, "identities", Id(), -1));
+        Invalid(p => Add(p, "identities", Id(), 2, ("unknown", "anything")));
+        Invalid(p => Add(p, "identities", Id(), 2, ("snippet", Id())));
+        Invalid(p => Add(p, "identities", Id(), 2, ("passUpdated", "invalid")));
+        Invalid(p => Add(p, "connections", Id(), 0, ("port", "invalid")));
+        Invalid(p => Add(p, "connections", Id(), 0, ("type", "4")));
+        Invalid(p => Add(p, "connections", Id(), 0, ("agentForwardingPolicy", "ALL:")));
+        Invalid(p => Add(p, "portForwards", Id(), 0, ("autoStart", "yes")));
+        Invalid(p => Add(p, "portForwards", Id(), 0, ("autoStart", null)));
+        Invalid(p => Add(p, "portForwards", Id(), 0, ("openInBrowser", "yes")));
+        Invalid(p => { var self = Id(); Add(p, "connections", self, 0, ("via", self)); });
+        Assert.Throws<InvalidDataException>(() => BackupRows.Merge(state, Bytes("null"), default));
+        Assert.Throws<InvalidDataException>(() => BackupRows.Write(state, new Utf8JsonWriter(Stream.Null), 2, default));
+        Assert.Throws<InvalidDataException>(() =>
+            BackupRows.Write(SyncState.CreateLocal(), new Utf8JsonWriter(Stream.Null), 2, default));
+        var valid = Payload();
+        Add(valid, "connections", Id(), 1, ("group", id));
+        Assert.Single(Merge(state, valid).Connections);
+    }
+
+    [Fact]
+    public async Task DoesNotFlattenUnresolvedConflictsIntoOfflineBackups()
+    {
+        var state = SyncState.CreateLocal();
+        string id = Id();
+        state.Snapshot.Write("Connection:" + id, new(id, 1, new() { ["via"] = Id() }), state.Data.Device);
+        Assert.Throws<InvalidOperationException>(() => Merge(state, Payload()));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => LocalBackup.ExportAsync(state, Stream.Null, "pw"));
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            LocalBackup.ImportAsync(state, Bytes(Fixture), "pw", cancellation.Token));
+    }
+}

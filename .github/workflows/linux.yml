@@ -1,0 +1,55 @@
+name: Linux desktop preview
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux-x64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Install Avalonia display dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb xauth fonts-dejavu-core libfontconfig1 libice6 libsm6 \
+            libx11-6 libx11-xcb1 libxext6 libxi6 libxrandr2 libxrender1 libxcursor1
+      - name: Verify shared format fixtures
+        run: python3 -B contracts/check.py --pinned
+      - name: Test terminal rendering and Android format compatibility
+        run: |
+          dotnet test tests/BoostSSH.Terminal.Tests -c Release
+          dotnet test tests/BoostSSH.Sync.Tests -c Release
+      - name: Publish self-contained Linux x64 application
+        run: bash scripts/Publish-Linux.sh
+      - name: Render the archived application on a virtual display
+        shell: bash
+        run: |
+          stage="$(mktemp -d)"
+          tar -xzf artifacts/BoostSSH-linux-x64-preview.tar.gz -C "$stage"
+          cd "$stage"
+          export BOOSTSSH_DATA_DIR="$stage/profile"
+          timeout 60s xvfb-run -a ./BoostSSH --smoke-test | tee smoke.log
+          grep -Fxq 'PASS Linux terminal render' smoke.log
+          test ! -e "$BOOSTSSH_DATA_DIR"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: BoostSSH-linux-x64-preview
+          path: artifacts/BoostSSH-linux-x64-preview.tar.gz
+          if-no-files-found: error

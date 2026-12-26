@@ -1,0 +1,295 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json;
+using BoostSSH.Terminal;
+using BoostSSH.Transport;
+using BoostSSH.Transport.Tests;
+
+namespace BoostSSH.Tests;
+
+public class ProcessTests
+{
+    private readonly CancellationToken ct = TestContext.Current.CancellationToken;
+
+    [Fact]
+    public void RingWrapAndPressure()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => new ByteRing(0));
+        var ring = new ByteRing(5);
+        new byte[] { 1,2,3,4 }.CopyTo(ring.Free);
+        ring.Advance(4);
+        Assert.Throws<ArgumentOutOfRangeException>(() => ring.Advance(2));
+        Assert.Throws<ArgumentOutOfRangeException>(() => ring.Consume(-1));
+        ring.Consume(3);
+        ring.Free.Span[0] = 5;
+        ring.Advance(1);
+        new byte[] { 6,7,8 }.CopyTo(ring.Free);
+        ring.Advance(3);
+        Assert.Equal(5, ring.Count);
+        Assert.True(ring.Free.IsEmpty);
+        Assert.Equal(new byte[] {4,5}, ring.Used.ToArray());
+        ring.Consume(2);
+        Assert.Equal(new byte[] {6,7,8}, ring.Used.ToArray());
+        ring.Consume(3);
+        Assert.Equal(0,ring.Count);
+    }
+
+    [Fact]
+    public async Task PipeMaintainsSequenceAndHonoursLimits()
+    {
+        Link.ValidateSize(Link.Limit);
+        Assert.Throws<InvalidDataException>(() => Link.ValidateSize(-1));
+        Assert.Throws<InvalidDataException>(() => Link.ValidateSize(0));
+        Assert.Throws<InvalidDataException>(() => Link.ValidateSize(Link.Limit + 1));
+        using var pair = new PipePair();
+        var group = new Placement(Guid.NewGuid(), 3, true, 5, 10, 400, 500, true);
+        for (int i = 0; i < 60; i++) await pair.A.Send(new(Op.Layout, A:i, Place:group),ct);
+        var finish = pair.A.Finish();
+        for (int i = 0; i < 60; i++)
+        {
+            var msg = await pair.B.Read(ct);
+            Assert.Equal(Op.Layout, msg.Kind);
+            Assert.Equal(i, msg.A);
+            Assert.Equal(group, msg.Place);
+        }
+        await finish;
+    }
+
+    [Fact]
+    public async Task WorkerRejectsInvalidStartsAndRemoteDisconnect()
+    {
+        using var invalid = new PipePair();
+        await invalid.A.Send(new(Op.Drawn),ct);
+        Assert.Equal(1,await Worker.Run(invalid.B));
+        using var pair = new PipePair();
+        var loop = Worker.Run(pair.B);
+        await pair.A.Send(new(Op.Open,Start:new("bad",22,"test","unavailable")),ct);
+        Assert.Equal(Op.Fail,(await pair.A.Read(ct)).Kind);
+        Assert.Equal(1,await loop);
+        using var peer = new TcpListener(IPAddress.Loopback,0);
+        peer.Start();
+        using var test = new PipePair();
+        var worker = Worker.Run(test.B);
+        await test.A.Send(new(Op.Open,Start:new("127.0.0.1",((IPEndPoint)peer.LocalEndpoint).Port,"","telnet")),ct);
+        using var socket = await peer.AcceptTcpClientAsync(ct);
+        await Until(test.A, Op.Ready);
+        await socket.GetStream().WriteAsync(Encoding.ASCII.GetBytes("hello\x1b[6n"),ct);
+        await Until(test.A, Op.Frame,"hello");
+        // Keep the read half open for the cursor-position reply. Closing the
+        // socket with unread data would turn this graceful EOF into a reset.
+        socket.Client.Shutdown(SocketShutdown.Send);
+        Assert.Equal(0, await worker.WaitAsync(TimeSpan.FromSeconds(5),ct));
+    }
+
+    [Fact]
+    public void TelnetAcrossSplits()
+    {
+        var codec = new TelnetDecoder();
+        byte[] test = [1,255,255,255,250,10,255,8,255,240,255,251,1,255,251,2,255,253,3,255,253,12,255,252,23,255,241,4];
+        var data = new List<byte>();
+        foreach (byte b in test)
+        {
+            byte[] one = [b];
+            if (codec.Decode(one) == 1) data.Add(one[0]);
+        }
+        Assert.Equal(new byte[] {1,255,4}, data);
+        Assert.Equal(new byte[] {1,255,255,4},TelnetDecoder.Escape(data.ToArray()));
+        Assert.Equal(new byte[] {255,253,1,255,254,2,255,251,3,255,252,12},codec.Replies);
+    }
+
+    [Fact]
+    public async Task TelnetTalksToRealLoopback()
+    {
+        using var server = new TcpListener(IPAddress.Loopback, 0);
+        server.Start();
+        var open = Telnet.Open("127.0.0.1", ((IPEndPoint)server.LocalEndpoint).Port, ct);
+        using var remote = await server.AcceptTcpClientAsync(ct);
+        await using var shell = await open;
+        var stream = remote.GetStream();
+        await stream.WriteAsync(new byte[]{255,251,1,65},ct);
+        byte[] data = new byte[16];
+        Assert.Equal(1,await shell.ReadAsync(data,ct));
+        Assert.Equal(65,data[0]);
+        await shell.WriteAsync(new byte[]{255},ct);
+        await shell.WriteAsync(new byte[]{70},ct);
+        await stream.ReadExactlyAsync(data.AsMemory(0,6),ct);
+        Assert.Equal(new byte[]{255,253,1,255,255,70},data[..6]);
+        await shell.ResizeAsync(100,45,ct);
+        remote.Close();
+        Assert.Equal(0,await shell.ReadAsync(data,ct));
+        server.Stop();
+        var cancelled = new CancellationToken(true);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Telnet.Open("127.0.0.1",1,cancelled));
+    }
+
+    private static async Task<Packet> Until(Link link, Op op, string? contains = null)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        while (true)
+        {
+            var msg = await link.Read(timeout.Token);
+            if (msg.Kind == Op.Fail) throw new Exception(msg.Text);
+            if (msg.Kind == Op.Frame)
+            {
+                await link.Send(new(Op.Drawn));
+                if (contains != null && !JsonSerializer.Deserialize<TerminalSnapshot>(msg.Data!)!.VisibleText().Contains(contains))
+                    continue;
+            }
+            if (msg.Kind == op) return msg;
+        }
+    }
+
+    [Fact]
+    public async Task WorkerPtyRetainsStateWhenDesktopReattaches()
+    {
+        Assert.EndsWith("powershell.exe",LocalPty.Resolve("powershell"));
+        using var pair = new PipePair();
+        var loop = Worker.Run(pair.B);
+        var app = pair.A;
+        await app.Send(new(Op.Open,Start:new("cmd",22,"","local",Startup:"echo hello-boost")),ct);
+        await Until(app,Op.Ready);
+        await Until(app,Op.Frame,"hello-boost");
+        await app.Send(new(Op.Resize,A:110,B:28),ct);
+        await app.Send(new(Op.Layout,Place:new(Guid.NewGuid(),Hidden:true)),ct);
+        await app.Send(new(Op.Input,Data:Encoding.UTF8.GetBytes("echo more-boost\r")),ct);
+        await app.Send(new(Op.Attach),ct);
+        await Until(app,Op.Ready);
+        await app.Send(new(Op.Layout,Place:new(Guid.NewGuid(),Active:true)),ct);
+        await Until(app,Op.Frame,"more-boost");
+        await app.Send(new(Op.Scroll,A:2),ct);
+        await app.Send(new(Op.Input,Data:[13]),ct);
+        await app.Send(new(Op.Files),ct);
+        Assert.Equal(-1,(await Until(app,Op.Result)).A);
+        await app.Send(new(Op.Close),ct);
+        await loop.WaitAsync(TimeSpan.FromSeconds(8),ct);
+    }
+
+    [Fact]
+    public async Task CancellingDuringJumpHostVerificationStopsTheOpeningWorker()
+    {
+        using var fixture = await LoopbackServer.StartAsync();
+        using var pair = new PipePair();
+        var worker = Worker.Run(pair.B);
+        var hop = new StartSpec("127.0.0.1", fixture.Peer.Port, "fixture", "ssh");
+        await pair.A.Send(new(Op.Open, Start: hop with { JumpHosts = [hop] }), ct);
+        foreach (var phase in new[] { SshConnectionPhase.Connecting, SshConnectionPhase.VerifyingHost })
+            Assert.Equal(new Packet(Op.Notice, A: (int)phase, B: 1), await Until(pair.A, Op.Notice));
+        var prompt = await Until(pair.A, Op.AskHost);
+        Assert.NotEqual(Guid.Empty, prompt.Request);
+        // The new desktop should see the active hop and the original question.
+        await pair.A.Send(new(Op.Attach), ct);
+        Assert.Equal(new Packet(Op.Notice, A: (int)SshConnectionPhase.VerifyingHost, B: 1), await Until(pair.A, Op.Notice));
+        Assert.Equal(prompt.Request, (await Until(pair.A, Op.AskHost)).Request);
+        await pair.A.Send(new(Op.Close), ct);
+        Assert.Equal(0, await worker.WaitAsync(TimeSpan.FromSeconds(10), ct));
+    }
+
+    [Fact]
+    public async Task MissingLocalKeyReportsOnlyTheFailureCategory()
+    {
+        using var fixture = await LoopbackServer.StartAsync("key");
+        using var profile = new ProfileFixture();
+        using var pair = new PipePair();
+        var worker = Worker.Run(pair.B, profile.Folder);
+        string missing = Path.Combine(profile.Folder, "missing-fixture-key");
+        await pair.A.Send(new(Op.Open, Start: new("127.0.0.1", fixture.Peer.Port, "test", "ssh", KeyFile: missing)), ct);
+        var host = await Until(pair.A, Op.AskHost);
+        await pair.A.Send(new(Op.Answer, Text: "once", Request: host.Request), ct);
+        Assert.Equal(new Packet(Op.Notice, A: (int)SshConnectionPhase.Authenticating), await Until(pair.A, Op.Notice));
+        var failure = await pair.A.Read(ct).WaitAsync(TimeSpan.FromSeconds(10), ct);
+        Assert.Equal(new Packet(Op.Fail, A: (int)ConnectionFailure.MissingFile), failure);
+        Assert.Equal(1, await worker.WaitAsync(TimeSpan.FromSeconds(10), ct));
+    }
+
+    [Theory]
+    [InlineData("password", "once")]
+    [InlineData("challenge", "save")]
+    [InlineData("key", "once")]
+    public async Task WorkerSshAndPrompts(string mode, string decision)
+    {
+        using var fixture = await LoopbackServer.StartAsync(mode);
+        using var pair = new PipePair();
+        using var profile = new ProfileFixture();
+        var loop = Worker.Run(pair.B,profile.Folder);
+        var app = pair.A;
+        await app.Send(new(Op.Open,Start:new("127.0.0.1",fixture.Peer.Port,"test","ssh",
+            PrivateKey:mode=="key" ? fixture.Peer.PrivateKey : null,
+            Forwards:mode=="challenge" ? [new(0, "fixture.local", 9001)] : null)),ct);
+        async Task ExpectPhase(SshConnectionPhase phase)
+        {
+            // Progress carries only the phase and hop. Never send prompts, keys,
+            // paths, hosts or login details as diagnostic text.
+            Assert.Equal(new Packet(Op.Notice, A: (int)phase), await Until(app, Op.Notice));
+        }
+        await ExpectPhase(SshConnectionPhase.Connecting);
+        await ExpectPhase(SshConnectionPhase.VerifyingHost);
+        var host = await Until(app,Op.AskHost);
+        await app.Send(new(Op.Answer,Text:"cancel",Request:Guid.NewGuid()),ct);
+        await app.Send(new(Op.Attach),ct);
+        await ExpectPhase(SshConnectionPhase.VerifyingHost);
+        Assert.Equal(host.Request,(await Until(app,Op.AskHost)).Request);
+        await app.Send(new(Op.Answer,Text:decision,Request:host.Request),ct);
+        await ExpectPhase(SshConnectionPhase.Authenticating);
+        while (true)
+        {
+            var msg = await app.Read(ct).WaitAsync(TimeSpan.FromSeconds(10),ct);
+            if (msg.Kind == Op.Notice)
+            {
+                Assert.Equal(new Packet(Op.Notice, A: (int)SshConnectionPhase.Authenticated), msg);
+                Assert.Equal(Op.Ready, (await app.Read(ct).WaitAsync(TimeSpan.FromSeconds(10), ct)).Kind);
+                break;
+            }
+            Assert.True(msg.Kind is Op.Password or Op.Challenge or Op.Passphrase, msg.Text);
+            await app.Send(new(Op.Answer,Text:msg.Kind == Op.Passphrase ? "test-phrase" : msg.Kind == Op.Password ? "test-päss" : msg.A == 1 ? "one" : "two", Request:msg.Request),ct);
+        }
+        if (mode == "challenge")
+        {
+            // A saved listener announces itself independently of the first terminal
+            // frame. Consume its result before issuing a request for a file listing.
+            var opened = await Until(app, Op.Result);
+            Assert.Equal(Guid.Empty, opened.Request);
+            Assert.StartsWith("Listening on 127.0.0.1:", opened.Text);
+        }
+        await app.Send(new(Op.Resize,A:92,B:32),ct);
+        await app.Send(new(Op.Input,Data:Encoding.UTF8.GetBytes("monitor-1")),ct);
+        await Until(app,Op.Frame,"monitor-1");
+        await app.Send(new(Op.Files,Text:"."),ct);
+        Assert.NotNull((await Until(app,Op.Result)).Data);
+        await app.Send(new(Op.ListForwards),ct);
+        var listeners = JsonSerializer.Deserialize<int[]>((await Until(app,Op.Result)).Data!)!;
+        if (mode == "challenge") Assert.True(Assert.Single(listeners) > 0);
+        else Assert.Empty(listeners);
+        if (mode == "password")
+        {
+            async Task<Packet> Call(Packet request)
+            {
+                var id = Guid.NewGuid();
+                await app.Send(request with { Request = id }, ct);
+                var response = await Until(app,Op.Result);
+                Assert.Equal(id,response.Request);
+                return response;
+            }
+            string local = Path.Combine(profile.Folder,"seed.txt");
+            var download = new Packet(Op.Download, Data:JsonSerializer.SerializeToUtf8Bytes(new FileTransfer(local,"/seed.txt")));
+            Assert.Equal(0,(await Call(download)).A);
+            Assert.Equal("initial",File.ReadAllText(local));
+            Assert.Equal(-1,(await Call(download)).A);
+            var upload = new Packet(Op.Upload,Data:JsonSerializer.SerializeToUtf8Bytes(new FileTransfer(local,"/copy")));
+            Assert.Equal(0,(await Call(upload)).A);
+            Assert.Equal(-1,(await Call(upload)).A);
+            Assert.Equal(0,(await Call(new(Op.Forward,Text:"fixture.local",B:9001))).A);
+            var ports = await Call(new(Op.ListForwards));
+            int port = Assert.Single(JsonSerializer.Deserialize<int[]>(ports.Data!)!);
+            Assert.True(port>0);
+            Assert.Equal(-1,(await Call(new(Op.Forward,Text:"fixture.local",A:port,B:9001))).A);
+            Assert.Equal(0,(await Call(new(Op.StopForward,A:port))).A);
+            Assert.Equal(-1,(await Call(new(Op.StopForward,A:port))).A);
+            await app.Send(new(Op.Attach),ct);
+            Assert.Equal(-1,(await Until(app,Op.Result)).A);
+            Assert.Equal(0,(await Call(new(Op.Forward,Text:"fixture.local",B:9001))).A);
+        }
+        await app.Send(new(Op.Close),ct);
+        await loop.WaitAsync(TimeSpan.FromSeconds(10),ct);
+    }
+}

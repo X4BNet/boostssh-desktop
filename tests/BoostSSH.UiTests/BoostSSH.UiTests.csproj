@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup><PackageReference Include="FlaUI.UIA3" Version="5.0.0" /></ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/BoostSSH.Sync/BoostSSH.Sync.csproj" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
+
+    <Compile Include="../../src/BoostSSH/Profiles.cs" Link="Profiles.cs" />
+    <None Update="ssh_capacity.py" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

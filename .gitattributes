@@ -1,0 +1,6 @@
+* text=auto eol=lf
+*.data binary
+*.ico binary
+*.ttf binary
+*.png binary
+contracts/** text eol=lf

@@ -1,0 +1,59 @@
+# Third-party notices and sources
+
+This inventory describes the desktop source tree and build inputs. Dependencies and their assets retain their own licenses and notices. The resolved versions and native files can differ by target. For a binary release, collect the actual license texts, notices and corresponding sources for the artifacts being distributed.
+
+## Assets in this repository
+
+| Asset | Origin | Notice |
+| --- | --- | --- |
+| [Noto Color Emoji](src/BoostSSH/Fonts/README.md) | Unmodified Google font 2.057, copyright 2022 Google Inc. | [SIL Open Font License 1.1](src/BoostSSH/Fonts/OFL.txt) |
+| [Offline emoji search](assets/emoji-search/) | Generated from [Unicode CLDR 48.0.0](https://github.com/unicode-org/cldr-json/tree/48.0.0) and the [Unicode Emoji 17.0 list](https://unicode.org/Public/17.0.0/emoji/emoji-test.txt). Copyright © 2004–2025 Unicode, Inc. | [Unicode License v3](assets/license_unicode_cldr.txt) |
+
+Both licenses are available in the connection icon picker under **Emoji licenses**. The [generator](scripts/generate-emoji-search.py) uses the CLDR packages `cldr-annotations-full`, `cldr-annotations-derived-full` and `cldr-core`. To regenerate the catalog, run `python scripts/generate-emoji-search.py --cache <external-cache-directory>` with Python 3. Review the resulting changes and run the [catalog](tests/BoostSSH.Tests/EmojiCatalogTests.cs) and [renderer](tests/BoostSSH.Tests/EmojiRenderingTests.cs) tests.
+
+The [launcher and connection vectors](assets/drawable/) come from the BoostSSH Android artwork. [Generate-Icon.ps1](scripts/Generate-Icon.ps1) builds the desktop ICO from the launcher vector. Third-party product names and symbols identify supported products and platforms. Their use does not imply endorsement.
+
+## Windows native components
+
+The [Windows native build](native/Build-Libssh.ps1) pins the vcpkg archive, dependency ports and Mosh package hashes. The [build configuration](native/libssh-build.cmake) links libssh dynamically and OpenSSL and zlib statically into `ssh.dll`. The native build writes license texts to `native/out/<rid>/NOTICES.txt`. The [transport project](src/BoostSSH.Transport/BoostSSH.Transport.csproj) embeds this file as `BoostSSH.Transport.NOTICES.txt`.
+
+| Component | Upstream source | License and build inputs |
+| --- | --- | --- |
+| libssh 0.12.2 | [Source archive](https://www.libssh.org/files/0.12/libssh-0.12.2.tar.xz) | LGPL-2.1-only per the [pinned port and patches](https://github.com/microsoft/vcpkg/tree/69ec07cccbefc8b3b475a35d0c356557d9a55f58/ports/libssh) |
+| OpenSSL 3.5.10 | [Source](https://github.com/openssl/openssl/tree/openssl-3.5.10) | Apache-2.0, [port and patches](https://github.com/microsoft/vcpkg/tree/69ec07cccbefc8b3b475a35d0c356557d9a55f58/ports/openssl) |
+| zlib 1.4 | [Source](https://github.com/madler/zlib/tree/v1.4) | Zlib, [port and patches](https://github.com/microsoft/vcpkg/tree/69ec07cccbefc8b3b475a35d0c356557d9a55f58/ports/zlib) |
+| mosh-rs 0.2.0 | [Source](https://github.com/Arunjay4213/mosh-rs/tree/v0.2.0) and [release archives](https://github.com/Arunjay4213/mosh-rs/releases/tag/v0.2.0) | GNU GPL v3 license text from the release archive. The worker launches the unmodified `mosh-client.exe` as a separate process. |
+
+The Windows toolchain also uses Microsoft Visual C++ runtime components. See [native builds and integration tests](native/README.md) for build prerequisites and architecture information.
+
+## .NET and NuGet
+
+The Windows publish script selects [.NET](https://github.com/dotnet/runtime) 10.0.16. Self-contained builds include runtime code. Preserve the runtime pack’s `LICENSE.TXT` and `THIRD-PARTY-NOTICES.TXT` for the published target, including the matching NativeAOT components.
+
+These entries identify the main runtime dependencies from the [desktop](src/BoostSSH/BoostSSH.csproj), [terminal](src/BoostSSH.Terminal/BoostSSH.Terminal.csproj), [sync](src/BoostSSH.Sync/BoostSSH.Sync.csproj), [Kubernetes](src/BoostSSH.Kubernetes/BoostSSH.Kubernetes.csproj) and [transcript](src/BoostSSH.Transcripts/BoostSSH.Transcripts.csproj) projects.
+
+| Package or family | Version in the Windows dependency graph | Project license or included notice |
+| --- | --- | --- |
+| [Avalonia](https://github.com/AvaloniaUI/Avalonia), including Desktop and Fluent themes | 12.2.2 | MIT |
+| [XTerm.NET](https://github.com/tomlm/XTerm.NET) | 3.0.7 | MIT. Copyright © 2025 Tom Laird-McConnell. The terminal assembly embeds the package’s LICENSE and THIRD-PARTY-NOTICES.txt for xterm.js, wcwidth and libX11 Xcms. |
+| [Google APIs .NET Client](https://github.com/googleapis/google-api-dotnet-client) | 1.80.0 | Apache-2.0 |
+| [Bouncy Castle C#](https://github.com/bcgit/bc-csharp) | 2.7.0 | MIT |
+| [Microsoft.Data.Sqlite](https://github.com/dotnet/efcore) and [System.Security.Cryptography.ProtectedData](https://github.com/dotnet/runtime) | 10.0.16 | MIT |
+| [YamlDotNet](https://github.com/aaubry/YamlDotNet) | 18.1.2 | MIT |
+| [SQLitePCLRaw](https://github.com/ericsink/SQLitePCL.raw), including the bundled SQLite native asset | 2.1.14 | Apache-2.0 for SQLitePCLRaw. See also [SQLite copyright](https://www.sqlite.org/copyright.html). |
+| [SkiaSharp and HarfBuzzSharp](https://github.com/mono/SkiaSharp) | 3.119.4 and 8.3.1.3 | MIT for the bindings. Retain the notices of the [Skia](https://skia.googlesource.com/skia/+/main/LICENSE) and [HarfBuzz](https://github.com/harfbuzz/harfbuzz/blob/main/COPYING) native libraries and their dependencies. |
+| [ANGLE Windows native assets](https://github.com/AvaloniaUI/angle) | 2.1.27548.20260419 | Package LICENSE, copyright 2018 The ANGLE Project Authors |
+| [Newtonsoft.Json](https://github.com/JamesNK/Newtonsoft.Json) | 13.0.4 | MIT |
+| [MicroCom.Runtime](https://github.com/kekekeks/MicroCom) | 0.11.7 | MIT |
+| [Tmds.DBus.Protocol](https://github.com/tmds/Tmds.DBus) | 0.94.1 | MIT |
+| [System.CodeDom and System.Management](https://github.com/dotnet/runtime) | 7.0.0 and 7.0.2 | MIT |
+
+Inspect `obj/project.assets.json` after restoring the target. Use `dotnet list src/BoostSSH/BoostSSH.csproj package --include-transitive` to review the managed dependency graph. Inspect native assets and the worker separately. Build and test tools such as vcpkg, xUnit, Coverlet, FlaUI and Paramiko are development inputs.
+
+## Optional external tools
+
+The Windows client downloads [kubectl](https://github.com/kubernetes/kubernetes) and [Helm](https://github.com/helm/helm) from their projects on demand. Both projects use Apache-2.0. The [tool catalog](src/BoostSSH.Kubernetes/ToolCatalog.cs) records the download sources and digests. The standard Windows EXE excludes these tools.
+
+## Before distributing binaries
+
+Keep this inventory current with the actual release. Include the applicable copyright notices and license texts, the generated native notices, corresponding source packages, patches, build instructions and tool versions. Confirm that recipients can access those materials alongside each binary. Review the exact platform packages, any statically linked components and any modified dependencies before release.

@@ -1,0 +1,220 @@
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Templates;
+using Avalonia.Layout;
+using BoostSSH.Sync;
+using static BoostSSH.Ui;
+
+namespace BoostSSH;
+
+internal sealed partial class Launcher
+{
+    private async void Teams()
+    {
+        if (!Account.State.IsLinked) { await Warn(this, "Use Sync to connect your personal Drive vault first."); return; }
+        var dialog = Panel("Shared collections", out var body, 535);
+        var collections = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch }.Id("Collection");
+        var sessions = new ListBox { Height = 148 }.Id("SharedConnections");
+        AutomationProperties.SetName(sessions, "Shared connections");
+        var empty = Label("Create or join a collection to see shared connections.", 13);
+        empty.Classes.Add("muted");
+        empty.HorizontalAlignment = HorizontalAlignment.Center;
+        empty.IsHitTestVisible = false;
+        const string accessHint = "Opening a shared collection requires additional Google Drive access. Use the same Google account.";
+        var status = Label(accessHint, 13);
+        AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
+        var published = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch }.Id("PublishSource");
+        var attach = Check("Include credentials in the shared copy", "IncludeCredentials", false);
+        var choice = Account.State.Connections.ToList();
+        published.ItemsSource = choice.Select(c => c.DisplayName()).ToList();
+        var names = new List<TeamCollection>();
+        var readOnly = new HashSet<string>();
+        var publishHint = Label("Only editors can publish to this collection. Ask the owner for editor access, then refresh.", 13)
+            .Id("PublishAccess");
+        publishHint.Classes.Add("muted");
+        Button refresh = null!, leave = null!, open = null!, publish = null!;
+        refresh = Action("Refresh", "Load", () => _ = Run(async () => Display(await Read(Target().Id))));
+        leave = Action("Leave…", "Leave", () => _ = Run(Leave));
+        leave.Classes.Add("danger");
+        open = Action("Open", "OpenShared", () => _ = Run(Open), true);
+        open.IsEnabled = false;
+        publish = Action("Review and publish…", "Publish", () => _ = Run(Publish));
+        var close = Action("Close", "Close", dialog.Close);
+        close.IsCancel = true;
+
+        void UpdateActions()
+        {
+            refresh.IsEnabled = leave.IsEnabled = collections.SelectedIndex >= 0;
+            bool restricted = refresh.IsEnabled && readOnly.Contains(names[collections.SelectedIndex].Id);
+            publishHint.IsVisible = restricted;
+            published.IsEnabled = attach.IsEnabled = !restricted;
+            publish.IsEnabled = refresh.IsEnabled && !restricted && published.SelectedIndex >= 0;
+            open.IsEnabled = sessions.SelectedIndex >= 0;
+            empty.IsVisible = sessions.ItemCount == 0;
+        }
+
+        TeamCollection Target() => collections.SelectedIndex < 0
+            ? throw new InvalidOperationException("Choose a shared collection.") : names[collections.SelectedIndex];
+        void RefreshTeams()
+        {
+            names = Account.State.Collections.ToList();
+            collections.ItemsSource = names.Select(c => c.Name).ToList();
+            collections.SelectedIndex = names.Count == 0 ? -1 : 0;
+            UpdateActions();
+        }
+        void Access(TeamView view)
+        {
+            if (view.CanEdit) readOnly.Remove(view.Collection.Id);
+            else readOnly.Add(view.Collection.Id);
+            status.Text = view.CanEdit ? "Editor" : "Read only";
+            UpdateActions();
+        }
+        void Display(TeamView view)
+        {
+            sessions.Items.Clear();
+            foreach (var c in view.Connections)
+            {
+                var endpoint = c.Protocol == "local" ? c.Host : new Endpoint(c.Username, c.Host, c.Port).ToString();
+                var blocked = view.BlockedConnections.Contains(c.Id);
+                var type = blocked ? "Review" : c.Protocol.ToUpperInvariant();
+                var item = new ListBoxItem
+                {
+                    Content = c.DisplayName(), Tag = c.Id, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                    ContentTemplate = new FuncDataTemplate<string>((_, _) =>
+                    {
+                        var address = Label(endpoint, 13);
+                        address.Classes.Add("muted");
+                        var protocol = Label(type, 13);
+                        protocol.Classes.Add(blocked ? "danger" : "muted");
+                        return Across(new StackPanel { Children = { Label(c.DisplayName(), 14, true), address } }, protocol);
+                    })
+                };
+                item.Classes.Add("profile");
+                AutomationProperties.SetName(item, $"{c.DisplayName()}, {endpoint}, {type}");
+                sessions.Items.Add(item);
+            }
+            empty.Text = "This collection has no shared connections.";
+            Access(view);
+        }
+        async Task Run(Func<Task> operation)
+        {
+            body.IsEnabled = false;
+            status.Classes.Set("danger", false);
+            try { await operation(); }
+            catch (Exception e)
+            {
+                sessions.Items.Clear();
+                empty.Text = collections.SelectedIndex < 0 ? "Create or join a collection." : "Use Refresh to reload shared connections.";
+                status.Text = Account.Failure(e);
+                status.Classes.Add("danger");
+            }
+            finally { UpdateActions(); body.IsEnabled = true; }
+        }
+        async Task<TeamView> Read(string id) => await Account.Shared(async (api, state, ct) =>
+            await api.OpenCollectionAsync(state, id, ct)) ?? throw new InvalidDataException("Collection unavailable.");
+
+        async Task Join()
+        {
+            string? folder = await Ask(dialog, "Join shared collection", "Google Drive folder ID");
+            if (string.IsNullOrWhiteSpace(folder)) return;
+            string? code = await Ask(dialog, "Join shared collection", "Collection recovery code", true);
+            if (string.IsNullOrWhiteSpace(code)) return;
+            await Account.SaveCollection((api, state, ct) => api.JoinCollectionAsync(state, folder.Trim(), code.Trim(), ct));
+            RefreshTeams();
+            status.Text = "Joined collection";
+        }
+        async Task Create()
+        {
+            string? name = await Ask(dialog, "Create collection", "Collection name");
+            if (string.IsNullOrWhiteSpace(name)) return;
+            string? parent = await Ask(dialog, "Create collection", "Parent folder ID (root for My Drive)", initial: "root");
+            if (string.IsNullOrWhiteSpace(parent)) return;
+            string code = DriveSyncClient.NewRecoveryCode();
+            var confirm = Panel("Save the collection recovery code", out var content);
+            var field = Field("", "CollectionKey", code);
+            field.IsReadOnly = true;
+            var caption = Section("Collection recovery code");
+            AutomationProperties.SetLabeledBy(field, caption);
+            var cancel = Action("Cancel", "Cancel", confirm.Close);
+            cancel.IsCancel = true;
+            content.Children.Add(caption);
+            content.Children.Add(field);
+            content.Children.Add(Label("Keep this code separate from the shared folder link. Drive permissions govern folder access."));
+            content.Children.Add(Actions(Action("I saved the code · Create collection", "Create", () => confirm.Close(true), true), cancel));
+            if (!await confirm.ShowDialog<bool>(dialog)) return;
+            await Account.SaveCollection((api, state, ct) => api.CreateCollectionAsync(state, parent.Trim(), name, code, ct));
+            RefreshTeams();
+            status.Text = "Created. Share the folder in Google Drive.";
+        }
+        async Task Publish()
+        {
+            var target = Target();
+            if (readOnly.Contains(target.Id)) return;
+            if (published.SelectedIndex < 0) throw new InvalidOperationException("Select a personal connection.");
+            var record = choice[published.SelectedIndex];
+            var preview = Account.State.PreviewPublication(record.Id, attach.IsChecked == true);
+            string title = preview.IncludeCredentials ? "Publish including credentials" : "Publish shared copy";
+            if (await Choose(dialog, title, $"Publish to {target.Name}?\n\n" + string.Join("\n", preview.Items),
+                "Publish", "Cancel") != "Publish") return;
+            var result = await Account.Shared(async (api, state, token) =>
+                await api.PublishConnectionAsync(state, target.Id, preview, token));
+            Display(result!);
+            attach.IsChecked = false;
+        }
+        async Task Open()
+        {
+            if (sessions.SelectedItem is not ListBoxItem { Tag: string id }) return;
+            var fresh = await Read(Target().Id);
+            Access(fresh);
+            var profile = fresh.Connections.SingleOrDefault(c => c.Id == id);
+            if (profile == null || fresh.BlockedConnections.Contains(id))
+                throw new InvalidOperationException("The connection changed or needs conflict review.");
+            if (profile.Protocol is not ("ssh" or "mosh"))
+                throw new InvalidOperationException("Shared launch currently supports SSH and Mosh.");
+            var identity = fresh.Identities.FirstOrDefault(i => i.Id == profile.IdentityId);
+            if (profile.Username.Length == 0)
+            {
+                var name = await Ask(dialog, "SSH login", "Username");
+                if (string.IsNullOrWhiteSpace(name)) return;
+                profile = profile with { Username = name };
+            }
+            string? command = fresh.Snippets.FirstOrDefault(s => s.Id == (profile.SnippetId ?? identity?.SnippetId))?.Content;
+            if (await Choose(dialog,"Connect to shared host", $"{profile.Username}@{profile.Host}:{profile.Port}\n{command}",
+                "Connect","Cancel") != "Connect") return;
+            app.Open(profile, null, identity, command, available: fresh.Connections, identities: fresh.Identities);
+            dialog.Close();
+        }
+        async Task Leave()
+        {
+            var target = Target();
+            if (await Choose(dialog, "Leave collection", $"Leave {target.Name} on your devices?", "Leave", "Cancel") != "Leave") return;
+            Account.Edit(s => s.LeaveCollection(target.Id));
+            RefreshTeams();
+            status.Text = "Left collection";
+        }
+        collections.SelectionChanged += (_, _) =>
+        {
+            sessions.Items.Clear();
+            status.Classes.Set("danger", false);
+            status.Text = collections.SelectedIndex >= 0 && readOnly.Contains(Target().Id) ? "Read only" : accessHint;
+            empty.Text = collections.SelectedIndex < 0 ? "Create or join a collection to see shared connections."
+                : "Choose Refresh to load shared connections.";
+            UpdateActions();
+        };
+        sessions.SelectionChanged += (_, _) => UpdateActions();
+        published.SelectionChanged += (_, _) => UpdateActions();
+        body.Children.Add(Across(Section("Shared connections"), Row(
+            Action("Create…", "NewCollection", () => _ = Run(Create)),
+            Action("Join…", "Join", () => _ = Run(Join)), leave)));
+        body.Children.Add(Editors.Labeled("Collection", Across(collections, refresh), collections));
+        body.Children.Add(new Grid { Children = { sessions, empty } });
+        body.Children.Add(Across(status, open));
+        body.Children.Add(Section("Share a personal connection"));
+        body.Children.Add(publishHint);
+        body.Children.Add(Editors.Labeled("Connection", published));
+        body.Children.Add(attach);
+        body.Children.Add(Actions(publish, close));
+        RefreshTeams();
+        await dialog.ShowDialog(this);
+    }
+}

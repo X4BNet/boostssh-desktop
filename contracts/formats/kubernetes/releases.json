@@ -1,0 +1,25 @@
+{
+  "protocol": 1,
+  "engines": [
+    {
+      "minor": "1.35",
+      "clientVersion": "1.35.12",
+      "helmVersion": "4.1.4"
+    },
+    {
+      "minor": "1.36",
+      "clientVersion": "1.36.8",
+      "helmVersion": "4.2.4"
+    },
+    {
+      "minor": "1.37",
+      "clientVersion": "1.37.4",
+      "helmVersion": "4.3.3"
+    },
+    {
+      "minor": "1.38",
+      "clientVersion": "1.38.0",
+      "helmVersion": "4.3.3"
+    }
+  ]
+}

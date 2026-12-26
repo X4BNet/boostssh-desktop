@@ -1,0 +1,136 @@
+using System.Security.Cryptography;
+
+namespace BoostSSH.Sync;
+
+public sealed class PublicationPreview
+{
+    public string ConnectionId { get; }
+    public bool IncludeCredentials { get; }
+    public IReadOnlyList<string> Items { get; }
+    internal string Fingerprint { get; }
+
+    internal PublicationPreview(string id, bool credentials, IReadOnlyList<string> items, string fingerprint)
+    {
+        ConnectionId = id;
+        IncludeCredentials = credentials;
+        Items = items;
+        Fingerprint = fingerprint;
+    }
+}
+
+public sealed partial class SyncState
+{
+    public PublicationPreview PreviewPublication(string connectionId, bool includeCredentials = false) =>
+        SelectPublication(connectionId, includeCredentials).Preview;
+
+    private (PublicationPreview Preview, SortedDictionary<string, VaultRow> Rows) SelectPublication(
+        string connectionId, bool credentials)
+    {
+        Wire.RequireId(connectionId);
+        var selected = new SortedDictionary<string, VaultRow>(StringComparer.Ordinal);
+        var descriptions = new List<string>();
+        var conflicts = Conflicts.ToHashSet();
+
+        void Include(string kind, string? id)
+        {
+            if (id is null) return;
+            string key = kind + ":" + id;
+            if (selected.ContainsKey(key)) return;
+            if (conflicts.Contains(key)) throw new InvalidOperationException("Resolve conflicts before publishing.");
+            var row = Snapshot.Get(key) ?? throw new InvalidOperationException("A required record is missing.");
+            selected[key] = row;
+            descriptions.Add(kind switch
+            {
+                "Connection" => $"Connection · {row.Get("nickname")} ({row.Get("address")}:{row.Get("port")})",
+                "Identity" => $"Shared login · {row.Get("nickname")} / {row.Get("username")} (includes passwords and keys)",
+                "Snippet" => $"Startup snippet · {row.Get("name")} (includes command text)",
+                "ConnectionGroup" => "Group · " + row.Get("name"),
+                "ConnectionGroupMembership" => "Group membership",
+                "PortForward" => $"Port forward · {row.Get("name")} ({row.Get("host")}:{row.Get("remotePort")})",
+                _ => "Login assignment"
+            });
+            Include("Connection", row.Get("via"));
+            Include("Snippet", row.Get("snippet"));
+            Include("ConnectionGroup", row.Get("group"));
+            if (credentials) Include("Identity", row.Get("identity"));
+        }
+
+        Include("Connection", connectionId);
+        foreach (string type in new[] { "ConnectionGroupMembership", "PortForward", "ConnectionIdentity" })
+        {
+            if (type == "ConnectionIdentity" && !credentials) continue;
+            foreach (var row in Snapshot.Rows(type))
+                if (selected.ContainsKey("Connection:" + row.Get("connection"))) Include(type, row.Id);
+        }
+        byte[] bytes = Wire.Encode(selected);
+        try
+        {
+            string digest = Convert.ToHexString(SHA256.HashData(bytes));
+            return (new(connectionId, credentials, descriptions.AsReadOnly(), digest), selected);
+        }
+        finally { CryptographicOperations.ZeroMemory(bytes); }
+    }
+
+    internal void PublishTo(SyncState team, PublicationPreview reviewed, bool alreadyStaged)
+    {
+        var selection = SelectPublication(reviewed.ConnectionId, reviewed.IncludeCredentials);
+        if (selection.Preview.Fingerprint != reviewed.Fingerprint)
+            throw new InvalidOperationException("This profile has changed. Review all included items again.");
+        if (alreadyStaged) return;
+        var ids = selection.Rows.Values.ToDictionary(r => r.Id, _ => Guid.NewGuid().ToString());
+        foreach (var links in selection.Rows.Where(p => VaultSnapshot.Kind(p.Key) == "ConnectionIdentity")
+            .Select(p => p.Value).GroupBy(r => r.Get("connection")!))
+        {
+            var primary = VaultSnapshot.PrimaryId(links.Key);
+            var first = links.OrderBy(l => l.Id != primary).ThenBy(l => JavaOrder(l.Id)).First();
+            ids[first.Id] = VaultSnapshot.PrimaryId(ids[links.Key]);
+        }
+        foreach (var (key, original) in selection.Rows)
+        {
+            string kind = VaultSnapshot.Kind(key);
+            string id = ids[original.Id];
+            var fields = new Dictionary<string, string?>(original.Values);
+            foreach (string field in new[] { "via", "connection", "group", "identity", "snippet" })
+                if (fields.GetValueOrDefault(field) is { } old) fields[field] = ids[old];
+            team.Snapshot.Write(kind + ":" + id,
+                new(id, original.Modified, fields, Owner, Owner), team.Data.Device);
+        }
+    }
+}
+
+public sealed partial class DriveSyncClient
+{
+    private async Task PublishSelectionAsync(SyncState personal, SyncState team, TeamJournal journal,
+        PublicationPreview reviewed, CancellationToken cancellation)
+    {
+        var pending = journal.Pending;
+        if (pending is not null && journal.PendingFingerprint != reviewed.Fingerprint)
+            throw new InvalidOperationException("Finish the pending team copy before publishing another profile.");
+        personal.PublishTo(team, reviewed, pending is not null);
+        bool acknowledged = false;
+        if (pending is not null)
+        {
+            var own = journal.Received.GetValueOrDefault(team.Data.Device);
+            if (own is not null && own.Sequence >= pending.Sequence)
+            {
+                if (own.SnapshotId != pending.SnapshotId) throw Wire.Invalid();
+                acknowledged = true;
+            }
+            else
+            {
+                byte[] clear = VaultCrypto.Decrypt(pending, team.Data.Root!, "snapshot", team.VaultId, team.Data.Epoch);
+                try
+                {
+                    var staged = Wire.Decode<VaultSnapshot>(clear);
+                    RequireShared(staged);
+                    team.Snapshot.Merge(staged);
+                    team.Data.PendingUpload = pending;
+                }
+                finally { CryptographicOperations.ZeroMemory(clear); }
+            }
+        }
+        if (!acknowledged) await PublishAsync(team, cancellation).ConfigureAwait(false);
+        journal.Pending = null;
+        journal.PendingFingerprint = null;
+    }
+}

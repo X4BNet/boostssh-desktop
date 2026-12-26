@@ -1,0 +1,146 @@
+using System.Security.Cryptography;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Threading;
+using static BoostSSH.Ui;
+
+namespace BoostSSH;
+
+internal sealed record LockCode(byte[] Salt, byte[] Hash, int Tries = 0, long Until = 0)
+{
+    private static byte[] Derive(string pin, byte[] salt) =>
+        Rfc2898DeriveBytes.Pbkdf2(pin, salt, 600000, HashAlgorithmName.SHA256, 32);
+    public static LockCode Create(string pin)
+    {
+        if (pin.Length is < 4 or > 64 || pin.Any(c => !char.IsAsciiDigit(c)))
+            throw new ArgumentException("Use 4 to 64 digits.");
+        var salt = RandomNumberGenerator.GetBytes(16);
+        return new(salt, Derive(pin, salt));
+    }
+
+    public bool Verify(string pin, long now, out LockCode updated)
+    {
+        if (now < Until) { updated = this; return false; }
+        var hash = Derive(pin, Salt);
+        bool success = CryptographicOperations.FixedTimeEquals(Hash, hash);
+        CryptographicOperations.ZeroMemory(hash);
+        updated = success ? this with { Tries = 0, Until = 0 } :
+            Tries >= 4 ? this with { Tries = 0, Until = now + 30 } : this with { Tries = Tries + 1, Until = 0 };
+        return success;
+    }
+}
+
+internal sealed partial class App
+{
+    private TaskCompletionSource? unlocking;
+    private void WatchLock()
+    {
+        DateTime? inactive = null;
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        timer.Tick += async (_, _) =>
+        {
+            if (quitting) { timer.Stop(); return; }
+            if (unlocking != null || lifetime.Windows.Any(x => x.IsActive))
+            {
+                inactive = null;
+                return;
+            }
+            inactive ??= DateTime.UtcNow;
+            if ((DateTime.UtcNow - inactive).Value.TotalSeconds >= 60)
+            {
+                inactive = null;
+                await Unlock();
+            }
+        };
+        timer.Start();
+    }
+
+    internal bool ValidatePin(string pin)
+    {
+        var code = Store.Get<LockCode>("pin");
+        if (code == null) return true;
+        bool accepted = code.Verify(pin, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), out var next);
+        Store.Set("pin", next);
+        return accepted;
+    }
+
+    private async Task Unlock()
+    {
+        if (Store.Get<LockCode>("pin") == null || unlocking != null) return;
+        var wait = unlocking = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        // Hide the root content of each window, including owned dialogs, while preserving view state.
+        var surfaces = lifetime.Windows.Select(x => x.Content).OfType<Control>().Where(c => c.IsVisible).ToArray();
+        foreach (var c in surfaces) c.IsVisible = false;
+        var gate = Panel("BoostSSH · Locked", out var body, 360);
+        gate.ShowInTaskbar = true;
+        gate.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        var heading = Section("Unlock BoostSSH");
+        var prompt = Field("PIN", "UnlockPin", secret: true);
+        AutomationProperties.SetName(prompt, "PIN");
+        var info = Label("Enter your PIN to continue.");
+        AutomationProperties.SetLiveSetting(info, AutomationLiveSetting.Polite);
+        var submit = Action("Unlock", "Unlock", () =>
+        {
+            if (ValidatePin(prompt.Text ?? "")) wait.TrySetResult();
+            else
+            {
+                prompt.Text = "";
+                info.Classes.Set("danger", true);
+                prompt.Focus();
+                info.Text = Store.Get<LockCode>("pin")?.Until > DateTimeOffset.UtcNow.ToUnixTimeSeconds()
+                    ? "Too many attempts. Wait 30 seconds." : "Incorrect PIN.";
+            }
+        }, true);
+        submit.IsDefault = true;
+        body.Children.Add(heading);
+        body.Children.Add(info);
+        body.Children.Add(prompt);
+        var quit = Action("Exit and disconnect", "QuitLocked", () => { Exit(); wait.TrySetResult(); });
+        quit.Classes.Add("danger");
+        body.Children.Add(Actions(submit, quit));
+        gate.Closing += (_,e) => { if (!quitting && !wait.Task.IsCompleted) e.Cancel = true; };
+        gate.Opened += (_,_) => prompt.Focus();
+        gate.Show();
+        await wait.Task;
+        if (!quitting)
+        {
+            foreach (var c in surfaces) c.IsVisible = true;
+            gate.Close();
+        }
+        unlocking = null;
+    }
+}
+
+internal sealed partial class Launcher
+{
+    private async void Security(Window owner)
+    {
+        try
+        {
+            bool enabled = app.Store.Get<LockCode>("pin") != null;
+            if (enabled)
+            {
+                var current = await Ask(owner, "App lock", "Current PIN", true);
+                if (current == null) return;
+                if (!app.ValidatePin(current)) throw new InvalidOperationException("PIN incorrect or temporarily locked.");
+                var action = await Choose(owner, "App lock", "Update the PIN for this PC?", "Change", "Remove", "Cancel");
+                if (action == "Remove") { app.Store.Remove("pin"); return; }
+                if (action != "Change") return;
+            }
+            string? pin = await Ask(owner, "App lock", "Enter a PIN of 4 to 64 digits. BoostSSH will lock on launch and after one minute in the background.", true);
+            if (pin == null) return;
+            var code = LockCode.Create(pin);
+            if (pin != await Ask(owner, "App lock", "Repeat your PIN", true)) throw new FormatException("PINs did not match.");
+            app.Store.Set("pin",code);
+            await Warn(owner, "App lock enabled on this PC.");
+        }
+        catch (Exception e) { await Warn(owner, e.Message); }
+    }
+
+    private async void Logs()
+    {
+        var owner = OwnedWindows.LastOrDefault() ?? this;
+        try { await Transcripts.TranscriptWindow.OpenAsync(owner, Paths.Root, Account.TranscriptClient); }
+        catch (Exception e) { await Warn(owner, Account.Failure(e)); }
+    }
+}

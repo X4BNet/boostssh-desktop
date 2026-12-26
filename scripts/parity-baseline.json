@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 1,
+  "revision": "72d170d30d4d4949c42ce3730b2b3fbce3875671",
+  "sha256": "a9f353834f2a1ddc988eae46e866431778e59e71eeba4485a24973a411c7cb63",
+  "domains": {
+    "Android UI and resources / source": {
+      "files": 547,
+      "sha256": "cec49a5da10edde46e89ea7ff6300e0e3cd9b083f5ec1605f753f96861c778cd"
+    },
+    "Android UI and resources / tests": {
+      "files": 64,
+      "sha256": "236a63abd1874ff95e21fc05b479f000483c9bd0a5ca03463c6a1801e5d3cceb"
+    },
+    "Build and fixtures / source": {
+      "files": 43,
+      "sha256": "22fee20237f58c04607ccfb4d517ba8c539588b9a76ed0f890e8003373e6dd49"
+    },
+    "Build and fixtures / tests": {
+      "files": 42,
+      "sha256": "c9a74a24cb001530445dea999324248c9f88ec27a47ccc39c9e77f84911c8579"
+    },
+    "Drive and backup / source": {
+      "files": 54,
+      "sha256": "123b276d714c163a6d8da8a64cf68663f5eaccb941cc90e325f95c097f7d7def"
+    },
+    "Drive and backup / tests": {
+      "files": 77,
+      "sha256": "40dc61d2b488452ef19ecb24bafc494f30d248bcb1b6ae1b2b8489a32b5224dd"
+    },
+    "Kubernetes / source": {
+      "files": 224,
+      "sha256": "ae05d5bcba425b90762b37076cd6ca648807e20f474e0de3812096534ab7dcbe"
+    },
+    "Kubernetes / tests": {
+      "files": 245,
+      "sha256": "d11204321973f54e37bfca72df894374abe98130616153d3788cf5d4666caa55"
+    },
+    "Other Android modules / source": {
+      "files": 8,
+      "sha256": "01757c4fc3a8330155d104c0b33c59c6fd67c8b61c9ea263aed0ec58ed3dbd12"
+    },
+    "Profiles and identities / source": {
+      "files": 97,
+      "sha256": "6c668b4e746144cc57a3b75c97d982ed1ed8b6986ac536175c5df9e68a6835da"
+    },
+    "Profiles and identities / tests": {
+      "files": 68,
+      "sha256": "7003404ebb6fdbdb63b1a620fa1a08fc5215ff6278b67b6c9c82274c3c3246fd"
+    },
+    "Remote files / source": {
+      "files": 33,
+      "sha256": "83b6858c284aca8254b8890394dcb03582b3f5bd22ae6eb3f3708d2096e2376b"
+    },
+    "Remote files / tests": {
+      "files": 20,
+      "sha256": "61f47929f089cfdde486bb02e766972f377c43029de2ca743f773077f9f3f9d0"
+    },
+    "SSH and forwarding / source": {
+      "files": 85,
+      "sha256": "8de6e091d0489944bd641762eb697cf1c97ddf320b066ee28ae6360d90783486"
+    },
+    "SSH and forwarding / tests": {
+      "files": 43,
+      "sha256": "1e557874b351d656f6268da48de37af50270e9746d571a12c89c56f77fc62038"
+    },
+    "Security and settings / source": {
+      "files": 5,
+      "sha256": "6540961a817ea57aef8ea71e5b81fcb04b05aa1bee530842a13943ee78dc7f8f"
+    },
+    "Security and settings / tests": {
+      "files": 6,
+      "sha256": "a7c8ec4aaea047155e01f3eaae9b173cc8790dc894c442042433c38ce5abd5ff"
+    },
+    "Sessions / source": {
+      "files": 21,
+      "sha256": "1232dd1628b81e33667f92ff0b7219eb42bc3fc3cb5e83fd4ae9985885936bd9"
+    },
+    "Sessions / tests": {
+      "files": 5,
+      "sha256": "75d46c0d174ca4d54b80a6f87cd613760b06fc1c0d7fcc3b53caa41458e2906f"
+    },
+    "Terminal / source": {
+      "files": 88,
+      "sha256": "536024ed5d9a8153f1122d3f95db325b774884875a6d58bd78d37fa66159a43b"
+    },
+    "Terminal / tests": {
+      "files": 67,
+      "sha256": "d299eef7a23c94439ed58c6ef71ece63c107acdedf80e140d55a314e9147090d"
+    },
+    "Transcripts / source": {
+      "files": 9,
+      "sha256": "bb7bedd2b4b3ef879dad89cfc12e3f791820c597810a4533907f9879e3693e4a"
+    },
+    "Transcripts / tests": {
+      "files": 16,
+      "sha256": "dc7cd235505b10a1b30abbc530fbab2329c586e12fa8ce2143bb59e782ad97f6"
+    }
+  },
+  "preMergeMain": "96f2094c32f4e9944b5bcf000e83f94015e54064"
+}

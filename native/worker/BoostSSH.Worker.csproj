@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <StartupObject>BoostSSH.WorkerHost</StartupObject>
+    <PublishAot>true</PublishAot>
+    <OptimizationPreference>Size</OptimizationPreference>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <ApplicationManifest>../../src/BoostSSH/app.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <!-- This is a second link of production sources already compiled and covered
+       by the managed BoostSSH project. No UI or supervisor code enters the worker. -->
+  <ItemGroup>
+    <Compile Include="../../src/BoostSSH/Worker*.cs" Exclude="../../src/BoostSSH/WorkerImage.cs" />
+    <Compile Include="../../src/BoostSSH/Paths.cs;../../src/BoostSSH/Link.cs;../../src/BoostSSH/LocalPty.cs;../../src/BoostSSH/Telnet.cs" />
+    <ProjectReference Include="../../src/BoostSSH.Transport/BoostSSH.Transport.csproj" />
+    <ProjectReference Include="../../src/BoostSSH.Terminal/BoostSSH.Terminal.csproj" />
+    <ProjectReference Include="../../src/BoostSSH.Transcripts/BoostSSH.Transcripts.csproj" />
+  </ItemGroup>
+</Project>

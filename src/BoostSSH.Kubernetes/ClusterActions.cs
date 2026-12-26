@@ -1,0 +1,236 @@
+using System.Diagnostics;
+using System.Net.Http.Headers;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using System.Text.Json;
+
+namespace BoostSSH.Kubernetes;
+
+internal enum Operation
+{
+    Namespaces, Pods, Logs, PreviousLogs, Events, Deployments, Services, Nodes,
+    HelmReleases, HelmHistory
+}
+
+internal sealed record Query(Operation Operation, string Namespace, string Name = "", string Container = "")
+{
+    internal bool IsHelm => Operation is Operation.HelmReleases or Operation.HelmHistory;
+
+    internal static string Identifier(string value)
+    {
+        if (value.Length is < 1 or > 253 || !char.IsAsciiLetterOrDigit(value[0]) ||
+            value.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('.' or '-')))
+            throw new InvalidDataException("Enter a valid resource name or namespace.");
+        return value;
+    }
+
+    internal string[] Arguments()
+    {
+        string[] command = Operation switch
+        {
+            Operation.Namespaces => ["get", "namespaces"],
+            Operation.Pods => ["get", "pods", "-o", "wide"],
+            Operation.Logs or Operation.PreviousLogs => ["logs", Identifier(Name), "--tail=300", "--timestamps",
+                .. Container.Length == 0 ? Array.Empty<string>() : new[] { "-c", Identifier(Container) },
+                .. Operation == Operation.Logs ? Array.Empty<string>() : new[] { "--previous" }],
+            Operation.Events => ["get", "events", "--sort-by=.metadata.creationTimestamp"],
+            Operation.Deployments => ["get", "deployments", "-o", "wide"],
+            Operation.Services => ["get", "services", "-o", "wide"],
+            Operation.Nodes => ["get", "nodes", "-o", "wide"],
+            Operation.HelmReleases => ["list"],
+            Operation.HelmHistory => ["history", Identifier(Name)],
+            _ => throw new ArgumentOutOfRangeException()
+        };
+        return [.. command, "--namespace", Identifier(Namespace)];
+    }
+}
+
+internal static class VersionProbe
+{
+    internal static async Task<Release> ResolveAsync(ClusterContext context, CancellationToken token)
+    {
+        using var handler = new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false, UseCookies = false };
+        if (context.Authority != null)
+        {
+            var policy = new X509ChainPolicy { TrustMode = X509ChainTrustMode.CustomRootTrust,
+                RevocationMode = X509RevocationMode.NoCheck, DisableCertificateDownloads = true };
+            policy.CustomTrustStore.ImportFromPem(Decode(context.Authority));
+            handler.SslOptions.CertificateChainPolicy = policy;
+        }
+        using var certificate = ClientCertificate(context);
+        if (certificate != null) handler.SslOptions.ClientCertificates = new X509CertificateCollection { certificate };
+        using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(15), MaxResponseContentBufferSize = 64 * 1024 };
+        return await RequestAsync(client, context, token);
+    }
+
+    private static string Decode(string encoded) => Encoding.UTF8.GetString(Convert.FromBase64String(encoded));
+
+    internal static X509Certificate2? ClientCertificate(ClusterContext context)
+    {
+        if (context.Certificate == null) return null;
+        using var transient = X509Certificate2.CreateFromPem(Decode(context.Certificate), Decode(context.Key!));
+        // Schannel requires an associated key container for TLS client authentication.
+        byte[] key = transient.Export(X509ContentType.Pfx);
+        try { return X509CertificateLoader.LoadPkcs12(key, null); }
+        finally { CryptographicOperations.ZeroMemory(key); }
+    }
+
+    internal static async Task<Release> RequestAsync(HttpClient client, ClusterContext context, CancellationToken token)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, context.Server + "/version");
+        if (context.Token != null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", context.Token);
+        using var response = await client.SendAsync(request, token);
+        response.EnsureSuccessStatusCode();
+        using var version = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(token));
+        var root = version.RootElement;
+        string minor = root.GetProperty("minor").GetString()!;
+        int digits = 0;
+        while (digits < minor.Length && char.IsAsciiDigit(minor[digits])) digits++;
+        return Release.Closest(int.Parse(root.GetProperty("major").GetString()!), int.Parse(minor.AsSpan(0, digits)));
+    }
+}
+
+/// <summary>Per-operation kubeconfig and CLI caches have a private ACL inherited from LocalProfiles.</summary>
+internal sealed class OperationFolder : IDisposable
+{
+    private readonly FileStream lease;
+    internal string DirectoryName { get; }
+    internal string Config => Path.Combine(DirectoryName, "config");
+
+    internal OperationFolder(string root)
+    {
+        DirectoryName = Path.Combine(root, "run-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(DirectoryName);
+        lease = File.Open(Path.Combine(DirectoryName, "lease"), FileMode.CreateNew, FileAccess.Write, FileShare.None);
+    }
+
+    internal void Write(ClusterContext context, string ns)
+    {
+        byte[] data = context.ForClient(ns);
+        try
+        {
+            File.WriteAllBytes(Config, data);
+            File.SetAttributes(Config, FileAttributes.Temporary | FileAttributes.NotContentIndexed);
+        }
+        finally { CryptographicOperations.ZeroMemory(data); }
+    }
+
+    internal static void CleanInterrupted(string root)
+    {
+        foreach (var dir in new DirectoryInfo(root).EnumerateDirectories("run-*"))
+        {
+            if (!Guid.TryParseExact(dir.Name.AsSpan(4), "N", out _) ||
+                dir.Attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
+            try
+            {
+                using (File.Open(Path.Combine(dir.FullName, "lease"), FileMode.Open, FileAccess.Write, FileShare.None)) { }
+                dir.Delete(true);
+            }
+            catch (IOException) { } // The owning operation still holds its lease, or just finished.
+        }
+    }
+
+    public void Dispose()
+    {
+        lease.Dispose();
+        Directory.Delete(DirectoryName, true);
+    }
+}
+
+internal static class ClusterActions
+{
+    internal static Task<string> RunAsync(string root, LocalProfile profile, Query query,
+                                         IProgress<string> progress, CancellationToken token)
+    {
+        var tools = new VerifiedTools(Path.Combine(root, "clients"), VerifiedTools.Official);
+        return RunCore(root, profile, query, progress, token, VersionProbe.ResolveAsync, tools.OpenAsync, Execute);
+    }
+
+    internal static async Task<string> RunCore(string root, LocalProfile profile, Query query, IProgress<string> progress,
+                                              CancellationToken token,
+                                              Func<ClusterContext, CancellationToken, Task<Release>> resolve,
+                                              Func<ToolPackage, CancellationToken, Task<FileStream>> open,
+                                              Func<ProcessStartInfo, CancellationToken, Task<string>> execute)
+    {
+        string[] args = query.Arguments();
+        progress.Report("Resolving client version…");
+        var context = profile.Selected;
+        var release = profile.Pin == Release.Auto
+            ? await resolve(context, token) : Release.Pin(profile.Pin);
+
+        var package = release.Package(query.IsHelm, RuntimeInformation.ProcessArchitecture);
+        progress.Report($"Checking {package.Address.Host} package for Kubernetes {release.Label}…");
+        await using var tool = await open(package, token);
+        using var run = new OperationFolder(root);
+        run.Write(context, query.Namespace);
+        progress.Report($"Querying {context.Name} with Kubernetes {release.Label}…");
+        return await execute(StartInfo(tool.Name, run, args), token);
+    }
+
+    internal static ProcessStartInfo StartInfo(string executable, OperationFolder run, string[] args)
+    {
+        var info = new ProcessStartInfo(executable)
+        {
+            UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = run.DirectoryName,
+            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8
+        };
+        // Never inherit KUBECONFIG, HELM_* variables, proxy credentials or plugin search paths.
+        info.Environment.Clear();
+        info.Environment["SystemRoot"] = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        info.Environment["PATH"] = Environment.SystemDirectory;
+        foreach (string variable in new[] { "HOME", "USERPROFILE", "TEMP", "TMP" })
+            info.Environment[variable] = run.DirectoryName;
+        info.Environment["HELM_PLUGINS"] = Path.Combine(run.DirectoryName, "disabled-plugins");
+        info.Environment["HELM_CACHE_HOME"] = Path.Combine(run.DirectoryName, "cache");
+        info.Environment["HELM_CONFIG_HOME"] = Path.Combine(run.DirectoryName, "settings");
+        info.Environment["HELM_DATA_HOME"] = Path.Combine(run.DirectoryName, "data");
+        foreach (string arg in args) info.ArgumentList.Add(arg);
+        info.ArgumentList.Add("--kubeconfig");
+        info.ArgumentList.Add(run.Config);
+        return info;
+    }
+
+    internal static async Task<string> Execute(ProcessStartInfo info, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        using var process = Process.Start(info)!;
+        process.StandardInput.Close();
+        var stdout = ReadBounded(process.StandardOutput, token);
+        var stderr = ReadBounded(process.StandardError, token);
+        try
+        {
+            await process.WaitForExitAsync(token);
+            await Task.WhenAll(stdout, stderr);
+        }
+        catch
+        {
+            if (!process.HasExited) process.Kill(entireProcessTree: true);
+            await process.WaitForExitAsync();
+            throw;
+        }
+        if (process.ExitCode != 0)
+            throw new InvalidOperationException("The client failed. Check server trust, access, namespace and resource name.");
+        string result = await stdout;
+        return string.IsNullOrWhiteSpace(result) ? "No results." : result;
+    }
+
+    internal static async Task<string> ReadBounded(TextReader reader, CancellationToken token)
+    {
+        const int limit = 256 * 1024;
+        var result = new StringBuilder();
+        char[] chunk = new char[4096];
+        bool truncated = false;
+        int read;
+        while ((read = await reader.ReadAsync(chunk, token)) != 0)
+        {
+            int keep = Math.Min(limit - result.Length, read);
+            result.Append(chunk, 0, keep);
+            truncated |= keep < read; // Keep draining both pipes to avoid blocking the child.
+        }
+        if (truncated) result.AppendLine().Append("[Output truncated]");
+        return result.ToString();
+    }
+}

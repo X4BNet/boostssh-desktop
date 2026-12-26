@@ -1,0 +1,832 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
+<title>BoostSSH · Windows style guide</title>
+<style>
+:root{color-scheme:light;--paper:#fff;--base:#f0f3f4;--ink:#263238;--soft:#586e75;--rule:#d3dcdf;--line:#71858c;--accent:#ffe24c;--hover:#ffeb80;--pressed:#f0d235;--accent-ink:#073642;--mark:#ffc107;--selected:#fff6c8;--flag:#876000;--focus:#076876;--bad:#b3261e;--ok:#186347;--term:#101214;--shadow:0 15px 34px -12px #142f3c25,0 3px 7px #142f3c0b;--grid:#9aadb25a;--mono:"Cascadia Mono",Consolas,"Liberation Mono",monospace;--ui:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+[data-theme="dark"]{color-scheme:dark;--paper:#161c20;--base:#232c30;--ink:#f4f7f8;--soft:#b0bec5;--rule:#3d494e;--line:#81969e;--selected:#423a20;--flag:#ffe24c;--focus:#81dfe6;--bad:#ffb4ab;--ok:#89dabd;--grid:#62777d65;--shadow:0 18px 48px -20px #0009}
+*{box-sizing:border-box}
+html{scroll-padding-top:90px}
+body{font:16px/1.55 var(--ui);color:var(--ink);background:var(--paper);margin:0}
+h1,h2,h3,h4,p,dl,dd,ul,ol{margin:0}
+h1,h2,h3,h4,b,strong,dt{font-weight:650}
+h1,h2{letter-spacing:-.036em;line-height:1.12}
+h1{font-size:clamp(38px,4vw,56px)}
+h2{font-size:clamp(30px,3.1vw,40px)}
+h3{font-size:19px;letter-spacing:-.02em;line-height:1.3}
+p,dd,td,li{color:var(--soft)}
+a{color:inherit;text-decoration-color:var(--line);text-underline-offset:3px}
+a:hover{color:var(--focus)}
+button,input,select{font:inherit;color:inherit;box-sizing:border-box;min-width:0}
+button,input,select,.field{border:1px solid var(--line);border-radius:5px;background:var(--paper);min-height:34px;padding:5px 10px}
+button{font-weight:550;display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;line-height:1.3}
+button:hover{background:var(--base);border-color:var(--soft)}
+button:active{background:var(--rule)}
+button[disabled]{color:var(--soft);background:var(--base);border-color:var(--rule);cursor:default}
+button.primary{color:var(--accent-ink);background:var(--accent);border-color:#b19122;font-weight:650;padding-inline:16px}
+button.primary:hover{background:var(--hover)}
+button.primary:active{background:var(--pressed)}
+button.flat{border-color:transparent;background:transparent}
+button.flat:hover{background:var(--base);border-color:var(--rule)}
+button.danger{color:var(--bad);border-color:currentColor}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+input::placeholder{color:var(--soft);opacity:1}
+input[type=checkbox]{width:16px;height:16px;margin:0;min-height:0;accent-color:var(--focus)}
+svg{width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}
+svg.logo{width:31px;height:31px;stroke:none}
+svg.symbols,[hidden]{display:none!important}
+code,kbd,.mono{font-family:var(--mono);font-size:.92em}
+code{overflow-wrap:anywhere}
+kbd{display:inline-block;padding:2px 6px;font-size:12px;border:1px solid var(--rule);border-bottom-width:2px;border-radius:4px;background:var(--base);line-height:1.35;color:var(--ink)}
+.wrap{margin:auto;width:min(1200px,92%)}
+header{background:var(--paper);position:sticky;top:0;border-bottom:1px solid var(--rule);z-index:5}
+header .wrap,nav,.row,.brand,.winbar,.actions,.toolbar,.foot,.eyebrow,.label,.scales{display:flex;align-items:center}
+header .wrap{height:68px;gap:24px}
+.brand{font-size:18px;font-weight:650;letter-spacing:-.03em;text-decoration:none;gap:10px;white-space:nowrap}
+.brand span{font-weight:400;font-size:14px;letter-spacing:0;color:var(--soft);padding-left:12px;border-left:1px solid var(--rule)}
+nav{margin-left:auto;gap:22px;font-size:14px;line-height:1.2;color:var(--soft)}
+nav a{text-decoration:none;white-space:nowrap;padding:11px 0}
+nav a:hover,nav a[aria-current]{color:var(--ink);box-shadow:inset 0 -3px var(--mark)}
+#theme{font-size:14px}
+section{border-top:1px solid var(--rule);padding:64px 0}
+section:first-child{border:0;padding-top:50px}
+.split{display:grid;grid-template-columns:minmax(255px, .92fr) minmax(610px, 1.75fr);gap:clamp(24px,4vw,64px);align-items:center}
+.eyebrow{font:600 12px var(--mono);text-transform:uppercase;color:var(--soft);letter-spacing:.08em;gap:9px;margin-bottom:17px}
+.eyebrow::before{content:"";width:28px;height:9px;background:var(--mark)}
+.copy>p,.intro p{font-size:17px;margin-top:17px;max-width:66ch}
+.copy dl{margin-top:28px;display:grid;gap:18px;font-size:15px}
+.copy dt{display:flex;align-items:center;gap:9px}
+.copy dd{margin-top:5px}
+.copy .note{display:block;margin-top:22px;font-size:13px;color:var(--soft)}
+.stage{padding:clamp(16px,2.5vw,40px);background-color:var(--base);background-image:radial-gradient(var(--grid) .9px,transparent 1px);background-size:16px 16px;border-radius:12px;border:1px solid var(--rule);display:grid;gap:16px;justify-items:center;min-width:0}
+.window,dialog{font-size:14px;line-height:1.4;box-shadow:var(--shadow);border:1px solid var(--line);border-radius:9px;color:var(--ink);background:var(--paper);padding:0;overflow:hidden;width:100%;min-width:0}
+.launcher{max-width:638px}
+.winbar,.foot{background:var(--base);padding:8px 14px;min-height:40px;gap:9px;font-size:13px}
+.winbar{border-bottom:1px solid var(--rule);font-weight:600}
+.winbar svg.logo{width:22px;height:22px}
+.winbar>span:nth-child(2){flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.sys{display:flex;gap:24px;margin-left:auto;padding-right:2px}
+.sys svg{width:12px;height:12px;stroke-width:1.5}
+.pad{padding:16px 20px}
+.row,.actions,.toolbar{gap:8px;flex-wrap:wrap}
+.between,.foot{justify-content:space-between}
+.toolbar{gap:1px;justify-content:flex-end;padding:6px 12px;border-bottom:1px solid var(--rule)}
+.toolbar button{font-size:13px;min-height:32px;padding:5px 8px}
+.toolbar .identity{margin-right:auto;display:flex;align-items:center;gap:8px;font-size:20px;font-weight:600}
+.toolbar{padding:10px 14px}
+.label,.window h3{font-weight:650;font-size:15px;margin:0 0 8px}
+#quick{display:grid;grid-template-columns:92px 1fr auto auto;gap:8px}
+#host{width:100%}
+#connect{min-width:88px}
+#host[aria-invalid=true]{border-color:var(--bad)}
+.error{margin-top:7px;font-size:13px;color:var(--bad);font-weight:550}
+.sheading{margin:19px 0 9px;justify-content:space-between}
+.sheading h3{margin:0}
+.filters{display:flex;align-items:center;gap:8px}
+.filters label{font-size:13px;color:var(--soft);white-space:nowrap}
+.filters select{min-width:122px}
+.search{flex:1;min-width:0;display:flex;align-items:center;gap:6px;position:relative}
+.search input{width:100%;padding-left:34px}
+.search svg{position:absolute;left:10px;pointer-events:none;color:var(--soft)}
+.list{border:1px solid var(--rule);border-radius:5px;margin:10px 0 12px;min-height:180px;max-height:316px;overflow:auto;overscroll-behavior:contain}
+.list .group{display:flex;justify-content:flex-start;width:100%;padding:5px 26px 5px 12px;background:var(--base);border:0;border-radius:0;border-bottom:1px solid var(--rule);text-align:left}
+.group svg{width:14px;height:14px;color:var(--soft)}
+.group[aria-expanded=false] svg{transform:rotate(-90deg)}
+.group span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.group small{font-size:13px;font-weight:400;color:var(--soft)}
+.saved{display:flex;gap:8px;align-items:center;padding-right:26px;border-bottom:1px solid var(--rule);border-left:4px solid transparent}
+.saved:has(.pick[aria-pressed=true]){background:var(--selected);border-left-color:var(--flag)}
+.saved:hover:not(:has(.pick[aria-pressed=true])),.list .group:hover{background:var(--base)}
+.saved .pick{background:transparent;flex:1;text-align:left;border:0;padding:7px 10px;min-height:54px;gap:11px;justify-content:flex-start}
+.saved .pick span{min-width:0}
+.saved .pick b,.saved .pick small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.saved .pick small{font-weight:400;color:var(--soft);font-size:13px;margin-top:2px}
+.saved .pick svg{width:22px;height:22px;color:var(--soft)}
+.saved .dial{flex:none;width:82px;padding-inline:8px}
+.list .group:focus-visible,.saved .pick:focus-visible{outline-offset:-3px}
+.list .empty{padding:22px 16px;color:var(--soft);text-align:center}
+.foot{border-top:1px solid var(--rule);color:var(--soft);padding-block:5px}
+.foot button{color:var(--ink)}
+.foot .row{flex:1}
+.fit{max-width:100%}
+div.stage>p{font-size:13px;font-weight:500;text-align:center}
+.intro{margin-bottom:28px}
+.terminal{background:var(--term)}
+.winbar.sessionbar{padding:0 14px 0 8px;min-height:42px;border:0}
+.sessionbar .sys{flex:none}
+.tabstrip{display:flex;align-items:center;gap:2px;padding-top:5px;overflow:auto;min-width:0;container-type:inline-size;flex:1}
+.sessionbar .tabtool{flex:none;width:28px;height:28px;min-height:0;padding:0;background:transparent;border-color:transparent;border-radius:50%;font-size:20px}
+.sessionbar .tabtool:hover,.tabstrip .tabclose:hover{background:var(--rule)}
+.sessionbar .sys{margin-left:12px}
+.tabstrip .tab{display:flex;flex:0 1 202px;align-items:center;min-width:106px;overflow:hidden;border-radius:9px 9px 0 0;border-bottom:3px solid transparent}
+.tabstrip .tab.active{background:var(--paper);border-bottom-color:var(--accent)}
+.tabstrip button{white-space:nowrap;background:transparent;border:0;gap:7px;min-height:34px;padding:4px 8px}
+.tabstrip .switch{flex:1;justify-content:flex-start}
+.tabstrip .tabclose{flex:none;width:22px;height:22px;min-height:0;padding:0;border-radius:50%;font-size:16px;margin-right:4px}
+.tabstrip .switch svg,#sessionLogo{width:20px;height:20px;color:var(--soft)}
+.tabstrip .name{overflow:hidden;text-overflow:ellipsis}
+.tabstrip.compact .tab.artwork:not(.active){flex:0 0 40px;min-width:40px}
+.tabstrip.compact .tab.artwork:not(.active) .name,.tabstrip.compact .tab.artwork:not(.active) .tabclose{display:none}
+.tabstrip.compact .tab.active{min-width:166px}
+.tabstrip button:focus-visible{outline-offset:-3px}
+.console{font:14px/1.55 var(--mono);color:#e8f0f1;min-height:200px;padding:16px;overflow-wrap:anywhere}
+.console:focus-visible{outline:2px solid #81dfe6;outline-offset:-3px}
+.terminalMenu{position:fixed;z-index:20;min-width:min(230px,96vw);max-width:96vw;max-height:96vh;overflow:auto;padding:4px;border:1px solid var(--line);border-radius:7px;color:var(--ink);background:var(--paper);box-shadow:var(--shadow);font:14px/1.35 var(--ui)}
+.terminalMenu button{display:flex;width:100%;min-height:31px;gap:24px;justify-content:space-between;white-space:nowrap;border:0;padding:5px 9px}
+.terminalMenu button:focus-visible{outline-offset:-2px}
+.terminalMenu button:enabled:hover,.terminalMenu button:focus-visible{background:var(--base)}
+.terminalMenu button:disabled{background:var(--paper);opacity:.65}
+.terminalMenu small{color:var(--soft)}
+.terminalMenu hr{border:0;border-top:1px solid var(--rule);margin:4px}
+.console b{color:#81debc;font-weight:500}
+.console i{font-style:normal;color:#8acbff}
+.cursor{width:8px;height:16px;background:#f8fcff;display:inline-block;vertical-align:middle}
+.termfoot{border-top:1px solid #39464b;padding:6px 14px;font-size:12px;color:#c0d2d9;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.sidegrid{display:grid;grid-template-columns:1fr 1fr;gap:40px;align-items:start}
+.pattern{padding:20px 0 24px;border-top:1px solid var(--rule)}
+.pattern h3{margin-bottom:8px}
+.pattern p,.pattern li{font-size:15px}
+.pattern ul{padding-left:20px}
+.pattern li+li{margin-top:6px}
+.example{background:var(--base);padding:20px;border-radius:8px;margin-top:16px;font-size:14px}
+.example label{display:block;font-weight:600;margin-bottom:6px}
+.example input{width:100%;border-color:var(--bad)}
+.example .actions{margin-top:16px}
+.example .actions button{font-size:14px}
+.example p{font-size:14px}
+.example p+strong,.example strong+p{display:block;margin-top:4px}
+.example strong{font-weight:650;font-size:16px}
+.snap{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px;margin-bottom:26px}
+.token{font-size:14px}
+.token>div{height:84px;border-radius:6px 6px 0 0;padding:12px;display:flex;align-items:end;justify-content:space-between}
+.token>div b{font:600 14px var(--mono)}
+.token p{font-size:14px;margin-top:7px}
+.token>strong{display:block;margin-top:11px;font-size:16px}
+.table{overflow-x:auto;margin:20px 0 30px}
+table{width:100%;border-collapse:collapse;text-align:left;font-size:14px}
+td,th{vertical-align:top;padding:12px 14px;line-height:1.5;border-bottom:1px solid var(--rule)}
+thead th{background:var(--base);font-weight:650}
+th[scope="row"]{font-weight:600;width:20%}
+td:last-child{width:40%}
+td b{font-weight:600;color:var(--ink)}
+.android td:nth-child(2){width:38%}
+.android td:last-child{width:auto}
+.info{border-left:4px solid var(--mark);padding:4px 0 4px 16px;font-size:15px}
+.info strong{color:var(--ink)}
+.scale{display:grid;grid-template-columns:1fr 1fr;gap:32px}
+.scale dl{margin-top:16px}
+.scale dt{float:left;width:94px}
+.scale dd{margin-left:100px;margin-bottom:12px;font-size:15px}
+.checks{display:grid;grid-template-columns:1fr 1fr;gap:10px 32px;margin-top:22px}
+.checks label,.check{display:flex;align-items:flex-start;gap:10px}
+.checks input,.check input{margin-top:4px;flex:none}
+.checks label{padding:10px 0;border-top:1px solid var(--rule);font-size:15px;color:var(--soft)}
+.checks label:has(:checked){color:var(--ok)}
+footer{background:var(--base);padding:24px 0;border-top:1px solid var(--rule);font-size:14px}
+dialog{width:min(480px,94%);overflow:auto;max-height:92vh}
+dialog::backdrop{background:#101a2190}
+dialog h3{font-size:19px;margin:3px 0 12px}
+dialog p{margin:8px 0}
+dialog .actions{margin-top:20px;justify-content:flex-end}
+dialog .check{margin:16px 0}
+dialog input:not([type=checkbox]){width:100%;margin:5px 0 10px}
+dialog .winbar{padding-block:5px}
+dialog .pad{padding:18px 22px 22px}
+dialog .terminal{margin-top:12px;border-radius:6px;overflow:hidden}
+dialog .terminal .console{min-height:140px}
+@media (max-width:1030px){
+ .split{grid-template-columns:1fr}
+ .copy dl{grid-template-columns:repeat(3,1fr)}
+ .copy .note{margin-top:16px}
+ .copy>p{max-width:none}
+ .stage{padding:24px}
+ .terminal{max-width:740px}
+ header .wrap,nav{gap:14px}
+ .brand span{display:none}
+}
+@media (max-width:760px){
+ header .wrap{height:auto;display:grid;grid-template-columns:1fr auto;padding:10px 0 0;gap:6px}
+ header nav{grid-column:span 2;grid-row:2;margin:0;overflow:auto;gap:18px}
+ .brand span{display:inline}
+ html{scroll-padding-top:122px}
+ .sidegrid,.copy dl,.scale,.checks{grid-template-columns:1fr;gap:14px}
+ .snap{grid-template-columns:1fr 1fr}
+ .stage{padding:12px}
+ .pad{padding:14px}
+ table{min-width:620px}
+ .wrap{width:93%}
+ section,section:first-child{padding:34px 0}
+ .split{gap:24px}
+ .intro{margin-bottom:20px}
+}
+@media (max-width:570px){
+ #quick{grid-template-columns:auto 1fr}
+ #quick button{grid-row:2}
+ .sys{gap:12px}
+ .toolbar{justify-content:flex-start;gap:0;padding:6px 8px}
+ .toolbar button{font-size:12px;padding:4px 6px}
+ .actions button{padding-inline:8px}
+ .brand span{font-size:12px;padding-left:7px}
+ .brand{gap:7px;font-size:16px}
+ #theme{font-size:13px;padding-inline:7px}
+ header nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;font-size:13px;text-align:center}
+ header nav a{padding:8px 0}
+ html{scroll-padding-top:142px}
+ .split .copy{display:contents}
+ .split .copy .eyebrow{margin-bottom:-9px}
+ .split .copy>p{margin:0}
+ .split .copy dl{order:2;margin-top:0}
+ .split .copy .note{order:1;margin:0}
+ .split{gap:16px}
+ .stage{padding:6px}
+ .filters{flex-wrap:wrap}
+ .filters .search{flex-basis:100%}
+ .toolbar .identity{font-size:16px;width:100%;margin-bottom:4px}
+ .saved{padding-right:16px;gap:4px}
+ .saved .pick{padding-inline:6px;gap:6px}
+ .saved .dial{width:72px;font-size:13px}
+ .sessionbar{gap:2px}
+ .sessionbar .sys{margin-left:4px}
+ .pad{padding:12px}
+ .foot .row{gap:4px}
+ .sheading{gap:8px}
+ button{min-height:36px}
+ .termfoot{font-size:11px}
+ .snap{gap:14px}
+ .token>div{height:62px}
+ .list{min-height:0}
+ .actions button{font-size:13px}
+ .example{padding:14px}
+}
+@media(max-width:355px){.brand span{display:none}}
+@media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+@media (forced-colors:active){button.primary,.list button[aria-pressed=true],.tabstrip button[aria-pressed=true]{border:2px solid Highlight}svg.logo{forced-color-adjust:none}}
+@media print{header{position:static}header nav,#theme,#reset,#resetChecks{display:none}body{print-color-adjust:exact}section{break-before:page;padding:12px 0;border:0}section:first-child{break-before:auto}.pattern,.stage,.token,tr{break-inside:avoid}.wrap{width:100%}details> *{display:block}}
+</style>
+</head>
+<body>
+<svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs><symbol id="logo" viewBox="8 8 92 92"><rect x="8" y="8" width="92" height="92" rx="18" fill="#ffc107"/><path fill="#263238" d="M23 29 48 54 23 79 16 72 34 54 16 36ZM49 70H89V80H49Z"/></symbol><symbol id="s-server" viewBox="0 0 24 24"><path stroke-width="1.8" d="M3 4h18v6H3z M3 14h18v6H3z M6 7h2 M6 17h2"/></symbol><symbol id="s-terminal" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m6 9 3 3-3 3m6 0h5"/></symbol><symbol id="s-search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol><symbol id="s-moon" viewBox="0 0 24 24"><path d="M21 14A9.5 9.5 0 0 1 10 3a9.5 9.5 0 1 0 11 11Z"/></symbol><symbol id="s-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M20 4l-2 2M6 18l-2 2"/></symbol><symbol id="s-sync" viewBox="0 0 24 24"><path d="M20 10a8 8 0 0 0-14-4L3 9m0-5v5h5m-4 5a8 8 0 0 0 14 4l3-3m0 5v-5h-5"/></symbol><symbol id="s-settings" viewBox="0 0 24 24"><path d="M3 7h8m5 0h5M3 17h3m5 0h10"/><circle cx="13.5" cy="7" r="2.5"/><circle cx="8.5" cy="17" r="2.5"/></symbol><symbol id="s-logs" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8m-8 4h8m-8 4h5"/></symbol><symbol id="s-add" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></symbol><symbol id="s-close" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></symbol><symbol id="s-min" viewBox="0 0 24 24"><path d="M3 12h18"/></symbol><symbol id="s-max" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16"/></symbol><symbol id="s-tick" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></symbol><symbol id="s-more" viewBox="0 0 24 24"><circle cx="4" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="20" cy="12" r="1"/></symbol><symbol id="s-edit" viewBox="0 0 24 24"><path d="m15 4 5 5M4 20l5-1L21 7l-4-4L5 15Z"/></symbol></defs></svg>
+<header><div class="wrap">
+<a class="brand" href="#launcher"><svg class="logo" aria-hidden="true"><use href="#logo"/></svg>BoostSSH <span>Windows style guide</span></a>
+<nav aria-label="Sections"><a href="#launcher">Launcher</a><a href="#terminal">Terminal</a><a href="#patterns">Controls</a><a href="#palette">Foundations</a><a href="#android">Android map</a><a href="#checks">Review</a></nav>
+<button id="theme"><svg aria-hidden="true"><use href="#s-moon"/></svg>Dark mode</button></div></header>
+<main class="wrap">
+<section id="launcher" class="split">
+<div class="copy">
+<div class="eyebrow">01 &nbsp; Windows launcher</div>
+<h1>One field to connect.</h1>
+<p>Open BoostSSH, type a host and press Enter. Keep the path to a shell as short as PuTTY’s. Use BoostSSH’s names and yellow accents.</p>
+<dl>
+<div><dt><svg aria-hidden="true"><use href="#s-terminal"/></svg>Start with the host</dt><dd>Focus Host on launch. Default to SSH. Ask for a missing username when connecting.</dd></div>
+<div><dt><svg aria-hidden="true"><use href="#s-search"/></svg>Find a saved connection</dt><dd>Fold groups or search across them by name, login, host or route. Down selects the first match. Enter connects when only one profile matches.</dd></div>
+<div><dt><svg aria-hidden="true"><use href="#s-edit"/></svg>Keep saving optional</dt><dd>Use Save beside Connect. Leave Name blank to follow the hostname, even if the host changes later.</dd></div>
+</dl>
+<small class="note">Interactive example · Use fictional hosts. No network calls or saved history.</small>
+</div>
+<div class="stage">
+<div class="window launcher">
+<div class="toolbar">
+<div class="identity"><svg class="logo" aria-hidden="true"><use href="#logo"/></svg>BoostSSH</div>
+<button class="flat" data-do="drive"><svg aria-hidden="true"><use href="#s-sync"/></svg>Sync</button>
+<button class="flat" data-do="settings"><svg aria-hidden="true"><use href="#s-settings"/></svg>Settings</button>
+<button class="flat" data-do="logs"><svg aria-hidden="true"><use href="#s-logs"/></svg>Logs</button>
+</div>
+<div class="pad">
+<label class="label" for="host">Quick connect</label>
+<div id="quick">
+<select id="protocol" aria-label="Protocol"><option>SSH</option><option>Telnet</option><option>Local</option><option>Mosh</option></select>
+<input id="host" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Host" aria-describedby="error" placeholder="user@host or IP address">
+<button class="primary" id="connect">Connect</button><button data-do="save" id="save" disabled>Save…</button>
+</div>
+<p id="error" class="error" role="alert" hidden></p>
+<div class="row sheading"><h3>Saved connections</h3><div class="actions"><button class="flat" data-do="manage">Manage…</button><button data-do="new"><svg aria-hidden="true"><use href="#s-add"/></svg>New</button></div></div>
+<div class="filters"><div class="search"><svg aria-hidden="true"><use href="#s-search"/></svg><input type="search" id="search" aria-label="Find a saved connection" autocomplete="off" placeholder="Search by name, group or host"></div>
+<button class="flat" id="clear" aria-label="Clear search" hidden>Clear</button>
+<label for="sort">Sort by</label><select id="sort"><option value="name">Name A–Z</option><option value="used">Most used</option></select></div>
+<div class="list" id="profiles" role="group" aria-label="Saved connections"></div>
+<div class="actions"><button data-do="edit" id="edit">Edit…</button><button data-do="more" id="more">More <svg aria-hidden="true"><use href="#s-more"/></svg></button></div>
+</div>
+<div class="foot"><span class="row" role="status"><svg aria-hidden="true"><use href="#s-tick"/></svg><span id="status">Saved on this PC</span></span><button class="flat" id="cancelTarget" hidden>Cancel</button><button class="flat" data-do="exit">Exit</button></div>
+</div>
+<p>Collapse <b>Development</b>, then search for <b>api</b>. Clear the search to restore the folded group.</p>
+</div>
+</section>
+<section id="terminal" class="split">
+<div class="copy">
+<div class="eyebrow">02 &nbsp; Session windows</div>
+<h2>One window per session.</h2>
+<p>Open connections separately by default. The title includes the destination, such as <code>ssh://developer@api.example.test</code>. A nickname appears before it. In grouped windows each tab uses its saved connection symbol. Even in compact mode, a tab without an icon keeps its name. Hover for the full destination.</p>
+<dl><div><dt>Detach</dt><dd>Move this tab into a separate window. Keep the same login, scroll position, file transfers and listeners. In Windows, drag a tab to reorder it or move it to another window.</dd></div>
+<div><dt>Terminal menu</dt><dd>Right-click the terminal or a tab, or press <kbd>Shift</kbd> + <kbd>F10</kbd>. Use <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>N</kbd> in Windows to return to the launcher.</dd></div>
+<div><dt>Close</dt><dd>Choose Disconnect or Cancel. Turn off the confirmation in Settings to disconnect immediately when closing.</dd></div></dl>
+</div>
+<div class="stage">
+<p id="terminalNote" role="status" hidden></p>
+<div class="window terminal" id="term">
+<div class="winbar sessionbar"><svg id="sessionLogo" aria-hidden="true"><use href="#s-server"/></svg><span id="title"></span><button class="tabtool" data-do="allTabs" id="allTabs" title="All tabs" aria-label="All tabs">⌄</button><div class="tabstrip" id="tabs" role="group" aria-label="Terminal tabs"></div><button id="addTab" class="tabtool" data-do="addTab" aria-label="New tab" title="New tab (Ctrl+Shift+T)">+</button><span class="sys" aria-hidden="true"><svg aria-hidden="true"><use href="#s-min"/></svg><svg aria-hidden="true"><use href="#s-max"/></svg><svg aria-hidden="true"><use href="#s-close"/></svg></span></div>
+<div class="console" id="screen" aria-live="polite" tabindex="0" aria-label="Example terminal" aria-haspopup="menu" aria-keyshortcuts="Shift+F10"></div>
+<div class="termfoot"><span id="peer"></span><span id="connectionType">Connected</span></div>
+</div>
+<div class="actions"><button id="rejoin" data-do="rejoin" hidden>Move back to tabs</button><button id="reset">Reset example</button></div>
+<p>Right-click a tab or focus the terminal and press <b>Shift+F10</b>. Try <b>Detach</b>, then <b>Move back to tabs</b>.</p>
+</div>
+</section>
+<section id="patterns">
+<div class="intro"><div class="eyebrow">03 &nbsp; Controls and language</div><h2>Say what happens next.</h2>
+<p>Use a concrete verb and a visible label. Keep the default action predictable. Write every message so someone can decide what to do without reading a manual.</p></div>
+<div class="sidegrid">
+<div>
+<article class="pattern"><h3>Host field</h3><p>Keep the label visible after typing. Show an example for the selected protocol. Validate on submit, keep the original text and move focus to the field that needs attention.</p>
+<div class="example"><label for="sample">Host</label><input id="sample" readonly aria-invalid="true" aria-describedby="sampleError" value="sam@build.example:70000"><div class="error" id="sampleError">Use a port between 1 and 65535. Try sam@build.example:2222.</div></div></article>
+<article class="pattern"><h3>Buttons and menus</h3><ul><li>Give the active task one yellow action. When focus moves to a saved row, its Connect button takes the yellow emphasis. Leave space between that button and the scrollbar.</li><li>Use an ellipsis when an action needs more input. Pair everyday icons with text. A compact icon alone needs a tooltip and an accessible name.</li><li>Put Delete last in the row menu. Always name the saved profile in the confirmation.</li></ul></article>
+<article class="pattern"><h3>Sync and local storage</h3><p>Keep the latest status in the footer. Distinguish local saves, confirmed uploads and conflicts. Give each failure a recovery action. A failed upload leaves local edits intact.</p>
+<div class="example"><strong>Saved on this PC</strong><p>Google Drive is offline. Your changes will sync when you’re back online.</p><div class="actions"><button data-do="drive"><svg aria-hidden="true"><use href="#s-sync"/></svg>Review sync…</button></div></div></article>
+</div>
+<div>
+<article class="pattern"><h3>Closing an active shell</h3><p>Default keyboard focus to Cancel. Use the session name or number of active sessions in the heading. Avoid a second prompt when closing a tab group.</p>
+<div class="example"><strong>Disconnect Build host?</strong><p>Disconnect ends the session and stops its transfers and port forwards.</p><div class="actions"><button class="danger" data-do="drop">Disconnect</button><button data-do="cancel">Cancel</button></div></div></article>
+<article class="pattern"><h3>Host key review</h3><p>Show the exact host, port, algorithm and full fingerprint in selectable text. Explain Save and Once. Never preselect trust. A changed key blocks the connection and requires a separate review.</p>
+<div class="example"><strong class="error">Host key changed</strong><p>BoostSSH stopped the connection to build.example:22. Check the new fingerprint with your administrator.</p><div class="actions"><button data-do="trust">View example fingerprint</button></div></div></article>
+<article class="pattern"><h3>Lists and empty states</h3><p>Show a name above the destination. Include the protocol in the address and omit its default port. Keep Connect at the right edge with a 16 DIP gap before the scrollbar. Give identical names a group or route. Keep selection distinct from focus. When filtering finds no matches, offer Clear and keep saved entries intact.</p></article>
+</div>
+</div>
+</section>
+<section id="palette">
+<div class="intro"><div class="eyebrow">04 &nbsp; Foundations</div><h2>Yellow marks the next action.</h2><p>Keep the launcher light and quiet. Use the Android icon and the same action yellow in both themes. Let terminal output own its colors.</p></div>
+<div class="snap">
+<div class="token"><div style="background:#ffc107;color:#263238"><b>#FFC107</b><svg class="logo" aria-hidden="true"><use href="#logo"/></svg></div><strong>Brand amber</strong><p>Launcher mark and small brand details.</p></div>
+<div class="token"><div style="background:#ffe24c;color:#073642"><b>#FFE24C</b><strong>Aa</strong></div><strong>Action yellow</strong><p>Focused task, active tab underline and restrained accents.</p></div>
+<div class="token"><div style="background:#073642;color:#ffe24c"><b>#073642</b><strong>Aa</strong></div><strong>Ink on yellow</strong><p>Use for labels and icons on the primary action.</p></div>
+<div class="token"><div style="background:#101214;color:#ffffff"><b>#101214</b><svg aria-hidden="true"><use href="#s-terminal"/></svg></div><strong>Terminal surface</strong><p>Keep output on a stable canvas as chrome changes theme.</p></div>
+</div>
+<div class="table" tabindex="0" role="region" aria-label="Theme values"><table>
+<thead><tr><th>Role</th><th>Light</th><th>Dark</th><th>Usage</th></tr></thead><tbody>
+<tr><th scope="row">Surface</th><td><code>#FFFFFF</code></td><td><code>#161C20</code></td><td>Main windows, fields and dialogs.</td></tr>
+<tr><th scope="row">Secondary surface</th><td><code>#F0F3F4</code></td><td><code>#232C30</code></td><td>Toolbars, footer and hover behind quiet actions.</td></tr>
+<tr><th scope="row">Text</th><td><code>#263238</code></td><td><code>#F4F7F8</code></td><td>Primary labels and values.</td></tr>
+<tr><th scope="row">Supporting text</th><td><code>#586E75</code></td><td><code>#B0BEC5</code></td><td>Addresses, hints and secondary values.</td></tr>
+<tr><th scope="row">Control edge</th><td><code>#71858C</code></td><td><code>#81969E</code></td><td>Interactive field boundaries at rest.</td></tr>
+<tr><th scope="row">Keyboard focus</th><td><code>#076876</code></td><td><code>#81DFE6</code></td><td>2 DIP ring, 2 DIP gap. Keep visible on selection.</td></tr>
+<tr><th scope="row">Selected row</th><td><code>#FFF6C8</code> / <code>#876000</code></td><td><code>#423A20</code> / <code>#FFE24C</code></td><td>Background plus 4 DIP leading edge and selected state for assistive technology.</td></tr>
+<tr><th scope="row">Error</th><td><code>#B3261E</code></td><td><code>#FFB4AB</code></td><td>Pair with specific words and a corrective action.</td></tr>
+<tr><th scope="row">Primary interaction</th><td colspan="2"><code>#FFEB80</code> hover &nbsp;·&nbsp; <code>#F0D235</code> pressed</td><td>Keep the label dark. Disabled actions use a neutral surface.</td></tr>
+</tbody></table></div>
+<div class="scale">
+<article><h3>Windows typography</h3><dl><dt>20 / 26</dt><dd>Window heading · Segoe UI Variable Semibold</dd><dt>15 / 21</dt><dd>Group heading · Semibold</dd><dt>14 / 20</dt><dd>Labels, buttons, input and rows · Regular or Semibold</dd><dt>13 / 18</dt><dd>Host metadata and status · Regular</dd><dt>15 / 20</dt><dd>Terminal · Cascadia Mono, then Consolas. Honor the user’s font setting.</dd></dl></article>
+<article><h3>Scale and spacing</h3><dl><dt>4 DIP</dt><dd>Base unit. Use 8 between related actions, 16 between groups and 20 around content.</dd><dt>34 / 54</dt><dd>Minimum button and two-line connection row heights. Use 44 DIP targets for touch.</dd><dt>5 / 9</dt><dd>Control and window corner radii. Keep lists flat, with a single divider between rows.</dd><dt>16 / 2</dt><dd>Outline icon size and approximate stroke. Align icons to label centers.</dd><dt>Resize</dt><dd>Wrap actions before shrinking the host field. Keep terminal text readable. Scroll long forms and tab strips.</dd></dl></article>
+</div>
+</section>
+<section id="android">
+<div class="intro"><div class="eyebrow">05 &nbsp; Android to Windows</div><h2>Keep familiar actions together.</h2><p>Follow the Android dashboard order. Put the two most common tasks directly on the launcher, then carry the remaining actions across its top edge.</p></div>
+<div class="table" tabindex="0" role="region" aria-label="Android to Windows action map"><table class="android"><thead><tr><th>Android action</th><th>Windows target</th><th>Implementation notes</th></tr></thead><tbody>
+<tr><th scope="row">Quick Connect</th><td>First input row. Protocol, Host, Connect and Save.</td><td>Windows exposes the prompt immediately. Save opens the profile editor. Android’s checkbox saves after connecting.</td></tr>
+<tr><th scope="row">Manage Connections</th><td>Saved connections below Quick connect. Keep New at the right and search immediately above the rows.</td><td>Manage gathers identities, groups, snippets, port forwards, shared connections and Kubernetes. Keep New independent.</td></tr>
+<tr><th scope="row">Google Drive sync</th><td>Top toolbar, before Settings. Keep status in the footer.</td><td>Show the account and vault before recovery. Explain that an encrypted file backup uses a separate passphrase.</td></tr>
+<tr><th scope="row">Settings · Logs</th><td>Top right, in this order. Keep terminal options within reach from the session.</td><td>Logs also opens from Settings. Keep both routes available.</td></tr>
+<tr><th scope="row">Frequently Used</th><td>Choose Most used or Name A–Z beside search. Sort within each group.</td><td>The PC remembers group folds, sort order and saved connection counts. Search temporarily expands matching groups.</td></tr>
+<tr><th scope="row">Row actions</th><td>Connect sits at the right of each row. Use More, right-click or Shift+F10 for the selection menu.</td><td>Edit, Connection icon, Duplicate and Delete appear in that order. A missing nickname follows the hostname.</td></tr>
+<tr><th scope="row">Terminal actions</th><td>Right-click the terminal or a tab, or press Shift+F10.</td><td>Copy, Select all and Paste come first. Run snippet…, Files and Ports… follow. Detach, Move to window… and Close session finish the menu.</td></tr>
+</tbody></table></div>
+<div class="info"><strong>Design target for the Windows preview.</strong> The launcher keeps Sync, Settings and Logs together. Manage collects the supporting tools beside New. The interactive examples use fictional sessions and illustrate the main actions. See the source notes below for the corresponding desktop controls.</div>
+<details style="margin-top:18px"><summary>Desktop source files</summary><p style="font-size:14px;margin:12px 0">Paths start at the root of BoostSSH Desktop. See <code>design/Parity.md</code> for the feature map.</p>
+<ul style="font-size:14px"><li><code>src/BoostSSH/Launcher.cs</code> and <code>LauncherControls.cs</code> define the launcher and saved connection groups.</li><li><code>src/BoostSSH/Editors.cs</code> and <code>ConnectionIconPicker.cs</code> define connection fields and icons.</li><li><code>src/BoostSSH/SessionTabs.cs</code>, <code>TerminalCommands.cs</code> and <code>src/BoostSSH.TerminalView/TerminalControl.Input.cs</code> handle tabs, commands and input.</li><li><code>assets/drawable/ic_launcher.xml</code> and <code>src/BoostSSH/Styles.axaml</code> supply the mark and the desktop palette.</li></ul></details>
+</section>
+<section id="checks">
+<div class="intro"><div class="eyebrow">06 &nbsp; Review checklist</div><h2>Check the whole trip to a shell.</h2><p>Start with a fresh profile. Repeat in dark mode and Windows high contrast. These checks belong to an interactive Windows desktop. Checks reset on reload.</p></div>
+<div class="table" tabindex="0" role="region" aria-label="Keyboard reference"><table><thead><tr><th>Surface</th><th>Shortcut</th><th>Expected result</th></tr></thead><tbody>
+<tr><th scope="row">Launcher</th><td><kbd>Enter</kbd></td><td>Connect from Host, or open a unique search result.</td></tr>
+<tr><th scope="row">Group heading</th><td><kbd>←</kbd> / <kbd>→</kbd></td><td>Collapse or expand the group. Space or Enter toggles it.</td></tr>
+<tr><th scope="row">Saved list</th><td><kbd>↓</kbd> then <kbd>Enter</kbd></td><td>Focus the first match and open the selected connection.</td></tr>
+<tr><th scope="row">Terminal or tab</th><td><kbd>Shift</kbd> + <kbd>F10</kbd></td><td>Open the context menu for that session. Escape closes it.</td></tr>
+<tr><th scope="row">Terminal</th><td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>N</kbd> / <kbd>D</kbd> / <kbd>W</kbd></td><td>Show launcher, detach current tab, or close current session.</td></tr>
+<tr><th scope="row">Tabs</th><td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>T</kbd></td><td>Open a new tab in this window. Ctrl+Tab cycles through the group.</td></tr>
+<tr><th scope="row">Clipboard</th><td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>C</kbd> / <kbd>V</kbd></td><td>Copy or paste. Preserve Ctrl+C as terminal input.</td></tr>
+<tr><th scope="row">Dialog</th><td><kbd>Esc</kbd></td><td>Cancel and return focus to the control that opened it.</td></tr>
+</tbody></table></div>
+<div class="row between"><h3 id="count">0 of 8 checks complete</h3><button id="resetChecks">Clear checks</button></div>
+<div class="checks" id="review"></div>
+</section>
+</main>
+<footer><div class="wrap row between"><span>BoostSSH &nbsp; / &nbsp; Windows design reference &nbsp;·&nbsp; 01</span><a href="#launcher">Back to launcher ↑</a></div></footer>
+<dialog id="dialog" aria-labelledby="dialogTitle"><div class="winbar"><svg class="logo" aria-hidden="true"><use href="#logo"/></svg><span>BoostSSH · Example</span><button class="flat" id="dismiss" aria-label="Close example"><svg aria-hidden="true"><use href="#s-close"/></svg></button></div><div class="pad"><h3 id="dialogTitle"></h3><div id="dialogBody"></div><div id="dialogActions" class="actions"></div></div></dialog>
+<div class="terminalMenu" id="sessionMenu" role="menu" aria-label="Terminal actions" hidden></div>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const icon=name=>'<svg aria-hidden="true"><use href="#s-'+name+'"/></svg>';
+const dlg=$('dialog'),body=$('dialogBody'),actions=$('dialogActions');
+let previous;
+function close(){dlg.close()}
+function dialog(title,content,buttons=[['Close',close]],focus){
+  $('dialogTitle').textContent=title;
+  body.innerHTML=content;
+  actions.replaceChildren();
+  for(const [name,run,cls] of buttons){
+    const b=document.createElement('button');
+    b.textContent=name;
+    b.className=cls||'';
+    b.onclick=run;
+    actions.appendChild(b);
+  }
+  if(!dlg.open){previous=document.activeElement;dlg.showModal()}
+  (focus?$(focus):actions.lastElementChild).focus()
+}
+dlg.onclose=()=>{if(!dlg.open&&previous?.isConnected)previous.focus()};
+$('dismiss').onclick=close;
+function info(title,text){dialog(title,'');body.textContent=text}
+const profiles=[
+ {name:'',host:'developer@api.example.test:22',group:'Development',protocol:'SSH'},
+ {name:'Build host',host:'engineer@builder.example.test:2222',group:'',protocol:'SSH',symbol:'none'},
+ {name:'Legacy router',host:'192.0.2.5:23',group:'',protocol:'Telnet'},
+ {name:'Local terminal',host:'powershell',group:'',protocol:'Local'}
+];
+let selected=profiles[0],asTabs=false,ask=true,compactTabs=false;
+const list=$('profiles'),q=$('search'),host=$('host'),protocol=$('protocol');
+const collapsed=new Set(),filtered=new Set();
+function status(text){$('status').textContent=text}
+function nameOf(item){
+ const value=item.host.slice(item.host.lastIndexOf('@')+1);
+ if(item.name)return item.name;
+ if(value.startsWith('['))return value.split(']')[0].slice(1);
+ return value.includes(':')&&value.indexOf(':')===value.lastIndexOf(':')?value.split(':')[0]:value
+}
+function destination(item){
+ if(item.protocol==='Local')return item.host;
+ const at=item.host.lastIndexOf('@'),login=at<0?'':encodeURIComponent(item.host.slice(0,at))+'@';
+ let address=item.host.slice(at+1);
+ if(!address.startsWith('[')&&address.indexOf(':')!==address.lastIndexOf(':'))address='['+address+']';
+ address=address.replace(item.protocol==='Telnet'?/:23$/:/:22$/,'');
+ return item.protocol.toLowerCase()+'://'+login+address
+}
+function description(item){
+ const address=destination(item);
+ return !item.name||item.name===nameOf({...item,name:''})?address:item.name+' · '+address
+}
+function groupOf(item){return item.group||'Ungrouped'}
+function symbolFor(item){return (item.profile||item).symbol==='none'?'':icon('server')}
+function choices(){
+ const terms=q.value.trim().toLowerCase().split(/\s+/);
+ const folds=q.value.trim()?filtered:collapsed;
+ const grouped=profiles.some(p=>p.group);
+ const groups=new Map(),visible=[];
+ for(const p of profiles){
+  const group=groupOf(p),text=[nameOf(p),group,destination(p)].join(' ').toLowerCase();
+  if(!terms.every(t=>text.includes(t)))continue;
+  if(!groups.has(group))groups.set(group,[]);
+  groups.get(group).push(p)
+ }
+ list.replaceChildren();
+ $('clear').hidden=!q.value;
+ for(const group of [...groups.keys()].sort((a,b)=>a.localeCompare(b))){
+  const items=groups.get(group);
+  if(grouped){
+   const header=document.createElement('button');
+   header.className='group';
+   header.innerHTML='<svg aria-hidden="true" viewBox="0 0 16 16"><path d="m3 6 5 5 5-5"/></svg><span></span><small></small>';
+   header.querySelector('span').textContent=group;
+   header.querySelector('small').textContent=items.length;
+   header.setAttribute('aria-expanded',String(!folds.has(group)));
+   header.onclick=()=>{
+    folds.has(group)?folds.delete(group):folds.add(group);
+    const index=[...list.querySelectorAll('.group')].indexOf(header);
+    choices();list.querySelectorAll('.group')[index].focus()
+   };
+   header.onkeydown=e=>{
+    if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
+     e.preventDefault();
+     if((e.key==='ArrowLeft')!==folds.has(group))header.click()
+    }
+   };
+   list.appendChild(header);
+   if(folds.has(group))continue
+  }
+  items.sort((a,b)=>($('sort').value==='used'?(b.uses||0)-(a.uses||0):0)||nameOf(a).localeCompare(nameOf(b)));
+  for(const item of items){
+   visible.push(item);
+   const row=document.createElement('div'),b=document.createElement('button'),dial=document.createElement('button');
+   row.className='saved';b.className='pick';dial.className='dial';
+   row.title=(grouped?group+' / ':'')+nameOf(item)+'\n'+destination(item);
+   b.setAttribute('aria-pressed',String(item===selected));
+   b.innerHTML=symbolFor(item)+'<span><b></b><small></small></span>';
+   b.querySelector('b').textContent=nameOf(item);
+   b.querySelector('small').textContent=destination(item);
+   dial.textContent='Connect';dial.setAttribute('aria-label','Connect to '+nameOf(item));
+   function choose(){
+    selected=item;
+    for(const pick of list.querySelectorAll('.pick'))pick.setAttribute('aria-pressed',String(pick===b));
+    update()
+   }
+   b.onclick=choose;b.onfocus=choose;dial.onfocus=choose;
+   dial.onclick=()=>{choose();connect(item.host,item.protocol,item)};
+   b.ondblclick=dial.onclick;
+   b.onkeydown=e=>{
+    if(e.key==='Enter'){e.preventDefault();dial.click()}
+    if(e.key==='F10'&&e.shiftKey){e.preventDefault();choose();more()}
+   };
+   row.oncontextmenu=e=>{e.preventDefault();choose();more()};
+   row.append(b,dial);list.appendChild(row)
+  }
+ }
+ if(!visible.includes(selected))selected=null;
+ if(!groups.size)list.innerHTML='<div class="empty">'+(q.value?'No matching connections':'Save a connection or sync your address book.')+'</div>';
+ update();
+ return visible
+}
+list.addEventListener('keydown',e=>{
+ if(!['ArrowUp','ArrowDown'].includes(e.key))return;
+ e.preventDefault();
+ const rows=[...list.querySelectorAll('.group,.pick')],current=e.target.closest('.saved')?.querySelector('.pick')||e.target;
+ const next=rows.indexOf(current)+(e.key==='ArrowUp'?-1:1);
+ if(next<0)q.focus();else rows[next]?.focus()
+});
+function update(){
+ for(const id of ['edit','more'])$(id).disabled=!selected;
+ const focus=document.activeElement;
+ const opening=selected&&(focus.closest('.saved')||['edit','more'].includes(focus.id));
+ $('connect').classList.toggle('primary',!opening);
+ for(const row of list.querySelectorAll('.saved'))row.querySelector('.dial').classList.toggle('primary',!!opening&&row.querySelector('.pick').getAttribute('aria-pressed')==='true');
+ $('save').disabled=protocol.value!=='Local'&&!host.value.trim()
+}
+document.querySelector('.launcher').addEventListener('focusin',update);
+q.oninput=()=>{filtered.clear();choices()};
+$('sort').onchange=choices;
+$('clear').onclick=()=>{q.value='';q.oninput();q.focus()};
+q.onkeydown=e=>{
+ if(e.altKey||e.ctrlKey||e.shiftKey)return;
+ if(e.key==='Escape'&&q.value){e.preventDefault();$('clear').click()}
+ if(e.key==='Enter'||e.key==='ArrowDown'){
+  e.preventDefault();const rows=list.querySelectorAll('.pick');
+  if(e.key==='Enter'&&rows.length===1)rows[0].nextElementSibling.click();
+  else if(e.key==='ArrowDown')rows[0]?.focus()
+ }
+};
+const error=$('error');
+function validate(){
+ const local=protocol.value==='Local',text=host.value.trim()||(local?'bash':'');
+ const port=text.match(/:(\d+)$/)?.[1];
+ let message='';
+ if(local&&!['cmd','powershell','bash'].includes(text.toLowerCase()))message='Choose powershell, cmd or bash.';
+ else if(!text||/[\s/?#\\]/.test(text)||text.endsWith(':')||text.endsWith('@'))message='Enter a host or IP address. Try sam@build.example.';
+ else if(port!==undefined&&(+port<1||+port>65535))message='Use a port between 1 and 65535. Try sam@build.example:2222.';
+ error.textContent=message;error.hidden=!message;host.setAttribute('aria-invalid',String(!!message));if(message)host.focus();
+ return !message
+}
+host.oninput=()=>{error.hidden=true;host.removeAttribute('aria-invalid');update()};
+protocol.onchange=()=>{host.placeholder=protocol.value==='Local'?'powershell, cmd or bash':protocol.value==='Telnet'?'host or host:port':'user@host or IP address';host.oninput();host.focus()};
+host.onkeydown=e=>{if(e.key==='Enter')$('connect').click()};
+$('connect').onclick=()=>{if(validate())connect(host.value.trim()||'bash',protocol.value)};
+function connect(address,kind,source){
+ const preview=()=>{
+  const session={name:source?.name||'',host:address,protocol:kind,profile:source,screen:'Example session · No network connection<br><br>$ '};
+  if(source){source.uses=(source.uses||0)+1;if($('sort').value==='used')choices()}
+  if(asTabs||newTab){
+   newTab=false;shells.push(session);active=shells.length-1;showTerminal();
+   if(dlg.open)close();$('terminal').scrollIntoView();return
+  }
+  separateWindow(session)
+ };
+ if(kind==='Telnet')dialog('Use unencrypted Telnet?','<p>Your input, including passwords, travels in plain text.</p>',[['Connect',preview],['Cancel',close]]);
+ else if(['SSH','Mosh'].includes(kind)&&!address.includes('@')){
+  dialog('SSH login','<label for="user">Username</label><input id="user" required autocomplete="off" placeholder="sam">',[['Connect',()=>{if($('user').reportValidity()){address=$('user').value+'@'+address;preview()}},'primary'],['Cancel',close]],'user');
+  $('user').onkeydown=e=>{if(e.key==='Enter')actions.firstElementChild.click()}
+ }else preview()
+}
+function editor(old,copy=false,quick=false){
+ const kind=old?.protocol||(quick?protocol.value:'SSH');
+ dialog(old&&!copy?'Edit connection':'Save connection','<label for="name">Name</label><input id="name" placeholder="Optional · uses the host" autocomplete="off"><label for="endpoint">Host or local shell</label><input id="endpoint" required autocomplete="off"><label for="groupName">Group</label><input id="groupName" autocomplete="off" placeholder="Optional"><details><summary>Connection details</summary><p>In BoostSSH you can also change the protocol, port, identity, SSH route, startup snippet and local forwards.</p></details>',[
+  ['Save',()=>{
+    if(!$('endpoint').reportValidity()||!$('endpoint').value.trim())return;
+    const item=old&&!copy?old:{protocol:kind,symbol:old?.symbol};
+    item.name=$('name').value.trim();item.host=$('endpoint').value.trim();item.group=$('groupName').value.trim();
+    if(!old||copy)profiles.push(item);
+    collapsed.delete(groupOf(item));selected=item;q.value='';q.oninput();close();status('Saved in this example')
+  },'primary'],['Cancel',close]],'name');
+ $('name').value=copy?nameOf(old)+' copy':old?.name||'';
+ $('endpoint').value=old?.host||(quick?host.value.trim()||'bash':'');
+ $('groupName').value=old?.group||''
+}
+function more(){
+ const item=selected;
+ dialog(nameOf(item),'<p>Saved connection</p>',[['Edit…',()=>editor(item)],['Connection icon…',()=>editSymbol(item)],['Duplicate…',()=>editor(item,true)],['Delete…',()=>dialog('Delete '+nameOf(item)+'?','<p>This removes the saved connection from the sample list.</p>',[
+  ['Delete',()=>{profiles.splice(profiles.indexOf(item),1);choices();close();status('Sample removed')},'danger'],['Cancel',close]]),'danger'],['Cancel',close]])
+}
+function editSymbol(item){
+ const apply=symbol=>{item.symbol=symbol;choices();showTerminal();close()};
+ dialog('Connection icon','<p>The default server symbol also appears on the tab. Choose None to keep the tab labelled at every width.</p>',[['Default server',()=>apply('server')],['None',()=>apply('none')],['Cancel',close]])
+}
+const initialShells=[
+ {name:'Application server',host:'developer@api.example.test:22',protocol:'SSH',profile:profiles[0],screen:'<b>developer@api</b> <i>~/src</i> $ ls<br>README.md &nbsp; docs &nbsp; src &nbsp; tests<br><br><b>developer@api</b> <i>~/src</i> $ '},
+ {name:'Build host',host:'engineer@builder.example.test:2222',protocol:'SSH',profile:profiles[1],screen:'<b>engineer@builder</b> <i>~/project</i> $ git status<br>On branch main<br>nothing to commit, working tree clean<br><br><b>engineer@builder</b> <i>~/project</i> $ '}
+];
+let active=0,shells=[...initialShells],detached=null,separate=null,newTab=false;
+function launcher(){
+ if(dlg.open)close();
+ $('launcher').scrollIntoView();host.focus();
+ $('cancelTarget').hidden=!newTab;
+ status(newTab?'New tab in '+nameOf(shells[active]):'Saved on this PC')
+}
+function fitTabs(){
+ const tabs=$('tabs');
+ tabs.classList.toggle('compact',compactTabs&&tabs.clientWidth<106*shells.length)
+}
+window.addEventListener('resize',fitTabs);
+function showTerminal(){
+ const current=shells[active],single=shells.length<=1;
+ $('term').hidden=!current;
+ $('terminalNote').hidden=!!current;
+ $('terminalNote').textContent='The example session ended. Open another connection or reset the example.';
+ $('rejoin').hidden=!detached;
+ $('cancelTarget').hidden=!newTab;
+ if(!current)return;
+ $('title').textContent=description(current)+' · BoostSSH';$('title').title=$('title').textContent;
+ $('peer').textContent=destination(current);$('connectionType').textContent='Connected';
+ $('screen').innerHTML=current.screen+'<span class="cursor"></span>';
+ $('title').hidden=!single;
+ $('sessionLogo').hidden=!single||!symbolFor(current);
+ $('tabs').hidden=$('allTabs').hidden=$('addTab').hidden=single;
+ fitTabs();
+ $('tabs').replaceChildren();
+ if(single)return;
+ shells.forEach((item,i)=>{
+  const tab=document.createElement('div'),b=document.createElement('button'),name=document.createElement('span'),x=document.createElement('button');
+  tab.className='tab'+(i===active?' active':'');
+  b.innerHTML=symbolFor(item);
+  tab.classList.toggle('artwork',!!b.firstChild);
+  name.className='name';name.textContent=nameOf(item);
+  b.append(name);b.setAttribute('aria-haspopup','menu');b.setAttribute('aria-keyshortcuts','Shift+F10');b.className='switch';b.title=description(item);b.setAttribute('aria-label',description(item));b.setAttribute('aria-pressed',String(i===active));
+  b.onclick=()=>{active=i;showTerminal();$('tabs').children[i].querySelector('.switch').focus()};
+  x.className='tabclose';x.textContent='×';x.title='Close '+nameOf(item);x.setAttribute('aria-label',x.title);x.onclick=()=>closeShell(item);
+  tab.append(b,x);$('tabs').appendChild(tab)
+ })
+}
+function takeOut(item){
+ const index=shells.indexOf(item);
+ if(index<0)return;
+ shells.splice(index,1);
+ if(index<active||active>=shells.length)active=Math.max(0,active-1);
+ newTab=false;showTerminal()
+}
+function separateWindow(item){
+ separate=item;
+ const move=item===detached?[['Move back to tabs',commands.rejoin,'primary']]:[];
+ dialog(description(item)+' · BoostSSH','<div class="terminal"><div class="console" tabindex="0" aria-haspopup="menu" aria-label="Example terminal">'+item.screen+'<span class="cursor"></span></div></div><p id="address"></p>',[...move,['Close example',close]]);
+ $('address').textContent=destination(item)
+}
+function closeShell(item){
+ const popup=dlg.open&&separate===item;
+ const disconnect=()=>{
+  if(item===detached){detached=null;showTerminal()}else takeOut(item);
+  if(dlg.open)close()
+ };
+ if(!ask){disconnect();return}
+ dialog('Disconnect '+nameOf(item)+'?','<p>Disconnect ends this session and stops its transfers and port forwards.</p>',[['Disconnect',disconnect,'danger'],['Cancel',()=>popup?separateWindow(item):close()]])
+}
+$('reset').onclick=()=>{shells=[...initialShells];detached=null;separate=null;newTab=false;active=0;status('Saved on this PC');showTerminal()};
+$('cancelTarget').onclick=()=>{newTab=false;launcher()};
+const commands={
+ save:()=>{if(validate())editor(null,false,true)},new:()=>editor(),edit:()=>editor(selected),more,
+ logs:()=>info('Logs','Choose SSH transcripts or application logs. Show recording status and destination before exporting anything.'),
+ drive:()=>info('Google Drive sync','Saved on this PC. Sign in with the same account as Android, then choose your existing vault. This example does not sign in.'),
+ allTabs:()=>dialog('All tabs','',[...shells.map((item,i)=>[(i===active?'✓ ':'')+description(item),()=>{active=i;close();showTerminal()}]),['Cancel',close]]),
+ addTab:()=>{newTab=true;launcher()},
+ settings:()=>{
+  dialog('Settings','<label class="check"><input type="checkbox" id="asTabs">Open connections as tabs</label><label class="check"><input type="checkbox" id="compactTabs">Show only icons on inactive tabs when space is tight</label><label class="check"><input type="checkbox" id="ask">Ask before disconnecting</label><p>With confirmation off, closing a terminal disconnects it immediately.</p>',[
+    ['Save',()=>{asTabs=$('asTabs').checked;compactTabs=$('compactTabs').checked;ask=$('ask').checked;showTerminal();close();status(asTabs?'Open as tabs':'Open in separate windows')},'primary'],['Cancel',close]],'asTabs');
+  $('asTabs').checked=asTabs;$('compactTabs').checked=compactTabs;$('ask').checked=ask
+ },
+ manage:()=>dialog('Manage','<p>Keep the address book and supporting tools together.</p>',[
+   ['Identities',()=>info('Identities','Manage saved usernames, keys and passwords.')],
+   ['Groups',()=>dialog('Connections by group','<p>Choose a connection, then enter or clear its group in the editor.</p>',[...profiles.map(p=>[groupOf(p)+' / '+nameOf(p),()=>editor(p)]),['New connection…',()=>editor()],['Close',close]])],
+   ['Snippets',()=>info('Snippets','Review saved commands before running them.')],
+   ['Port forwards',()=>info('Port forwards','Choose a saved SSH connection to edit local port rules. Save the connection to keep your changes.')],
+   ['Shared connections',()=>info('Shared connections','Choose a shared collection to view its connections.')],
+   ['Kubernetes',()=>info('Kubernetes','Import a trusted kubeconfig, check the selected server and run a read-only query.')],['Close',close]]),
+ exit:()=>dialog('Exit BoostSSH?','<p>All terminals, file transfers and port forwards will stop.</p>',[['Exit example',close,'danger'],['Cancel',close]]),
+ detach:()=>{
+  detached=shells[active];takeOut(detached);separateWindow(detached)
+ },
+ rejoin:()=>{
+  shells.push(detached);detached=null;active=shells.length-1;showTerminal();if(dlg.open)close()
+ },
+ drop:()=>info('Disconnected','The example session ended. Opening it again starts a new login.'),
+ cancel:()=>info('Session stays open','Cancel returns keyboard focus to the terminal.'),
+ trust:()=>dialog('Host key changed','<p>build.example:22 · ED25519</p><code>SHA256:9EJRT6QhuoXHhPsXtO4Y+e1G2hNJ0YV/Nsp7pZPqcyc</code><p>Fictional example. Never accept a changed key without independent verification.</p>')
+};
+const menu=$('sessionMenu');
+let anchor=null;
+function dismissMenu(focus=true){
+ if(menu.hidden)return;
+ menu.hidden=true;
+ if(focus&&anchor?.isConnected)anchor.focus({preventScroll:true});
+ anchor=null
+}
+function terminalMenu(e){
+ const tab=e.target.closest('#tabs .tab');
+ const output=e.target.closest('.terminal .console');
+ if(!tab&&!output)return;
+ e.preventDefault();
+ const popup=!!output&&dlg.contains(output);
+ if(tab){
+  const index=[...$('tabs').children].indexOf(tab);
+  if(active!==index){active=index;showTerminal()}
+ }
+ const item=popup?separate:shells[active];
+ const screen=popup?output:$('screen');
+ const target=tab?$('tabs').children[active].querySelector('.switch'):screen;
+ const box=target.getBoundingClientRect();
+ const selection=window.getSelection();
+ const copy=!!selection&&!selection.isCollapsed&&screen.contains(selection.anchorNode)&&screen.contains(selection.focusNode);
+ anchor=target;
+ (popup?dlg:document.body).appendChild(menu);
+ menu.replaceChildren();
+ function entry(name,fn,shortcut='',enabled=true){
+  const b=document.createElement('button');
+  b.setAttribute('role','menuitem');
+  b.textContent=name;b.disabled=!enabled;
+  if(shortcut){
+   const hint=document.createElement('small');
+   hint.textContent=shortcut;b.append(hint)
+  }
+  b.onclick=()=>{dismissMenu();fn()};
+  menu.append(b)
+ }
+ function divider(){menu.append(document.createElement('hr'))}
+ entry('Copy',()=>info('Copy','In Windows, Copy puts just the selected text on the clipboard. This example leaves your clipboard unchanged.'),'Ctrl+Shift+C',copy);
+ entry('Select all',()=>{
+  const range=document.createRange();
+  range.selectNodeContents(screen);
+  selection.removeAllRanges();selection.addRange(range)
+ },'Ctrl+Shift+A');
+ entry('Paste',()=>info('Review paste','Review multiline input before sending it. This example leaves your clipboard unchanged.'),'Ctrl+Shift+V');
+ divider();
+ entry('Run snippet…',()=>info('Run snippet','Review the saved command and its destination before running it.'));
+ if(item.protocol==='SSH'){
+  entry('Files',()=>info('Files · '+nameOf(item),'Browse files over SFTP and confirm each transfer.'));
+  entry('Ports…',()=>info('Ports','Review the local listeners and destination addresses for this connection.'))
+ }
+ divider();
+ entry('Detach',commands.detach,'Ctrl+Shift+D',!popup&&shells.length>1&&!detached);
+ entry('Move to window…',()=>{
+  if(popup&&item===detached)commands.rejoin();
+  else info('Move to window','In Windows, choose a destination window to move this session without reconnecting.')
+ });
+ entry('Close session',()=>closeShell(item),'Ctrl+Shift+W');
+ menu.hidden=false;
+ const keyboard=e.type==='keydown';
+ menu.style.left=Math.max(4,Math.min(keyboard?box.left+10:e.clientX,innerWidth-menu.offsetWidth-4))+'px';
+ menu.style.top=Math.max(4,Math.min(keyboard?box.top+12:e.clientY,innerHeight-menu.offsetHeight-4))+'px';
+ menu.querySelector('button:enabled').focus({preventScroll:true})
+}
+document.addEventListener('contextmenu',terminalMenu);
+document.addEventListener('pointerdown',e=>{if(!menu.contains(e.target))dismissMenu(false)});
+document.addEventListener('focusin',e=>{if(!menu.contains(e.target))dismissMenu(false)});
+dlg.addEventListener('close',()=>dismissMenu(false));
+window.addEventListener('resize',()=>dismissMenu(false));
+document.addEventListener('keydown',e=>{
+ if(!menu.hidden){
+  if(e.key==='Escape'||e.key==='Tab'){e.preventDefault();dismissMenu();return}
+  if(!['ArrowUp','ArrowDown','Home','End'].includes(e.key))return;
+  e.preventDefault();
+  const items=[...menu.querySelectorAll('button:enabled')];
+  const next=items.indexOf(document.activeElement)+(e.key==='ArrowDown'?1:-1);
+  items[e.key==='Home'?0:e.key==='End'?items.length-1:(next+items.length)%items.length].focus();
+  return
+ }
+ if((e.shiftKey&&e.key==='F10')||e.key==='ContextMenu')terminalMenu(e);
+ if(e.ctrlKey&&e.shiftKey&&e.key.toLowerCase()==='n'&&e.target.closest('.terminal')){
+  e.preventDefault();newTab=false;launcher()
+ }
+});
+for(const button of document.querySelectorAll('[data-do]'))button.onclick=()=>commands[button.dataset.do]();
+$('theme').onclick=()=>{
+ const dark=document.documentElement.dataset.theme==='light';
+ document.documentElement.dataset.theme=dark?'dark':'light';$('theme').innerHTML=icon(dark?'sun':'moon')+(dark?'Light mode':'Dark mode')
+};
+for(const text of [
+ 'Open the launcher and connect without a mouse, a saved profile or a Google account.',
+ 'Fold a group. Search across it and verify that login, destination and route distinguish similar hosts. Clear search and check that the group folds again.',
+ 'At 100%, 150% and 200% scaling, drag the scrollbar past the Connect buttons. Check long hostnames and keyboard focus.',
+ 'Use Narrator to read the selected host, tab, connection status, error and available actions.',
+ 'Confirm normal text meets 4.5∶1 contrast and focus indicators and controls meet 3∶1 on adjacent surfaces.',
+ 'Test compact tabs with the default server symbol and with None. Check that a tab without artwork keeps its name.',
+ 'Try both close preferences. Confirm that Cancel preserves the session. Open the terminal menu with Shift+F10.',
+ 'Check failed sync, a changed host key and a blocked edit. Preserve drafts and offer a safe next step.'
+]){
+ const label=document.createElement('label');label.innerHTML='<input type="checkbox"><span></span>';label.lastChild.textContent=text;$('review').appendChild(label)
+}
+$('review').onchange=()=>{$('count').textContent=document.querySelectorAll('#review input:checked').length+' of 8 checks complete'};
+$('resetChecks').onclick=()=>{for(const b of document.querySelectorAll('#review input'))b.checked=false;$('review').onchange()};
+const nav=document.querySelectorAll('nav a');
+function current(){
+ let target=nav[0];for(const a of nav)if(document.querySelector(a.hash).getBoundingClientRect().top<=140)target=a;
+ if(window.innerHeight+window.scrollY>=document.documentElement.scrollHeight-5)target=nav[nav.length-1];
+ for(const a of nav)if(a===target)a.setAttribute('aria-current','location');else a.removeAttribute('aria-current')
+}
+choices();showTerminal();current();window.addEventListener('scroll',current,{passive:true});
+</script>
+</body>
+</html>

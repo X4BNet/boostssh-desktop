@@ -1,0 +1,59 @@
+using System.IO.Pipes;
+using System.Text;
+using System.Text.Json;
+
+namespace BoostSSH.Tests;
+
+public sealed class LinkTests
+{
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OnlyConnectToExpectedParent(bool matches)
+    {
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var name = Guid.NewGuid().ToString("N");
+        using var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
+            PipeOptions.CurrentUserOnly | PipeOptions.Asynchronous);
+        var connecting = server.WaitForConnectionAsync(stop.Token);
+        if (!matches)
+        {
+            Assert.Throws<UnauthorizedAccessException>(() => Link.Connect(name,-1));
+            await connecting;
+            return;
+        }
+        using var child = Link.Connect(name,Environment.ProcessId);
+        await connecting;
+        using var parent = new Link(server);
+        await parent.Send(new(Op.Ready),stop.Token);
+        Assert.Equal(Op.Ready,(await child.Read(stop.Token)).Kind);
+        await child.Send(new(Op.Close),stop.Token);
+        Assert.Equal(Op.Close,(await parent.Read(stop.Token)).Kind);
+        await parent.Finish();
+        await child.Finish();
+    }
+
+    [Theory]
+    [InlineData(0, "")]
+    [InlineData(Link.Limit + 1, "")]
+    [InlineData(4, "null")]
+    public async Task InvalidEnvelopeCannotCreateSession(int length, string data)
+    {
+        using var input = new MemoryStream([..BitConverter.GetBytes(length),..Encoding.UTF8.GetBytes(data)]);
+        using var link = new Link(input);
+        await Assert.ThrowsAsync<InvalidDataException>(() => link.Read(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task IncompleteFrameFailsAndBrokenWriterShutsDown()
+    {
+        using var input = new MemoryStream([5,0,0,0,0]);
+        using var link = new Link(input);
+        await Assert.ThrowsAsync<EndOfStreamException>(() => link.Read(TestContext.Current.CancellationToken));
+        input.Close();
+        await link.Send(new(Op.Launch), TestContext.Current.CancellationToken);
+        await link.Finish();
+        await Assert.ThrowsAsync<System.Threading.Channels.ChannelClosedException>(
+            () => link.Send(new(Op.Close),TestContext.Current.CancellationToken).AsTask());
+    }
+}

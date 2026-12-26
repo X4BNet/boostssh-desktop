@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "id": "cafebabe-0000-4000-8000-000000000003",
+  "connectionKey": "terminal:connection_icon:cafebabe-0000-4000-8000-000000000003",
+  "clusterKey": "terminal:connection_icon:kube:cafebabe-0000-4000-8000-000000000003",
+  "cases": [
+    { "saved": "", "canonical": "" },
+    { "saved": "|", "canonical": "" },
+    { "saved": "none|", "canonical": "none|" },
+    { "saved": "|🇺🇸", "canonical": "|🇺🇸" },
+    { "saved": "server|", "canonical": "server|" },
+    { "saved": "terminal|⭐", "canonical": "terminal|⭐" },
+    { "saved": "database|🇦🇺", "canonical": "database|🇦🇺" },
+    { "saved": "cloud|🧪", "canonical": "cloud|🧪" },
+    { "saved": "network|👩‍💻", "canonical": "network|👩‍💻" },
+    { "saved": "computer|👍🏽", "canonical": "computer|👍🏽" },
+    { "saved": "folder|1️⃣", "canonical": "folder|1️⃣" },
+    { "saved": "unknown|⭐", "canonical": "|⭐" },
+    { "saved": "SERVER|text", "canonical": "" },
+    { "saved": "network|🇦", "canonical": "network|" },
+    { "saved": "server|⭐🧪", "canonical": "server|" },
+    { "saved": "cloud|plain", "canonical": "cloud|" },
+    { "saved": "cloud|a|b", "canonical": "cloud|" },
+    { "saved": "missing-separator", "canonical": "" }
+  ]
+}

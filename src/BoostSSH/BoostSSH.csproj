@@ -1,0 +1,53 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <StartupObject>BoostSSH.Program</StartupObject>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>AppIcon.ico</ApplicationIcon>
+    <SupportedOSPlatformVersion Condition="'$(TargetPlatformIdentifier)'=='Windows'">10.0.17763.0</SupportedOSPlatformVersion>
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
+    <DebugType>embedded</DebugType>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+  </PropertyGroup>
+  <ItemGroup>
+    <AvaloniaResource Include="AppIcon.ico" />
+    <AvaloniaResource Include="Fonts/NotoColorEmoji.ttf" />
+    <EmbeddedResource Include="Fonts/OFL.txt" LogicalName="BoostSSH.Fonts.License" />
+    <EmbeddedResource Condition="'$(BoostSshDesktopClientResource)' != ''"
+                      Include="$(BoostSshDesktopClientResource)" LogicalName="BoostSSH.GoogleDesktop"
+                      WithCulture="false" />
+    <!-- The checkout contains everything needed for offline icons and emoji search. -->
+    <EmbeddedResource Include="../../assets/emoji-search/*" WithCulture="false"
+                      LogicalName="BoostSSH.EmojiSearch.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../assets/drawable/ic_connection_*.xml;../../assets/drawable/ic_kubernetes.xml"
+                      LogicalName="BoostSSH.Icons.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../assets/license_unicode_cldr.txt" LogicalName="BoostSSH.EmojiSearch.License" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+    <PackageReference Include="Google.Apis.Auth" Version="1.80.0" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.16" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\BoostSSH.TerminalView\BoostSSH.TerminalView.csproj" />
+    <ProjectReference Include="..\BoostSSH.Terminal\BoostSSH.Terminal.csproj" />
+    <ProjectReference Include="..\BoostSSH.Transport\BoostSSH.Transport.csproj" />
+    <ProjectReference Include="..\BoostSSH.Sync\BoostSSH.Sync.csproj" />
+    <ProjectReference Include="..\BoostSSH.Kubernetes\BoostSSH.Kubernetes.csproj" />
+    <ProjectReference Include="..\BoostSSH.Transcripts\BoostSSH.Transcripts.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(WorkerImage)' != ''">
+    <Content Include="$(WorkerImage)" Link="BoostSSH.Worker.exe" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="PinWorkerImage" BeforeTargets="GetAssemblyAttributes" Condition="'$(WorkerImage)' != ''">
+    <GetFileHash Files="$(WorkerImage)" Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="WorkerSha256" />
+    </GetFileHash>
+    <ItemGroup>
+      <AssemblyMetadata Include="BoostSSH.Worker.SHA256" Value="$(WorkerSha256)" />
+    </ItemGroup>
+  </Target>
+</Project>

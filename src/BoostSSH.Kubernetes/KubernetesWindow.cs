@@ -1,0 +1,507 @@
+using System.Text;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Platform.Storage;
+
+namespace BoostSSH.Kubernetes;
+
+internal delegate Task<string> RunQuery(string root, LocalProfile profile, Query query,
+                                       IProgress<string> progress, CancellationToken token);
+
+public sealed class KubernetesWindow : Window
+{
+    private readonly LocalProfiles store;
+    private readonly RunQuery execute;
+    private readonly Func<Task<Stream?>> pick;
+    private readonly ComboBox profiles = Combo("Profiles", "Saved profile");
+    private readonly ComboBox contexts = Combo("Context", "Context");
+    private readonly ComboBox clients = Combo("Client", "Client version");
+    private readonly ComboBox operations = Combo("Operation", "Operation");
+    private readonly TextBox name = Field("Name", "Profile name", "Profile name");
+    private readonly TextBox ns = Field("Namespace", "Namespace", "default");
+    private readonly TextBox resource = Field("Resource", "Pod name", "Pod name");
+    private readonly TextBox container = Field("Container", "Container", "Optional");
+    private readonly SelectableTextBlock server = new() { TextWrapping = TextWrapping.Wrap, FontSize = 13 };
+    private readonly TextBlock status = Label("");
+    private readonly TextBox output = Field("Output", "Results", "Run a query to see results here.");
+    private readonly Button import = Button("Import", "Import kubeconfig…");
+    private readonly Button changeIcon = Button("Icon", "Icon…");
+    private readonly Button remove = Button("Remove", "Remove…");
+    private readonly Button runButton = Button("Run", "Run query");
+    private readonly Button cancel = Button("Cancel", "Cancel");
+    private readonly StackPanel editor = new() { Spacing = 8, Margin = new Thickness(20, 16, 20, 4) };
+    private readonly StackPanel details = new() { Spacing = 8 };
+    private readonly ScrollViewer form = new() { HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+    private readonly StackPanel welcome = new() { Spacing = 8, MaxWidth = 400 };
+    private readonly Grid actions, profileHeading, selector, profileTools;
+    private readonly TextBlock resourceLabel = Label("Pod name");
+    private LocalProfile? current;
+    private CancellationTokenSource? request;
+    private bool closing;
+
+    public static Task OpenAsync(Window owner, string rootFolder, Func<Guid, Control>? icon = null,
+        Func<Window, Guid, string, string, Task>? editIcon = null) =>
+        new KubernetesWindow(rootFolder, icon: icon, editIcon: editIcon).ShowDialog(owner);
+
+    internal KubernetesWindow(string rootFolder, RunQuery? run = null, Func<Task<Stream?>>? picker = null,
+        Func<Guid, Control>? icon = null, Func<Window, Guid, string, string, Task>? editIcon = null)
+    {
+        store = new(rootFolder);
+        OperationFolder.CleanInterrupted(store.Folder);
+        execute = run ?? ClusterActions.RunAsync;
+        pick = picker ?? PickFile;
+
+        Title = "Kubernetes";
+        Width = 900;
+        Height = 660;
+        MinWidth = 600;
+        MinHeight = 440;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        ShowInTaskbar = false;
+        CanMinimize = false;
+        clients.ItemsSource = new[] { Release.Auto }.Concat(Release.All.Select(x => x.Label)).ToArray();
+        ToolTip.SetTip(clients, "Auto chooses a client version for the selected cluster.");
+        contexts.ItemTemplate = new FuncDataTemplate<ClusterContext>((context, _) => context == null ? null : Choice(context.Name));
+        operations.ItemsSource = Enum.GetValues<Operation>();
+        operations.ItemTemplate = new FuncDataTemplate<Operation>((operation, _) => Choice(Caption(operation)));
+        operations.SelectedItem = Operation.Pods;
+        changeIcon.IsVisible = editIcon != null;
+        ToolTip.SetTip(changeIcon, "Change the icon of this saved Kubernetes profile");
+        void RefreshIcons()
+        {
+            profiles.ItemTemplate = new FuncDataTemplate<LocalProfile>((profile, _) =>
+                profile == null ? null : icon == null ? Choice(profile.Name) : Row("Auto,*", icon(profile.Id), Choice(profile.Name)));
+        }
+        RefreshIcons();
+        changeIcon.Click += async (_, _) =>
+        {
+            if (profiles.SelectedItem is not LocalProfile selected || editIcon == null) return;
+            await editIcon(this, selected.Id, selected.Name, selected.Selected.Server);
+            RefreshIcons();
+        };
+        profiles.SelectionChanged += (_, _) =>
+        {
+            if (profiles.SelectedItem is LocalProfile selected) SetCurrent(selected);
+            else changeIcon.IsEnabled = remove.IsEnabled = false;
+        };
+        contexts.SelectionChanged += (_, _) =>
+        {
+            if (contexts.SelectedItem is not ClusterContext selected) return;
+            output.Text = "";
+            server.Text = selected.Server;
+            ns.Text = selected.Namespace;
+        };
+
+        import.Click += async (_, _) => await Import();
+        remove.Classes.Add("danger");
+        remove.Click += async (_, _) =>
+        {
+            if (profiles.SelectedItem is LocalProfile selected && await ConfirmRemoval(selected))
+                Change(selected);
+        };
+        runButton.Click += async (_, _) => await Run();
+        cancel.IsEnabled = cancel.IsVisible = false;
+        cancel.Click += (_, _) => request?.Cancel();
+        Closing += (_, e) =>
+        {
+            if (request == null) return;
+            e.Cancel = closing = true;
+            request.Cancel();
+        };
+        KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Escape) return;
+            if (request != null) request.Cancel();
+            else Close();
+            e.Handled = true;
+        };
+        Opened += (_, _) =>
+        {
+            if (current == null) import.Focus();
+            else profiles.Focus();
+        };
+        var local = Label("Saved profiles stay on this PC.");
+        local.Classes.Add("muted");
+        local.FontSize = 13;
+        profileHeading = Row("*,Auto", Heading("Cluster profile"), local);
+        selector = Row("*,Auto", profiles, changeIcon);
+        profileTools = Row("*,Auto,Auto", selector, import, remove);
+        profileTools.RowDefinitions = new("Auto,Auto");
+        actions = Row("*,Auto,Auto", Heading("Results"), cancel, runButton);
+        Content = BuildContent();
+        profiles.ItemsSource = store.Load();
+        if (profiles.ItemCount > 0) profiles.SelectedIndex = 0;
+        else SetCurrent(null);
+    }
+
+    private Control BuildContent()
+    {
+        var save = Button("Save", "Save locally");
+        save.Click += (_, _) => Change(null);
+        var title = Heading("Browse a Kubernetes cluster");
+        title.FontSize = 20;
+        welcome.Children.Add(title);
+        welcome.Children.Add(Label("Choose a trusted kubeconfig file to view pods, logs and Helm releases. You can review the server before running a query."));
+        editor.Children.Add(welcome);
+        editor.Children.Add(profileHeading);
+        editor.Children.Add(profileTools);
+
+        AutomationProperties.SetAutomationId(server, "Kube.Server");
+        server.Classes.Add("muted");
+        server.VerticalAlignment = VerticalAlignment.Center;
+        var endpoint = Label("Server");
+        endpoint.FontSize = 13;
+        details.Children.Add(Row("*,*,136", Labeled(Label("Profile name"), name),
+            Labeled(Label("Context"), contexts), Labeled(Label("Client version"), clients)));
+        details.Children.Add(Row("Auto,*,Auto", endpoint, server, save));
+        var heading = Heading("Read-only query");
+        heading.Margin = new Thickness(0, 8, 0, 0);
+        details.Children.Add(heading);
+        details.Children.Add(QueryFields());
+        editor.Children.Add(details);
+
+        form.Content = editor;
+        // Reserve room for actions and readable output even at the minimum height.
+        void Fit()
+        {
+            form.MaxHeight = Math.Max(240, Bounds.Height - 200);
+            FitProfileTools();
+        }
+        SizeChanged += (_, _) => Fit();
+        Fit();
+
+        output.IsReadOnly = true;
+        output.AcceptsReturn = true;
+        output.FontFamily = new FontFamily("Cascadia Mono, Consolas");
+        output.TextWrapping = TextWrapping.NoWrap;
+        output.FontSize = 14;
+        output.Padding = new Thickness(12, 8);
+        output.VerticalContentAlignment = VerticalAlignment.Top;
+        output.Margin = new Thickness(20, 0, 20, 16);
+        ScrollViewer.SetHorizontalScrollBarVisibility(output, ScrollBarVisibility.Auto);
+        ScrollViewer.SetVerticalScrollBarVisibility(output, ScrollBarVisibility.Auto);
+        actions.Margin = new Thickness(20, 8, 20, 8);
+
+        AutomationProperties.SetAutomationId(status, "Kube.Status");
+        status.FontSize = 13;
+        status.MaxLines = 2;
+        status.TextTrimming = TextTrimming.CharacterEllipsis;
+        var footer = new Border { Classes = { "footer" }, Padding = new Thickness(20, 10), Child = status };
+        var content = new Grid { RowDefinitions = new("Auto,Auto,*,Auto") };
+        Control[] rows = [form, actions, output, footer];
+        for (int i = 0; i < rows.Length; i++)
+        {
+            Grid.SetRow(rows[i], i);
+            content.Children.Add(rows[i]);
+        }
+        return content;
+    }
+
+    private void FitProfileTools()
+    {
+        bool stacked = current != null && Bounds.Width < 760;
+        profileTools.RowSpacing = stacked ? 8 : 0;
+        Grid.SetColumnSpan(selector, stacked ? 3 : 1);
+        Grid.SetColumn(import, stacked || current == null ? 0 : 1);
+        Grid.SetRow(import, stacked ? 1 : 0);
+        Grid.SetRow(remove, stacked ? 1 : 0);
+    }
+
+    private Grid QueryFields()
+    {
+        var scope = Row("*,*", Labeled(Label("Operation"), operations), Labeled(Label("Namespace"), ns));
+        var resourceField = Labeled(resourceLabel, resource);
+        var containerField = Labeled(Label("Container"), container);
+        var target = Row("*,*", resourceField, containerField);
+        var fields = Row("*,*", scope, target);
+        fields.RowDefinitions = new("Auto,Auto");
+        void ArrangeInputs()
+        {
+            bool stacked = Bounds.Width < 780 && target.IsVisible;
+            fields.RowSpacing = stacked ? 8 : 0;
+            Grid.SetColumnSpan(scope, stacked || !target.IsVisible ? 2 : 1);
+            Grid.SetColumn(target, stacked ? 0 : 1);
+            Grid.SetColumnSpan(target, stacked ? 2 : 1);
+            Grid.SetRow(target, stacked ? 1 : 0);
+        }
+        void UpdateOperation()
+        {
+            bool logs = Action is Operation.Logs or Operation.PreviousLogs;
+            bool history = Action == Operation.HelmHistory;
+            if (container.IsEnabled != logs) resource.Text = container.Text = "";
+            resourceLabel.Text = resource.PlaceholderText = history ? "Release name" : "Pod name";
+            AutomationProperties.SetName(resource, resourceLabel.Text);
+            resource.IsEnabled = target.IsVisible = logs || history;
+            container.IsEnabled = containerField.IsVisible = logs;
+            Grid.SetColumnSpan(resourceField, logs ? 1 : 2);
+            ArrangeInputs();
+        }
+        operations.SelectionChanged += (_, _) =>
+        {
+            if (operations.SelectedItem != null) UpdateOperation();
+        };
+        SizeChanged += (_, e) => { if (e.WidthChanged) ArrangeInputs(); };
+        UpdateOperation();
+        return fields;
+    }
+
+    private static string Caption(Operation operation) => operation switch
+    {
+        Operation.Logs => "Pod logs",
+        Operation.PreviousLogs => "Previous pod logs",
+        Operation.HelmReleases => "Helm releases",
+        Operation.HelmHistory => "Helm history",
+        _ => operation.ToString()
+    };
+
+    private Operation Action => (Operation)operations.SelectedItem!;
+
+    private void SetCurrent(LocalProfile? profile)
+    {
+        current = profile;
+        name.Text = profile?.Name;
+        contexts.ItemsSource = profile?.Config.Contexts;
+        contexts.SelectedItem = profile?.Selected;
+        ns.Text = profile?.Namespace ?? "default";
+        clients.SelectedItem = profile?.Pin ?? Release.Auto;
+        server.Text = profile?.Selected.Server;
+        resource.Text = container.Text = output.Text = "";
+        bool empty = profile == null;
+        welcome.IsVisible = empty;
+        profileHeading.IsVisible = selector.IsVisible = remove.IsVisible = !empty;
+        actions.IsVisible = output.IsVisible = !empty;
+        FitProfileTools();
+        profileTools.HorizontalAlignment = empty ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
+        form.HorizontalAlignment = empty ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
+        form.VerticalAlignment = empty ? VerticalAlignment.Center : VerticalAlignment.Top;
+        Grid.SetRowSpan(form, empty ? 3 : 1);
+        profiles.IsEnabled = profiles.ItemCount > 0;
+        profiles.PlaceholderText = "Unsaved profile";
+        changeIcon.IsEnabled = remove.IsEnabled = profiles.SelectedItem != null;
+        runButton.IsEnabled = details.IsVisible = !empty;
+        import.Classes.Set("accent", empty);
+        runButton.Classes.Set("accent", !empty);
+        ShowStatus(empty ? "Import a trusted kubeconfig to get started."
+            : "BoostSSH downloads kubectl or Helm when you first run a query.");
+    }
+
+    private void ShowStatus(string text, bool error = false)
+    {
+        status.Text = text;
+        status.Classes.Set("danger", error);
+        status.Classes.Set("muted", !error);
+        ToolTip.SetTip(status, text);
+    }
+
+    private async Task<Stream?> PickFile()
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new()
+        {
+            Title = "Import trusted kubeconfig", AllowMultiple = false
+        });
+        return files.Count == 0 ? null : await files[0].OpenReadAsync();
+    }
+
+    private async Task Import()
+    {
+        try
+        {
+            await using var file = await pick();
+            if (file == null) return;
+            var parsed = await ReadConfig(file);
+            var context = parsed.Contexts.Single(x => x.Name == parsed.Current);
+            profiles.SelectedIndex = -1;
+            SetCurrent(new(Guid.NewGuid(), context.Name, parsed, context.Name, context.Namespace, Release.Auto));
+            ShowStatus("Check the server and context before running a query. Save locally to keep this profile.");
+            name.Focus();
+        }
+        catch (InvalidDataException error) { ShowStatus(error.Message, true); }
+        catch (Exception) { ShowStatus("Unable to read this kubeconfig. Check the file and its format.", true); }
+    }
+
+    internal static async Task<KubeConfig> ReadConfig(Stream file)
+    {
+        byte[] data = new byte[KubeConfig.MaxBytes + 1];
+        try
+        {
+            int count = await file.ReadAtLeastAsync(data, data.Length, throwOnEndOfStream: false);
+            if (count > KubeConfig.MaxBytes) throw new InvalidDataException("The kubeconfig exceeds 2 MiB.");
+            return KubeConfig.Parse(new UTF8Encoding(false, true).GetString(data, 0, count).TrimStart('\uFEFF'));
+        }
+        finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(data); }
+    }
+
+    private static InvalidDataException Invalid(Control control, string message)
+    {
+        control.Focus();
+        return new InvalidDataException(message);
+    }
+
+    private static string Identifier(TextBox field, string label)
+    {
+        try { return Query.Identifier(field.Text?.Trim() ?? ""); }
+        catch (InvalidDataException) { throw Invalid(field, $"Enter a valid {label}."); }
+    }
+
+    private LocalProfile Edited()
+    {
+        if (current == null || contexts.SelectedItem is not ClusterContext context)
+            throw Invalid(current == null ? import : contexts, "Import a kubeconfig and select a context first.");
+        if (string.IsNullOrWhiteSpace(name.Text)) throw Invalid(name, "Enter a profile name.");
+        if (clients.SelectedItem is not string pin) throw Invalid(clients, "Choose an available client version.");
+        return current with
+        {
+            Name = name.Text.Trim(), Context = context.Name,
+            Namespace = Identifier(ns, "namespace"), Pin = pin
+        };
+    }
+
+    private async Task<bool> ConfirmRemoval(LocalProfile profile)
+    {
+        var confirm = Button("ConfirmRemove", "Remove");
+        confirm.Classes.Add("danger");
+        var keep = Button("CancelRemove", "Cancel");
+        keep.IsCancel = true;
+        var choices = Row("Auto,Auto", confirm, keep);
+        choices.HorizontalAlignment = HorizontalAlignment.Right;
+        choices.Margin = new Thickness(0, 8, 0, 0);
+        var body = new StackPanel
+        {
+            Margin = new Thickness(20), Spacing = 8,
+            Children =
+            {
+                Heading($"Remove “{profile.Name}” from this PC?"),
+                Label("The original kubeconfig file and the cluster will stay unchanged."),
+                choices
+            }
+        };
+        var dialog = new Window
+        {
+            Title = "Remove Kubernetes profile", Width = 420, MaxHeight = 440, SizeToContent = SizeToContent.Height,
+            CanResize = false, CanMaximize = false, CanMinimize = false, ShowInTaskbar = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, Content = new ScrollViewer { Content = body }
+        };
+        confirm.Click += (_, _) => dialog.Close(true);
+        keep.Click += (_, _) => dialog.Close(false);
+        dialog.Opened += (_, _) => keep.Focus();
+        bool result = await dialog.ShowDialog<bool>(this);
+        if (!result) remove.Focus();
+        return result;
+    }
+
+    private void Change(LocalProfile? removeProfile)
+    {
+        try
+        {
+            var profile = removeProfile ?? Edited();
+            var items = store.Load().Where(x => x.Id != profile.Id).ToList();
+            if (removeProfile == null) items.Add(profile);
+            store.Save(items);
+            profiles.ItemsSource = items;
+            profiles.SelectedItem = removeProfile == null ? profile : items.FirstOrDefault();
+            if (profiles.SelectedItem == null)
+            {
+                SetCurrent(null);
+                import.Focus();
+            }
+            ShowStatus(removeProfile == null ? "Saved for this Windows account." : "Profile removed from this PC.");
+        }
+        catch (InvalidDataException error) { ShowStatus(error.Message, true); }
+        catch (Exception) { ShowStatus("Could not save local profiles. Check access to the data folder.", true); }
+    }
+
+    private async Task Run()
+    {
+        if (request != null) return;
+        using var stop = new CancellationTokenSource(TimeSpan.FromMinutes(4));
+        try
+        {
+            var profile = Edited();
+            if (operations.SelectedItem == null) throw Invalid(operations, "Choose an operation.");
+            bool logs = Action is Operation.Logs or Operation.PreviousLogs;
+            string target = logs ? Identifier(resource, "pod name") :
+                Action == Operation.HelmHistory ? Identifier(resource, "release name") : "";
+            string selected = logs && !string.IsNullOrWhiteSpace(container.Text) ? Identifier(container, "container name") : "";
+            var query = new Query(Action, profile.Namespace, target, selected);
+
+            request = stop;
+            editor.IsEnabled = runButton.IsEnabled = false;
+            cancel.IsEnabled = cancel.IsVisible = true;
+            output.Text = "";
+            ShowStatus("Running query…");
+            var progress = new Progress<string>(message =>
+            {
+                if (request == stop) ShowStatus(message);
+            });
+            output.Text = await execute(store.Folder, profile, query, progress, stop.Token);
+            ShowStatus($"{profile.Context} · {profile.Namespace} · {Caption(query.Operation)}");
+        }
+        catch (OperationCanceledException) { ShowStatus("Request cancelled or timed out."); }
+        catch (InvalidDataException error) { ShowStatus(error.Message, true); }
+        catch (Exception) { ShowStatus("Unable to query this cluster. Check connectivity, trust and access.", true); }
+        finally
+        {
+            if (request == stop)
+            {
+                editor.IsEnabled = runButton.IsEnabled = true;
+                cancel.IsEnabled = cancel.IsVisible = false;
+                request = null;
+                if (closing) Close();
+            }
+        }
+    }
+
+    private static Grid Row(string widths, params Control[] controls)
+    {
+        var grid = new Grid { ColumnDefinitions = new(widths), ColumnSpacing = 8 };
+        for (int i = 0; i < controls.Length; i++)
+        {
+            Grid.SetColumn(controls[i], i);
+            grid.Children.Add(controls[i]);
+        }
+        return grid;
+    }
+
+    private static T Id<T>(T control, string id, string label) where T : Control
+    {
+        AutomationProperties.SetAutomationId(control, "Kube." + id);
+        AutomationProperties.SetName(control, label);
+        return control;
+    }
+
+    private static ComboBox Combo(string id, string label) =>
+        Id(new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch }, id, label);
+
+    private static Button Button(string id, string label) => Id(new Button { Content = label }, id, label);
+
+    private static TextBox Field(string id, string label, string hint) =>
+        Id(new TextBox { PlaceholderText = hint }, id, label);
+
+    private static StackPanel Labeled(TextBlock label, Control control) =>
+        new() { Spacing = 4, Children = { label, control } };
+
+    private static TextBlock Choice(string text)
+    {
+        var value = new TextBlock { Text = text, TextTrimming = TextTrimming.CharacterEllipsis };
+        ToolTip.SetTip(value, text);
+        return value;
+    }
+
+    private static TextBlock Heading(string text)
+    {
+        var heading = Label(text);
+        heading.Classes.Add("header");
+        return heading;
+    }
+
+    private static TextBlock Label(string text) => new()
+    {
+        Text = text, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center
+    };
+}

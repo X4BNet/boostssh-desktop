@@ -1,0 +1,53 @@
+# BoostSSH Desktop
+
+BoostSSH is a desktop SSH client with a quick-connect field, a saved address book and detachable terminals. It uses C#, .NET 10, Avalonia and libssh. On Windows each connection runs in a separate worker so that a restarted desktop can reattach to active sessions.
+
+| Target | Status | Build |
+| --- | --- | --- |
+| Windows 10 (1809+) and 11, x64 | Unsigned preview. Standalone EXE. | [Windows CI](.github/workflows/windows.yml) |
+| Windows ARM64 | Cross-compiled only. Untested. | [Windows CI](.github/workflows/windows.yml) |
+| Linux x64 | Read-only terminal capture viewer. Live SSH is unavailable. See [Linux build and limitations](docs/linux.md). | [Linux CI](.github/workflows/linux.yml) |
+
+## Connect on Windows
+
+1. Start `BoostSSH.exe`. Enter an SSH destination such as `sam@build.example:2222` and press Enter. Choose **Save…** to keep it for later.
+2. Check the server fingerprint against a trusted source before accepting a new host key.
+3. Right-click the terminal or press **Shift+F10** for files, local port forwarding, snippets and session controls. Connections open in separate windows by default. Drag one title bar onto another to combine them, or turn on tabs in **Settings**.
+
+See the [Windows guide](docs/Windows.md) for keyboard shortcuts, icons, groups, connection logs and settings. The [feature map](design/Parity.md) lists known differences from Android.
+
+## Share configuration with Android
+
+Use [encrypted backup files](docs/Windows.md#transfer-an-encrypted-file) for a one-time transfer. [Google Drive sync](docs/Windows.md#sharing-configuration-with-android) requires a build configured for the same Google project as the mobile app. The standard CI artifacts ship without a Google client. SSH and encrypted backup files work without a Google account.
+
+The [shared format tests](docs/contracts.md) use a pinned set of synthetic files checked into this repository. Building and running these tests requires neither a Google account nor access to the Android repository.
+
+## Build on Windows
+
+Use an x64 Windows machine with PowerShell 7, Git, CMake, the [.NET 10 SDK](global.json), Visual Studio C++ desktop tools and the Windows SDK. A short checkout path helps the native toolchain. From the repository root, run these commands in PowerShell.
+
+```powershell
+./native/Build-Libssh.ps1 -RuntimeIdentifier win-x64
+./scripts/Publish.ps1 -RuntimeIdentifier win-x64
+```
+
+The output is `artifacts/win-x64/BoostSSH.exe`. It includes the runtime, a NativeAOT worker and native dependencies that extract on launch. For ARM64 cross-compilation and SSH dependency details, see [native builds](native/README.md). For Linux, follow [the Linux build guide](docs/linux.md).
+
+## Test and contribute
+
+After publishing x64, install Python 3.11 or newer and use a disposable Python environment for the loopback tests.
+
+```powershell
+python -m pip install paramiko==5.0.0
+./scripts/Test.ps1 -NativeWorker
+```
+
+The Windows suite enforces at least **90% global branch coverage**. [Contributing](CONTRIBUTING.md) covers cross-client checks, packaged UI tests and the release checklist. Follow the [design guide](design/README.md) for interface work.
+
+Use the [security reporting instructions](SECURITY.md) for sensitive issues. See [third-party notices](THIRD_PARTY_NOTICES.md) for dependencies and bundled assets.
+
+## License
+
+BoostSSH Desktop is free software. You can redistribute it and modify it under the GNU General Public License as published by the Free Software Foundation, either version 3 of the License or, at your option, any later version (SPDX `GPL-3.0-or-later`). It comes without warranty. See [LICENSE](LICENSE) for the terms.
+
+The [shared format fixtures and verifier](contracts/) use [Apache-2.0](contracts/LICENSE). Fonts, data and third-party components retain their [respective licenses](THIRD_PARTY_NOTICES.md).

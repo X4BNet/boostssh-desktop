@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" PrivateAssets="all" />
+    <PackageReference Include="coverlet.collector" Version="10.1.1" PrivateAssets="all" />
+    <ProjectReference Include="../../src/BoostSSH.Sync/BoostSSH.Sync.csproj" />
+    <Using Include="Xunit" />
+    <None Include="../../contracts/formats/vault/Android.json;../../contracts/formats/vault/Windows.json;../../contracts/formats/backup/AndroidLocal.json;../../contracts/formats/backup/WindowsLocal.json"
+          Link="Interop/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

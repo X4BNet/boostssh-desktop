@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="XTerm.NET" Version="3.0.7" GeneratePathProperty="true" />
+    <EmbeddedResource Include="$(PkgXTerm_NET)/LICENSE;$(PkgXTerm_NET)/THIRD-PARTY-NOTICES.txt"
+                      LogicalName="XTerm.NET.%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

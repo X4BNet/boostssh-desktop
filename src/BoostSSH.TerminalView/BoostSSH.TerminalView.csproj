@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../BoostSSH.Terminal/BoostSSH.Terminal.csproj" />
+    <PackageReference Include="Avalonia" Version="12.2.2" />
+  </ItemGroup>
+</Project>
