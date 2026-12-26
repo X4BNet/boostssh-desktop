@@ -81,6 +81,24 @@ public sealed class SshShellTests
         Assert.Throws<ObjectDisposedException>(() => launch.CreateEnvironmentBlock());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StalledMoshBootstrapDistinguishesDeadlineFromCancellation(bool cancel)
+    {
+        using var fixture = await LoopbackServer.StartAsync("mosh-stalled");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        var options = new SshOptions("127.0.0.1", fixture.Peer.Port, "test") { Timeout = TimeSpan.FromSeconds(2) };
+        var start = SshShell.BootstrapMoshAsync(options, new Prompts(), timeout.Token);
+        await fixture.ExpectAsync("mosh-stalled", timeout.Token);
+        if (cancel)
+        {
+            timeout.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => start);
+        }
+        else await Assert.ThrowsAsync<TimeoutException>(() => start);
+    }
+
     [Fact]
     public async Task MoshRejectsUnboundedBootstrapDataBeforeReadingTheKey()
     {
@@ -526,6 +544,28 @@ public sealed class SshShellTests
         using var cancel = new CancellationTokenSource(TimeSpan.FromMilliseconds(250));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => shell.OpenSftpAsync(cancel.Token));
         await ExpectAsync(shell, "xterm-256color 80x24\n"u8.ToArray());
+    }
+
+    [Fact]
+    public async Task ForwardAllowsSendingAfterReceivingRemoteEof()
+    {
+        using var server = await LoopbackServer.StartAsync("forward-half-close");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        var token = timeout.Token;
+        await using var shell = await SshShell.ConnectAsync(server.Options(), new Prompts(), token);
+        await using var forward = await shell.ForwardLocalAsync(0, "fixture.local", 9001, token);
+        using var client = new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, forward.Port, token);
+        var stream = client.GetStream();
+        var buffer = new byte[5];
+        await stream.ReadExactlyAsync(buffer, token);
+        Assert.Equal("ready"u8.ToArray(), buffer);
+        Assert.Equal(0, await stream.ReadAsync(buffer, token));
+        await stream.WriteAsync("tail"u8.ToArray(), token);
+        client.Client.Shutdown(SocketShutdown.Send);
+        await server.ExpectAsync("received 7461696c", token);
+        await forward.DisposeAsync();
+        Assert.Null(forward.LastError);
     }
 
     [Fact]

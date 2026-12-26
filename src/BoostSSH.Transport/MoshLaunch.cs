@@ -137,7 +137,12 @@ public sealed partial class SshShell
                 int offset = 0;
                 while (offset < output.Length)
                 {
-                    int count = await channel.ReadAsync(output.AsMemory(offset), deadline.Token);
+                    int count;
+                    try { count = await channel.ReadAsync(output.AsMemory(offset), deadline.Token); }
+                    catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                    {
+                        throw new TimeoutException("Mosh server response timed out.");
+                    }
                     if (count == 0)
                     {
                         var host = shell.upstream is null ? shell.address : IPAddress.Parse(options.Host);

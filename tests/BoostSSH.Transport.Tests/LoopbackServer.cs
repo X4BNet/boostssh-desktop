@@ -38,8 +38,10 @@ internal sealed class LoopbackServer : IDisposable
 
     public SshOptions Options() => new("127.0.0.1", Peer.Port, "test") { Timeout = TimeSpan.FromSeconds(8) };
 
-    public async Task WaitForStalledSftpAsync(CancellationToken token) =>
-        Assert.Equal("sftp-stalled", await process.StandardOutput.ReadLineAsync(token));
+    public Task WaitForStalledSftpAsync(CancellationToken token) => ExpectAsync("sftp-stalled", token);
+
+    public async Task ExpectAsync(string message, CancellationToken token) =>
+        Assert.Equal(message, await process.StandardOutput.ReadLineAsync(token));
 
     public void Disconnect()
     {

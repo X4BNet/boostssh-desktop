@@ -60,7 +60,7 @@ public sealed class LocalForward : IAsyncDisposable
                     {
                         var origin = (IPEndPoint)client.Client.RemoteEndPoint!;
                         using var remote = await owner.OpenForwardAsync(host, port, origin, token);
-                        await BridgeAsync(client.GetStream(), remote, token);
+                        await BridgeAsync(client, remote, token);
                     }
                     catch (Exception ex) when (ex is SocketException or IOException or TimeoutException or ObjectDisposedException)
                     {
@@ -77,8 +77,9 @@ public sealed class LocalForward : IAsyncDisposable
         }
     }
 
-    private static async Task BridgeAsync(NetworkStream local, SshShell.Channel remote, CancellationToken token)
+    private static async Task BridgeAsync(TcpClient client, SshShell.Channel remote, CancellationToken token)
     {
+        var local = client.GetStream();
         using var stopBridge = CancellationTokenSource.CreateLinkedTokenSource(token);
         var ct = stopBridge.Token;
         async Task SendAsync()
@@ -95,14 +96,15 @@ public sealed class LocalForward : IAsyncDisposable
             int length;
             while ((length = await remote.ReadAsync(buffer, ct)) > 0)
                 await local.WriteAsync(buffer.AsMemory(0, length), ct);
+            client.Client.Shutdown(SocketShutdown.Send);
         }
         Task send = SendAsync(), receive = ReceiveAsync();
         Task first = await Task.WhenAny(send, receive);
         try
         {
             await first;
-            // A local half-close still allows the server to finish its response.
-            if (first == send) await receive;
+            // EOF in either direction leaves the other stream writable.
+            await (first == send ? receive : send);
         }
         finally
         {
