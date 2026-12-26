@@ -3,7 +3,9 @@ import argparse
 import hashlib
 import json
 import sys
+from collections import Counter
 from pathlib import Path
+from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -67,6 +69,22 @@ def suite_reports(out, suites, modules, verify_binaries):
     return reports
 
 
+def compare_test_results(windows, linux, suites):
+    # The same suites run on both platforms, with explicit skips for OS-specific cases.
+    # A child writing to the runner's output can otherwise silently drop test results.
+    def inventory(folder, suite):
+        files = list((folder / suite.stem).glob('*.trx'))
+        check(len(files) == 1, f"Expected one TRX for {suite.stem} in {folder}, found {len(files)}")
+        results = ElementTree.parse(files[0]).findall('./{*}Results/{*}UnitTestResult')
+        check(results, f"Empty test results in {files[0]}")
+        return Counter(result.attrib['testName'] for result in results)
+
+    for suite in suites:
+        win, lin = inventory(windows, suite), inventory(linux, suite)
+        check(win == lin, f"Inconsistent results for {suite.stem}. "
+                          f"Missing on Windows {lin - win}. Missing on Linux {win - lin}.")
+
+
 def main():
     parser = argparse.ArgumentParser()
     mode = parser.add_mutually_exclusive_group()
@@ -80,6 +98,7 @@ def main():
     modules = {p.stem + '.dll' for p in (ROOT / 'src').glob('*/*.csproj')}
     if args.combine:
         out.mkdir(parents=True, exist_ok=True)
+        compare_test_results(*args.combine, suites)
         reports = [report for folder in args.combine
                    for report in suite_reports(folder, suites, modules, False)]
     else:

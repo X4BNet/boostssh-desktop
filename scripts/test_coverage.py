@@ -35,6 +35,29 @@ class BranchGate(unittest.TestCase):
             with self.assertRaises(ValueError):
                 gate.collect([a,b],{'prod'})
 
+    def test_cross_platform_results_include_skips_and_repeat_cases(self):
+        with TemporaryDirectory() as tmp:
+            windows, linux = Path(tmp)/'win', Path(tmp)/'linux'
+            suite = Path('Desktop.Tests.csproj')
+            def write(root, outcomes):
+                folder = root / suite.stem
+                folder.mkdir(exist_ok=True, parents=True)
+                cases = ''.join(f'<UnitTestResult testName="Case" outcome="{result}"/>'
+                                for result in outcomes)
+                (folder / 'tests.trx').write_text(
+                    f'<TestRun xmlns="urn:test"><Results>{cases}</Results></TestRun>')
+            write(windows, ['Passed', 'NotExecuted'])
+            write(linux, ['Passed', 'Passed'])
+            gate.compare_test_results(windows, linux, [suite])
+            write(windows, ['Passed'])
+            with self.assertRaisesRegex(ValueError, 'Missing on Windows.*Case'):
+                gate.compare_test_results(windows, linux, [suite])
+            with self.assertRaisesRegex(ValueError, 'Missing on Linux.*Case'):
+                gate.compare_test_results(linux, windows, [suite])
+            write(linux, [])
+            with self.assertRaisesRegex(ValueError, 'Empty test results'):
+                gate.compare_test_results(windows, linux, [suite])
+
     def test_cross_platform_inventory(self):
         with TemporaryDirectory() as tmp:
             reports = []
