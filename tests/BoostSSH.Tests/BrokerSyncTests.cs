@@ -266,6 +266,15 @@ public sealed class BrokerSyncTests
 
         var session = Guid.NewGuid();
         var request = new LoginRequest(session, selected, d.Account.Revision, Collection: collection.Id);
+        var active = new CredentialBroker.BrokerLogin(d.Broker, request);
+        active.Prepare();
+        var challenge = new Packet(Op.AskHost, session, selected.Host, JsonSerializer.SerializeToUtf8Bytes(
+            new[] { "ssh-ed25519", "fixture", "test" }), A: selected.Port, Request: Guid.NewGuid());
+        Assert.True(active.ObserveHost(challenge));
+        Assert.True(active.Approve(new(Op.Answer, session, "once", Request: challenge.Request)));
+        await d.Account.Team(new("read", collection.Id));
+        Assert.Equal(login.Password, active.Password(0));
+        request = request with { Revision = d.Account.Revision };
         var grant = d.Client.Call<string>("issue", request);
         d.Drive.DeniedFolder = collection.FolderId;
         await Assert.ThrowsAsync<InvalidOperationException>(() => d.Account.Team(new("read", collection.Id)));

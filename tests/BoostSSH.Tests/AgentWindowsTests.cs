@@ -285,6 +285,74 @@ public sealed class AgentWindowsTests
     }
 
     [AvaloniaFact]
+    public async Task AgentTrayIsOptInAndClearsWhenBothEndpointsAreOff()
+    {
+        using var f = new Fixture();
+        Assert.False(AgentSettings.Default.KeepInTray);
+        Assert.False((AgentSettings.Default with { KeepInTray = true }).WantsTray());
+        var pending = AgentWindows.Settings(f.Owner, f.Account);
+        var win = await Child(f.Owner);
+        var tray = Find<CheckBox>(win, "KeepAgentInTray");
+        Assert.Equal(OperatingSystem.IsWindows(), tray.IsVisible);
+        Assert.False(tray.IsEnabled);
+        Assert.False(tray.IsChecked);
+        if (OperatingSystem.IsWindows())
+        {
+            Check(win, "EnableWslAgent");
+            Check(win, "WslKey" + f.Keys[0].Id);
+            Assert.True(tray.IsEnabled);
+            Check(win, "KeepAgentInTray");
+            Click(win, "ApplyAgent");
+            await Until(() => Find<TextBlock>(win, "AgentStatus").Text!.Contains("unavailable"));
+            Assert.True(f.Config.WantsTray());
+            Check(win, "EnableWindowsAgent");
+            Check(win, "WindowsKey" + f.Keys[1].Id);
+            Check(win, "EnableWslAgent", false);
+            Assert.True(tray.IsChecked);
+            Click(win, "ApplyAgent");
+            await Until(() => f.Saves == 2 && Find<Button>(win, "TrustedShell").IsEffectivelyVisible);
+            Assert.True(f.Config.Windows && f.Config.WantsTray());
+            Check(win, "EnableWindowsAgent", false);
+            Assert.False(tray.IsChecked);
+            Click(win, "ApplyAgent");
+            await Until(() => f.Saves == 3 && Find<TextBlock>(win, "AgentStatus").Text == "Local agent disabled.");
+            Assert.False(f.Config.KeepInTray);
+        }
+        Click(win, "Close");
+        await Finish(pending);
+    }
+
+    [AvaloniaFact]
+    public async Task TrayMenuRequiresPinToLockAndSharesDisconnectConfirmation()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var d = new WindowTests.Desktop();
+        var app = d.App;
+        var settings = AgentSettings.Default with { Windows = true, KeepInTray = true };
+        app.UpdateAgentTray(settings);
+        Assert.False(app.AgentTrayActive); // no real notification area in headless mode
+        var menu = app.AgentTrayMenu().Items.OfType<NativeMenuItem>().ToArray();
+        Assert.Equal(["Open BoostSSH", "Lock BoostSSH", "Exit BoostSSH"], menu.Select(x => x.Header));
+        Assert.False(menu[1].IsVisible);
+        d.Store.Set("pin", new LockCode([], []));
+        Assert.True(app.AgentTrayMenu().Items.OfType<NativeMenuItem>().ElementAt(1).IsVisible);
+        d.Main.Close();
+        Assert.Null(app.Launcher);
+        app.OpenFromTray();
+        Assert.True(d.Main.IsVisible);
+        d.Add();
+        app.OpenFromTray(exit: true);
+        var confirm = await Child(d.Main);
+        Assert.Equal("Exit BoostSSH", confirm.Title);
+        app.OpenFromTray();
+        Assert.Same(confirm, Assert.Single(d.Main.OwnedWindows));
+        Click(confirm, "Cancel");
+        Assert.True(app.HasConnections);
+        Click(d.Main, "Exit");
+        Click(await Child(d.Main), "Cancel");
+    }
+
+    [AvaloniaFact]
     public async Task ChangedKeysNeedReviewAndWindowsOnlyRulesPreventWslSetup()
     {
         using var f = new Fixture();
@@ -345,7 +413,9 @@ public sealed class AgentWindowsTests
             var result = await Child(aliases);
             Assert.Equal(wsl, f.Export!.Wsl);
             Assert.Equal(connection.Id, Assert.Single(f.Export.Connections));
-            Assert.Contains(wsl ? "wslpath" : "test''s", Find<TextBox>(result, "AgentCommand").Text);
+            string? commandLine = Find<TextBox>(result, "AgentCommand").Text;
+            Assert.Contains(wsl ? "wslpath" : "test''s", commandLine);
+            Assert.EndsWith(" " + AgentEndpoint.Alias(connection), commandLine);
             Click(result, "Close");
             await Until(() => !aliases.IsVisible);
         }

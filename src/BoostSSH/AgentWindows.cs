@@ -101,7 +101,8 @@ internal static class AgentWindows
             c.IdentityId != null && ids.Contains(c.IdentityId) && !account.State.BlockedConnections.Contains(c.Id)).ToList();
         if (choices.Count == 0) { await Warn(owner, "Save a direct SSH connection using an enabled agent key first."); return; }
         body.Children.Add(Label("Choose direct connections to export. This creates a separate OpenSSH configuration with hostnames, usernames and public keys. Your existing files stay unchanged."));
-        var entries = choices.Select(x => Check(x.DisplayName(), "Alias" + x.Id, false)).ToArray();
+        var entries = choices.Select(x => Check($"{AgentEndpoint.Alias(x)}   ·   {x.Username}@{x.Host}:{x.Port}",
+            "Alias" + x.Id, false)).ToArray();
         var aliases = new StackPanel();
         foreach (var entry in entries) aliases.Children.Add(entry);
         body.Children.Add(new ScrollViewer { Content = aliases, MaxHeight = 300 });
@@ -109,11 +110,15 @@ internal static class AgentWindows
         {
             try
             {
-                string[] picked = choices.Where((_,i) => entries[i].IsChecked == true).Select(x => x.Id).ToArray();
-                var file = await account.Broker!.Request<string>("aliases", new ExportAliases(wsl, picked));
-                string command = wsl ? "ssh -F \"$(wslpath -u '" + file.Replace("'", "'\\''") + "')\" <alias>" :
-                    "ssh -F '" + file.Replace("'", "''") + "' <alias>";
-                await ShowCommand(window, "OpenSSH configuration", "Replace <alias> with the Host name from your exported configuration.", command);
+                var picked = choices.Where((_,i) => entries[i].IsChecked == true).ToArray();
+                var file = await account.Broker!.Request<string>("aliases", new ExportAliases(wsl, picked.Select(x => x.Id).ToArray()));
+                string prefix = wsl ? "ssh -F \"$(wslpath -u '" + file.Replace("'", "'\\''") + "')\" " :
+                    "ssh -F '" + file.Replace("'", "''") + "' ";
+                string example = AgentEndpoint.Alias(picked[0]);
+                string hint = picked.Length == 1 ? "Run this command to connect." :
+                    "Run this command for the first connection. You can replace the last word with " +
+                    string.Join(", ", picked.Skip(1).Select(AgentEndpoint.Alias));
+                await ShowCommand(window, "OpenSSH configuration", hint, prefix + example);
                 window.Close();
             }
             catch (Exception e) { await Warn(window, e.Message); }
@@ -134,6 +139,11 @@ internal static class AgentWindows
         var window = Dialog("SSH agent", out var body, 552);
         var enable = Check("Use the Windows agent", "EnableWindowsAgent", config.Windows);
         var wsl = Check("Allow requests from WSL", "EnableWslAgent", config.Wsl);
+        var tray = Check("Keep the agent in the notification area after closing all windows",
+            "KeepAgentInTray", config.WantsTray());
+        tray.IsVisible = OperatingSystem.IsWindows();
+        var desktop = Avalonia.Application.Current as App;
+        if (desktop?.Account != account) desktop = null;
         var policy = config.Policy;
         var nativeList = new StackPanel { Spacing = 4 };
         var linuxList = new StackPanel { Spacing = 4 };
@@ -168,8 +178,10 @@ internal static class AgentWindows
         apply = Action("Apply", "ApplyAgent", () => _ = Run(async () =>
         {
             var draft = new AgentSettings(enable.IsChecked == true, wsl.IsChecked == true,
-                Selected(native), Selected(linux), policy, reviewed, config.Revision);
+                Selected(native), Selected(linux), policy, reviewed, config.Revision,
+                tray.IsVisible && tray.IsEnabled && tray.IsChecked == true);
             config = await api.Request<AgentSettings>("agent.save", draft);
+            desktop?.UpdateAgentTray(config);
             policy = config.Policy;
             Refresh();
         }), true);
@@ -177,13 +189,16 @@ internal static class AgentWindows
         {
             windowsKeys.IsVisible = enable.IsChecked == true;
             wslKeys.IsVisible = wsl.IsChecked == true;
+            tray.IsEnabled = windowsKeys.IsVisible || wslKeys.IsVisible;
+            if (!tray.IsEnabled) tray.IsChecked = false;
             windowsKeys.MaxHeight = wslKeys.MaxHeight = windowsKeys.IsVisible && wslKeys.IsVisible ? 110 : 245;
             bool conflict = wslKeys.IsVisible && !AgentSettings.AllowsWsl(policy);
             apply.IsEnabled = !conflict;
             var active = (config.Windows ? config.Keys : []).Concat(config.Wsl ? config.WslKeys : []);
             bool changed = active.Any(id => !reviewed.TryGetValue(id, out var stamp) ||
                 stamp.Length == 0 || stamp != config.Versions?.GetValueOrDefault(id));
-            bool applied = !conflict && !changed && policy == config.Policy && windowsKeys.IsVisible == config.Windows &&
+            bool applied = !conflict && !changed && tray.IsChecked == config.WantsTray() &&
+                policy == config.Policy && windowsKeys.IsVisible == config.Windows &&
                 wslKeys.IsVisible == config.Wsl &&
                 Selected(native).ToHashSet().SetEquals(config.Keys) &&
                 Selected(linux).ToHashSet().SetEquals(config.WslKeys);
@@ -192,6 +207,9 @@ internal static class AgentWindows
             status.Text = conflict ? AgentSettings.WslConflict :
                 changed ? "Agent keys changed. Review the fingerprints before applying." :
                 !applied ? "Apply changes to enable setup and shell actions." :
+                config.WantsTray() ? desktop?.AgentTrayActive == true
+                    ? "The agent stays available until you lock or exit BoostSSH."
+                    : "Notification area unavailable. Keep a BoostSSH window open." :
                 config.Windows || config.Wsl ? "Agent settings saved on this PC. Keep BoostSSH open." : "Local agent disabled.";
             summary.Text = (policy.TrustedOnly ? "Trusted shells only · " : "") + (policy.Mode switch
             {
@@ -203,6 +221,7 @@ internal static class AgentWindows
         }
         enable.IsCheckedChanged += (_,_) => Refresh();
         wsl.IsCheckedChanged += (_,_) => Refresh();
+        tray.IsCheckedChanged += (_,_) => Refresh();
         foreach (var key in native.Concat(linux)) key.IsCheckedChanged += (_, _) => Refresh();
         body.Children.Add(Section("Access on this PC"));
         body.Children.Add(Across(summary, Action("Application rules…", "AgentRulesEdit", Filter)));
@@ -212,6 +231,7 @@ internal static class AgentWindows
         body.Children.Add(wsl);
         body.Children.Add(wslKeys);
         body.Children.Add(linuxTools);
+        body.Children.Add(tray);
         body.Children.Add(status);
         body.Children.Add(Actions(apply, Action("Close", "Close", window.Close)));
         Refresh();

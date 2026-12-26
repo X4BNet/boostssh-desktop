@@ -70,12 +70,14 @@ internal sealed partial class App : Application
             return;
         }
         var touchKeyboard = TouchKeyboard.Install();
-        lifetime.Exit += (_, _) => { syncTimer.Stop(); touchKeyboard.Dispose(); Account.Dispose(); Store.Dispose(); };
+        lifetime.Exit += (_, _) => { RemoveAgentTray(); syncTimer.Stop(); touchKeyboard.Dispose(); Account.Dispose(); Store.Dispose(); };
         syncTimer.Tick += async (_, _) => await Account.BackgroundSync();
         syncTimer.Start();
         await Unlock();
         if (quitting) return;
         Account.RefreshBroker();
+        if (Control != null && OperatingSystem.IsWindows())
+            UpdateAgentTray(Control.Call<AgentSettings>("agent.get"));
         WatchLock();
         _ = Account.BackgroundSync();
         ReadMessages();
@@ -155,7 +157,10 @@ internal sealed partial class App : Application
     public void CheckExit()
     {
         if (quitting) return;
-        if (launcher == null && Windows.Count == 0 && live.Count == 0 && pendingGroups.Count == 0) Exit();
+        if (launcher == null && Windows.Count == 0 && live.Count == 0 && pendingGroups.Count == 0)
+        {
+            if (!AgentTrayActive) Exit();
+        }
         else if (launcher == null && Windows.Values.All(w => !w.IsVisible) && live.Count != 0) ShowLauncher();
     }
 
@@ -163,6 +168,7 @@ internal sealed partial class App : Application
     {
         if (quitting || lifetime == null) return;
         quitting = true;
+        RemoveAgentTray();
         try { await Hub.Send(new(Op.Exit)); await Hub.Finish(); }
         catch (Exception e) { Paths.Log(e); }
         lifetime?.Shutdown();

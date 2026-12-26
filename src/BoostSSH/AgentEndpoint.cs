@@ -217,8 +217,12 @@ internal sealed partial class AgentEndpoint : IDisposable
                 Marshal.ReadInt32(info) != 1)
                 throw new UnauthorizedAccessException();
             var sid = new SecurityIdentifier(Marshal.ReadIntPtr(info, IntPtr.Size));
+            // Match NamedPipeClientStream(CurrentUserOnly), which compares the token's
+            // default Owner SID. An elevated token can have a distinct User SID.
+            // Admission is still restricted to this logon by the protected ACL.
+            var owner = identity.Owner ?? throw new UnauthorizedAccessException();
             if (!ConvertStringSecurityDescriptorToSecurityDescriptor(
-                $"O:{identity.User!.Value}D:P(A;;GA;;;{sid.Value})", 1, out descriptor, 0))
+                $"O:{owner.Value}D:P(A;;GA;;;{sid.Value})", 1, out descriptor, 0))
                 throw new Win32Exception();
             var security = new SecurityAttributes { Length = Marshal.SizeOf<SecurityAttributes>(), Descriptor = descriptor };
             const int overlapped = 0x40000000, duplex = 3, firstInstance = 0x80000, rejectRemote = 8;

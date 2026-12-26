@@ -33,26 +33,29 @@ internal sealed record LockCode(byte[] Salt, byte[] Hash, int Tries = 0, long Un
 internal sealed partial class App
 {
     private TaskCompletionSource? unlocking;
+    private DateTime? inactive;
     private void WatchLock()
     {
-        DateTime? inactive = null;
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         timer.Tick += async (_, _) =>
         {
             if (quitting) { timer.Stop(); return; }
-            if (unlocking != null || lifetime.Windows.Any(x => x.IsActive))
-            {
-                inactive = null;
-                return;
-            }
-            inactive ??= DateTime.UtcNow;
-            if ((DateTime.UtcNow - inactive).Value.TotalSeconds >= 60)
-            {
-                inactive = null;
-                await Unlock();
-            }
+            await CheckLock(DateTime.UtcNow, lifetime.Windows.Any(x => x.IsActive), lifetime.Windows);
         };
         timer.Start();
+    }
+
+    internal Task CheckLock(DateTime now, bool active, IReadOnlyList<Window> windows)
+    {
+        if (unlocking != null || active)
+        {
+            inactive = null;
+            return Task.CompletedTask;
+        }
+        inactive ??= now;
+        if (now - inactive.Value < TimeSpan.FromMinutes(1)) return Task.CompletedTask;
+        inactive = null;
+        return Unlock(windows);
     }
 
     internal bool ValidatePin(string pin)
@@ -65,13 +68,13 @@ internal sealed partial class App
         return accepted;
     }
 
-    private async Task Unlock()
+    internal async Task Unlock(IReadOnlyList<Window>? windows = null)
     {
         if (Store.Get<LockCode>("pin") == null || unlocking != null) return;
         Store.Broker?.Call<bool>("lock");
         var wait = unlocking = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         // Hide the root content of each window, including owned dialogs, while preserving view state.
-        var surfaces = lifetime.Windows.Select(x => x.Content).OfType<Control>().Where(c => c.IsVisible).ToArray();
+        var surfaces = (windows ?? lifetime.Windows).Select(x => x.Content).OfType<Control>().Where(c => c.IsVisible).ToArray();
         foreach (var c in surfaces) c.IsVisible = false;
         var gate = Panel("BoostSSH · Locked", out var body, 360);
         gate.ShowInTaskbar = true;

@@ -14,6 +14,12 @@ The broker keeps the private keys. Clients can list public keys and ask for sign
 
 Keep BoostSSH open and unlocked. To stop serving Windows clients, clear **Use the Windows agent** and choose **Apply**. If an identity changes, including through sync, review the new fingerprint and reapply your choices. Agent permissions stay on this PC.
 
+### Keep the agent available after closing windows
+
+By default, closing the last window exits BoostSSH. To keep the Windows or WSL agent running, check **Keep the agent in the notification area after closing all windows** under **Settings → SSH agent…** and choose **Apply**. Check for the BoostSSH icon near the Windows clock or under hidden icons. If the notification area is unavailable, keep a window open.
+
+Click the icon to reopen BoostSSH. An approval request can also reopen the launcher. If you have an app PIN, right-click the icon and choose **Lock BoostSSH** to suspend access. The usual one-minute background lock still applies. Unlock BoostSSH before retrying a request. To stop the agent and close BoostSSH, use **Exit BoostSSH** on the icon or **Exit** in the launcher. Your disconnect confirmation setting still applies to running sessions.
+
 The agent reads supported OpenSSH and PEM keys, including PKCS#8. It supports Ed25519, ECDSA P-256, P-384 and P-521, and RSA with SHA-256 or SHA-512. Password-only identities cannot sign. Manage keys in BoostSSH. Commands that add, remove or modify keys through the agent are refused.
 
 ## Decide which applications can use the agent
@@ -63,7 +69,7 @@ The [helper](../assets/agent/boostssh-agent.py) creates a temporary Unix socket 
 
 ## Use saved connections as OpenSSH aliases
 
-Choose **Aliases…** for Windows or **WSL aliases…** for WSL. Select direct SSH connections that use enabled identities and choose **Export…**. Read the generated file and replace `<alias>` in the displayed command with a `Host` entry before running it. WSL aliases assume drives are mounted under `/mnt`.
+Choose **Aliases…** for Windows or **WSL aliases…** for WSL. Select direct SSH connections that use enabled identities and choose **Export…**. The list previews the alias for each host. Copy the displayed command for the first selected connection. To use another alias, replace the final word with its name. WSL aliases assume drives are mounted under `/mnt`.
 
 Each export creates a separate OpenSSH config and public key files. It sets `IdentitiesOnly yes` and `ForwardAgent no`. OpenSSH maintains its own host key checks. Existing SSH configuration stays untouched. The exported files contain usernames and hosts. Delete old copies and export again after changes. Jump routes are excluded.
 

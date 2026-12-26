@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO.Pipes;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using BoostSSH.Sync;
@@ -70,6 +71,56 @@ public sealed class BrokerTests
             pipe.Dispose();
             data.Dispose();
         }
+    }
+
+    [Fact]
+    public void MalformedPrivateLaunchesDoNotActivateTheDesktop()
+    {
+        string name = "BoostSSH." + Guid.NewGuid().ToString("N");
+        Assert.Equal(2, Program.Main(["--desktop"]));
+        Assert.Equal(2, Program.Main(["--desktop", name, "no-pid"]));
+        Assert.Equal(2, Program.Main(["--worker", name, "-1"]));
+        Assert.Equal(2, Program.Main(["--worker", "unrelated", "1"]));
+        Assert.Equal(2, Program.Main(["--desktop", "BoostSSH.Other", "1"]));
+        Assert.Equal(2, Program.Main(["--wsl-agent", "invalid"]));
+        if (OperatingSystem.IsLinux())
+        {
+            Assert.Equal(2, Program.Main(["--wsl-agent"]));
+            Assert.Equal(0, Program.Main(["--help"]));
+            Assert.Contains(Program.Main(["--unknown"]), new[] { 1, 2 });
+        }
+    }
+
+    [Fact]
+    public async Task ChildRoleChecksTheLaunchingProcessEvenWhenTheImageMatches()
+    {
+        string name = "BoostSSH." + Guid.NewGuid().ToString("N");
+        using var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
+            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        var waiting = server.WaitForConnectionAsync(Ct);
+        // Same process and same image, but not a parent/child relationship.
+        var result = Task.Run(() => Program.Main(["--desktop", name, Environment.ProcessId.ToString()]), Ct);
+        await waiting.WaitAsync(TimeSpan.FromSeconds(4), Ct);
+        Assert.Equal(1, await result.WaitAsync(TimeSpan.FromSeconds(4), Ct));
+    }
+
+    [Fact]
+    public async Task ControlLossRevokesTicketsImmediatelyEvenBeforeWorkerExit()
+    {
+        using var f = new Fixture();
+        var profile = f.Save(Identity());
+        var first = f.Ticket(profile);
+        var pending = f.Ticket(profile);
+        f.Broker.Redeem(first);
+        f.Client.Dispose();
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(5));
+        while (f.Broker.PermitWorker(first.Id)) await Task.Delay(10, limit.Token);
+        Assert.Throws<InvalidOperationException>(() => f.Broker.Redeem(pending));
+        using var newGeneration = new PipePair();
+        f.Broker.Attach(new(newGeneration.A));
+        Assert.Throws<InvalidOperationException>(() => f.Broker.Redeem(pending));
+        Assert.False(f.Broker.PermitWorker(first.Id));
     }
 
     [Fact]
@@ -313,6 +364,174 @@ public sealed class BrokerTests
         f.Account.Edit(s => s.Upsert(target with { Host = "moved.invalid" }));
         Assert.Equal(AgentMode.Off, Picker().Choice.Mode);
         Assert.Equal(5, (await Request(Op.AgentForward, [11]))[0]);
+    }
+
+    [Fact]
+    public async Task NewDestinationsRequireAnIndependentDecisionAndActiveRoutesAreRechecked()
+    {
+        using var f = new Fixture();
+        var user = Identity();
+        var target = f.Save(user);
+        var login = new CredentialBroker.BrokerLogin(f.Broker, new(Guid.NewGuid(), target, f.Account.Revision));
+        login.Prepare();
+        var host = Challenge(Guid.NewGuid(), target);
+        Assert.False(login.ObserveHost(host with { Data = "[]"u8.ToArray() }));
+        Assert.False(login.ObserveHost(host with { Request = Guid.Empty }));
+        Assert.False(login.ObserveHost(host with { Text = "unrelated.invalid" }));
+        Assert.True(login.ObserveHost(host));
+        Assert.False(login.Approve(Approve(host) with { Request = Guid.Empty }));
+        Assert.False(login.Approve(Approve(host) with { Text = "unrecognized" }));
+        Assert.True(login.ObserveHost(host));
+        Assert.True(login.Approve(Approve(host) with { Text = null }));
+        Assert.Null(login.Password(0));
+        Assert.True(login.ObserveHost(host));
+        Assert.True(login.Approve(Approve(host)));
+        f.Accept = false;
+        Assert.Throws<InvalidOperationException>(() => f.Account.Edit(s => s.Upsert(target with { Host = "next.invalid" })));
+        Assert.Equal(target.Host, Assert.Single(f.Account.State.Connections).Host);
+        f.Accept = true;
+        f.Account.Edit(s => s.Upsert(target with { Host = "next.invalid" }));
+        Assert.Null(login.Password(0));
+        f.Account.Edit(s => s.DeleteConnection(target.Id));
+        Assert.Null(login.Password(0));
+        login.Revoke();
+        Assert.False(login.Approve(Approve(host)));
+        Assert.Equal(new byte[] { 5 }, await login.Reply(new(Op.AgentLogin, Data: [11])));
+    }
+
+    [Fact]
+    public void HostChangesAndRevokedIdentitiesPreventAuthentication()
+    {
+        using var f = new Fixture();
+        var key = Identity();
+        var target = f.Save(key);
+        var session = new CredentialBroker.BrokerLogin(f.Broker, new(Guid.NewGuid(), target, f.Account.Revision));
+        session.Prepare();
+        var ask = Challenge(Guid.NewGuid(), target);
+        Assert.True(session.ObserveHost(ask));
+        var saved = new SyncedHost(Id(), target.Host, "ssh-ed25519", "test", "synthetic");
+        f.Account.Edit(s => s.Upsert(saved));
+        Assert.True(session.Approve(Approve(ask) with { Text = "save" }));
+        f.Account.Edit(s => s.Upsert(key with { Password = "rotated" }));
+        Assert.Null(session.Password(0));
+        f.Account.Edit(s => s.Upsert(saved with { Key = "changed" }));
+        Assert.Null(session.Password(0));
+        Assert.True(session.ObserveHost(ask));
+        Assert.False(session.Approve(Approve(ask)));
+        Assert.False(session.Live && session.Password(0) != null);
+    }
+
+    [Fact]
+    public void PendingGrantLimitExpiresAndUserSpecificForwardingRequiresASavedLogin()
+    {
+        using var f = new Fixture();
+        var empty = new SyncedConnection(Id(), "Ask each time", "example.invalid");
+        f.Account.Edit(s => s.Upsert(empty));
+        var target = Assert.Single(f.Account.State.Connections);
+        if (OperatingSystem.IsWindows())
+        {
+            var grant = ForwardGrant.Bind(target, new(AgentMode.All, []));
+            var error = Assert.Throws<InvalidOperationException>(() => f.Client.Call<bool>("forward.save", grant));
+            Assert.Contains("username", error.Message);
+        }
+        for (int i = 0; i < 128; i++)
+            f.Broker.Issue(new(Guid.NewGuid(), target, f.Account.Revision));
+        Assert.Throws<InvalidOperationException>(() => f.Ticket(target));
+        f.Clock.Time = 31;
+        var one = f.Ticket(target with { Username = "temporary" });
+        var start = f.Broker.Redeem(one).Start!;
+        Assert.False(start.ForwardAgent);
+        Assert.Equal("temporary", start.User);
+        string again = f.Broker.Issue(new(one.Id, target, f.Account.Revision));
+        Assert.Throws<InvalidOperationException>(() => f.Broker.Redeem(one with { Text = again }));
+        Assert.False(f.Broker.DesktopReply(new(Op.Answer, one.Id)));
+        Assert.True(f.Broker.DesktopReply(new(Op.Answer, one.Id, "challenge", Request: Guid.NewGuid())));
+        Assert.Throws<InvalidOperationException>(() => f.Broker.Redeem(one with { Text = null }));
+        Assert.Throws<InvalidOperationException>(() => f.Broker.Redeem(f.Ticket(empty with { Id = Id(), SnippetId = Id() })));
+        Assert.Throws<InvalidOperationException>(() => f.Broker.Redeem(f.Ticket(empty with { Id = Id(), ViaId = Id() })));
+    }
+
+    [Fact]
+    public async Task EncryptedLoginKeyPromptsOnlyOncePerApprovedSessionAndNeverSavesTheAnswer()
+    {
+        using var f = new Fixture();
+        using var rsa = RSA.Create(2048);
+        var key = Identity() with
+        {
+            Password = "",
+            PrivateKey = rsa.ExportEncryptedPkcs8PrivateKeyPem("disposable",
+                new PbeParameters(PbeEncryptionAlgorithm.Aes256Cbc, HashAlgorithmName.SHA256, 4096))
+        };
+        var target = f.Save(key);
+        var list = new Packet(Op.AgentLogin, Data: [11]);
+        CredentialBroker.BrokerLogin Session()
+        {
+            var login = new CredentialBroker.BrokerLogin(f.Broker, new(Guid.NewGuid(), target, f.Account.Revision));
+            Assert.True(login.Prepare().LoginAgent);
+            var host = Challenge(Guid.NewGuid(), target);
+            Assert.True(login.ObserveHost(host));
+            Assert.True(login.Approve(Approve(host)));
+            return login;
+        }
+        var first = Session();
+        Assert.Equal(5, (await first.Reply(list))[0]);
+        f.Answer = "disposable";
+        Assert.Equal(5, (await first.Reply(list))[0]);
+        Assert.Equal(1, f.Asks);
+        var second = Session();
+        Assert.Equal(12, (await second.Reply(list))[0]);
+        Assert.Equal(2, f.Asks);
+        Assert.Empty(Assert.Single(f.Broker.Account.State.Identities).Passphrase);
+        second.Ready();
+        Assert.Equal(5, (await second.Reply(list))[0]);
+        if (OperatingSystem.IsWindows())
+        {
+            var picker = f.Client.Call<AgentPicker>("forward.get", new RequestForwarding(target.Id));
+            Assert.Contains("unavailable", Assert.Single(picker.Keys).Fingerprint);
+            Assert.Throws<InvalidOperationException>(() =>
+                f.Client.Call<AgentPicker>("forward.get", new RequestForwarding(target.Id, Id())));
+        }
+    }
+
+    [Fact]
+    public async Task WslApprovalsRemainOneTimeAndIndependentFromWindows()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var f = new Fixture();
+        var key = Identity();
+        var target = f.Save(key);
+        var reviewed = Assert.Single(f.Client.Call<AgentIdentity[]>("agent.keys"));
+        var settings = new AgentSettings(false, true, [], [key.Id], new(),
+            Versions: new() { [key.Id] = reviewed.Version });
+        var pending = f.Ticket(target);
+        var enabled = f.Client.Call<AgentSettings>("agent.save", settings);
+        Assert.Throws<InvalidOperationException>(() => f.Broker.Redeem(pending));
+        Assert.Contains("wslpath", f.Client.Call<string>("wsl.install"));
+        Assert.Throws<InvalidOperationException>(() => f.Client.Call<string>("aliases", new ExportAliases(false, [target.Id])));
+        string file = f.Client.Call<string>("aliases", new ExportAliases(true, [target.Id]));
+        Assert.Contains("ForwardAgent no", await File.ReadAllTextAsync(file, Ct));
+        using var pipe = new NamedPipeClientStream(".", AgentEndpoint.PipeName(true), PipeDirection.InOut,
+            PipeOptions.CurrentUserOnly | PipeOptions.Asynchronous);
+        await pipe.ConnectAsync(5000, Ct);
+        await AgentEndpoint.Write(pipe, "/usr/bin/ssh"u8.ToArray(), Ct);
+        async Task<byte[]> Send(byte[] bytes)
+        {
+            await AgentEndpoint.Write(pipe, bytes, Ct);
+            return await AgentEndpoint.Read(pipe, AgentCodec.Limit, Ct);
+        }
+        f.Answer = new AgentCallerAnswer(true, 0, true);
+        Assert.Equal(12, (await Send([11]))[0]);
+        Assert.Equal(12, (await Send([11]))[0]);
+        Assert.Equal(2, f.Asks);
+        var blob = AgentCodec.Create([key], _ => key).Keys.Single().Blob;
+        Assert.Equal(14, (await Send(AgentCodecTests.Request(blob, 4)))[0]);
+        Assert.Equal(3, f.Asks);
+        Assert.Equal(5, (await Send(AgentCodecTests.Request([1, 2, 3], 4)))[0]);
+        Assert.Equal(3, f.Asks);
+        Assert.Null(f.Client.Call<AgentSettings>("agent.get").Policy.Rules);
+        f.Account.Edit(s => s.Upsert(key with { Name = "stale" }));
+        Assert.Throws<InvalidOperationException>(() => f.Client.Call<string>("aliases", new ExportAliases(true, [target.Id])));
+        f.Client.Call<AgentSettings>("agent.save", AgentSettings.Default with { Revision = enabled.Revision });
     }
 
     [Fact]

@@ -13,10 +13,18 @@ internal static class Program
     {
         try
         {
-            if (OperatingSystem.IsWindows() && args is ["--wsl-agent"]) return AgentWsl.RelayAsync().GetAwaiter().GetResult();
-            if (args is ["--worker" or "--desktop", var pipe, var pid] && int.TryParse(pid, out int parent))
+            if (args is ["--wsl-agent", ..])
             {
-                using var link = Link.Connect(pipe, parent);
+                if (!OperatingSystem.IsWindows() || args.Length != 1) return 2;
+                return AgentWsl.RelayAsync().GetAwaiter().GetResult();
+            }
+            // A malformed child launch must never activate a user's normal profile.
+            if (args is ["--worker" or "--desktop", ..])
+            {
+                if (args is not [_, var pipe, var pid] || !int.TryParse(pid, out int parent) || parent <= 0 ||
+                    !pipe.StartsWith("BoostSSH.", StringComparison.Ordinal) ||
+                    !Guid.TryParseExact(pipe.AsSpan("BoostSSH.".Length), "N", out _)) return 2;
+                using var link = Link.Connect(pipe, parent, Environment.ProcessPath!);
                 return args[0] == "--worker"
                     ? Worker.Run(link, Paths.Root).GetAwaiter().GetResult()
                     : Desktop(link, parent);

@@ -64,6 +64,11 @@ internal sealed partial class CredentialBroker : IDisposable
         Detach();
         channel = peer;
         locked = store.Get<LockCode>("pin") != null;
+        peer.Closed.Register(() =>
+        {
+            lock (gate)
+                if (channel == peer) Lock();
+        });
         peer.Listen(async (method, argument) =>
         {
             if (peer != channel) throw new UnauthorizedAccessException();
@@ -74,8 +79,9 @@ internal sealed partial class CredentialBroker : IDisposable
 
     internal void Detach()
     {
-        channel?.Dispose();
+        var current = channel;
         channel = null;
+        current?.Dispose();
         Lock();
     }
 
@@ -173,7 +179,11 @@ internal sealed partial class CredentialBroker : IDisposable
                 case "edit":
                     var edits = Read<EditBatch>();
                     CheckVersion(edits.Revision);
-                    Account.Edit(s => { foreach (var edit in edits.Changes) edit.Apply(s); });
+                    Account.Edit(s =>
+                    {
+                        foreach (var edit in edits.Changes) edit.Apply(s);
+                        ConfirmNewBindings(Account.State, s);
+                    });
                     break;
                 case "backup":
                     var file = Read<BackupRequest>();
@@ -213,6 +223,26 @@ internal sealed partial class CredentialBroker : IDisposable
             return View();
         }
         finally { serial.Release(); }
+    }
+
+    // A connection editor can retain an existing login without seeing it.
+    // A destination change for that login needs an independent broker prompt.
+    private void ConfirmNewBindings(SyncState previous, SyncState next)
+    {
+        var saved = previous.Identities.Where(i => i.Password.Length > 0 || i.PrivateKey.Length > 0)
+            .ToDictionary(i => i.Id);
+        if (saved.Count == 0) return;
+        var old = previous.Connections.ToDictionary(c => c.Id);
+        foreach (var target in next.Connections)
+        {
+            if (target.IdentityId is not { } id || !saved.TryGetValue(id, out var identity)) continue;
+            bool unchanged = old.TryGetValue(target.Id, out var before) && before.Host == target.Host
+                && before.Port == target.Port && before.Protocol == target.Protocol && before.IdentityId == id
+                && before.Username == target.Username && before.ViaId == target.ViaId;
+            if (!unchanged && !Confirm("Use the saved login “" + AgentPrompt.Display(identity.Name) +
+                "” for this destination?\n\n" + AgentPrompt.Display(ConnectionAddress.Format(target.Protocol,
+                    target.Username, target.Host, target.Port)))) throw new OperationCanceledException();
+        }
     }
 
     private async Task<Transcripts.TranscriptDrive.Outcome> Transfer(TransferRequest request)

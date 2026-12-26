@@ -19,9 +19,11 @@ internal sealed record ForwardGrant(string Connection, string Host, int Port, st
 }
 
 internal sealed record AgentSettings(bool Windows, bool Wsl, string[] Keys, string[] WslKeys,
-    AgentCallerPolicy Policy, Dictionary<string, string>? Versions = null, long Revision = 0)
+    AgentCallerPolicy Policy, Dictionary<string, string>? Versions = null, long Revision = 0,
+    bool KeepInTray = false)
 {
     internal static AgentSettings Default { get; } = new(false, false, [], [], new());
+    internal bool WantsTray() => KeepInTray && (Windows || Wsl);
     internal const string WslConflict = "These application rules block WSL. Turn off WSL or choose Ask about unknown applications and clear the Windows restrictions.";
     internal static bool AllowsWsl(AgentCallerPolicy policy) =>
         policy.Mode is AgentCallerMode.Prompt or AgentCallerMode.Off &&
@@ -92,6 +94,7 @@ internal sealed partial class CredentialBroker
             {
                 next = next with { Versions = versions, Revision = next.Revision + 1 };
                 store.Set("ssh-agent", next);
+                tickets.Clear();
                 shells.Revoke();
             }
             localKeys = native;
@@ -227,6 +230,7 @@ internal sealed partial class CredentialBroker
         lock (gate)
         {
             RequireUnlocked();
+            tickets.Clear();
             if (input.Choice.Mode == AgentMode.Off) { store.Remove(PolicyKey + id); policies.Remove(id); }
             else { store.Set(PolicyKey + id, input); policies[id] = input; }
         }
@@ -275,7 +279,9 @@ internal sealed partial class CredentialBroker
             case "aliases":
                 var export = data.Deserialize<ExportAliases>()!;
                 return AgentEndpoint.Export(Path.Combine(Paths.Root, "agent"),
-                    Account.State.Connections.Where(x => export.Connections.Contains(x.Id)),
+                    Account.State.Connections.Where(x => export.Connections.Contains(x.Id)
+                        && !Account.State.BlockedConnections.Contains(x.Id) && x.IdentityId is { } id
+                        && settings.Versions?.GetValueOrDefault(id) == VersionOf(id)),
                     (export.Wsl ? linuxKeys : localKeys) ?? throw new InvalidOperationException("Enable the agent first."), export.Wsl);
             case "forward.get":
                 var request = data.Deserialize<RequestForwarding>()!;

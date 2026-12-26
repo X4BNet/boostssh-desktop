@@ -7,6 +7,12 @@ namespace BoostSSH;
 
 internal sealed partial class AgentEndpoint
 {
+    internal static string Alias(SyncedConnection item)
+    {
+        var label = string.IsNullOrWhiteSpace(item.Name) ? item.Host : item.Name;
+        return string.Concat(label.Select(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' ? c : '-')).Trim('-');
+    }
+
     // Only an explicitly opted-in subset is exported. Routing and login policy stay in
     // BoostSSH. Avoid silently turning a routed connection into a direct SSH connection.
     internal static string Export(string directory, IEnumerable<SyncedConnection> connections,
@@ -30,8 +36,7 @@ internal sealed partial class AgentEndpoint
                 continue;
             if (!Safe(item.Host, ".-_:") || !Safe(item.Username, "._-@") || item.Port is < 1 or > 65535)
                 throw new InvalidOperationException("Check the SSH host, port and login before exporting aliases.");
-            var label = string.IsNullOrWhiteSpace(item.Name) ? item.Host : item.Name;
-            var alias = string.Concat(label.Select(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' ? c : '-')).Trim('-');
+            var alias = Alias(item);
             if (alias.Length is 0 or > 128 || !aliases.Add(alias))
                 throw new InvalidOperationException("Use distinct SSH connection names containing letters or numbers.");
             string file = "key-" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(key.Blob)) + ".pub";

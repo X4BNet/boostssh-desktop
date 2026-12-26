@@ -105,7 +105,10 @@ internal sealed partial class Account
 
 internal sealed partial class App
 {
-    private async Task<object?> FromBroker(string op, JsonElement payload)
+    private IReadOnlyList<Window> AvailableOwners => lifetime?.Windows ??
+        (launcher == null ? Array.Empty<Window>() : new[] { launcher });
+
+    internal async Task<object?> FromBroker(string op, JsonElement payload)
     {
         if (op == "vaults")
         {
@@ -121,7 +124,7 @@ internal sealed partial class App
         {
             string name = payload.GetString()!;
             return await Dispatcher.UIThread.InvokeAsync(async () =>
-                unlocking == null && lifetime.Windows.LastOrDefault() is { } owner
+                unlocking == null && AvailableOwners.LastOrDefault() is { } owner
                     ? await Ui.Ask(owner, name, "Private key passphrase", true) : null);
         }
         if (op != "approve") throw new InvalidDataException();
@@ -129,7 +132,8 @@ internal sealed partial class App
         return await Dispatcher.UIThread.InvokeAsync(async () =>
         {
             if (quitting || unlocking != null || Control == null) return new AgentCallerAnswer();
-            Window? owner = lifetime.Windows.LastOrDefault(w => w.IsActive) ?? launcher ?? lifetime.Windows.FirstOrDefault();
+            if (agentTray != null && AvailableOwners.Count == 0) ShowLauncher();
+            Window? owner = AvailableOwners.LastOrDefault(w => w.IsActive) ?? launcher ?? AvailableOwners.FirstOrDefault();
             if (owner == null) return new AgentCallerAnswer();
             owner.Activate();
             var answer = await AgentPrompt.Ask(owner, request, Control.Closed);
