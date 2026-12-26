@@ -8,21 +8,25 @@ if [[ ${BOOSTSSH_TEST_KEYRING:-} != 1 || ! ${DISPLAY:-} =~ ^:[0-9]+$ ]] ||
     exit 2
 fi
 archive=${1:?Specify the packaged Linux tarball}
-work=$(mktemp -d)
+umask 077
+work=$(mktemp -d /tmp/boostssh-smoke.XXXXXXXX)
 app=$work/BoostSSH
 export BOOSTSSH_DATA_DIR=$work/profile
 
 cleanup() {
     local result=$?
     if (( result != 0 )); then
-        xwininfo -root -tree >&2 || true
+        xwininfo -root -tree | grep -E 'BoostSSH|bash|Openbox' >&2 || true
         if [[ -f "$BOOSTSSH_DATA_DIR/startup.log" ]]; then cat "$BOOSTSSH_DATA_DIR/startup.log" >&2; fi
     fi
     # setsid gives this supervisor and its children a private process group.
-    if [[ -n ${supervisor:-} && $(readlink "/proc/$supervisor/exe") == "$app" ]]; then
+    if [[ -n ${supervisor:-} && $(readlink "/proc/$supervisor/exe") == "$app" &&
+          $(ps -o pgid= -p "$supervisor" | tr -d ' ') == "$supervisor" ]]; then
         kill -TERM -- "-$supervisor" 2>/dev/null || true
     fi
-    if [[ -n ${wm:-} ]]; then kill "$wm" 2>/dev/null || true; fi
+    if [[ -n ${wm:-} && $(ps -o ppid= -p "$wm" | tr -d ' ') == "$$" ]]; then
+        kill "$wm" 2>/dev/null || true
+    fi
     rm -rf -- "$work"
 }
 trap cleanup EXIT
@@ -37,7 +41,7 @@ wait_for() {
 
 window() {
     local -a matches
-    mapfile -t matches < <(xdotool search --onlyvisible --name "$1")
+    mapfile -t matches < <(xdotool search --onlyvisible --name "$1" 2>/dev/null)
     (( ${#matches[@]} == 1 )) || return 1
     current=${matches[0]}
 }
@@ -88,6 +92,7 @@ xdotool key --delay 100 shift+Tab alt+Down Home Down Down Return Return
 activate '^bash .*BoostSSH$'
 wait_for child --worker .Worker
 worker=$child_pid
+wait_for pgrep -P "$worker" -x bash >/dev/null
 type_command 'proof=reattached; echo $$ > "$BOOSTSSH_DATA_DIR/before"'
 wait_for test -s "$BOOSTSSH_DATA_DIR/before"
 read -r shell < "$BOOSTSSH_DATA_DIR/before"
@@ -97,7 +102,7 @@ echo "PASS packaged desktop and Bash PTY"
 # Close only the launcher. Relaunching must reactivate the existing supervisor.
 activate '^BoostSSH$'
 xdotool key alt+F4
-no_launcher() { ! xdotool search --onlyvisible --name '^BoostSSH$' >/dev/null; }
+no_launcher() { ! xwininfo -id "$current" >/dev/null 2>&1; }
 wait_for no_launcher
 timeout 15s "$app"
 activate '^BoostSSH$'
