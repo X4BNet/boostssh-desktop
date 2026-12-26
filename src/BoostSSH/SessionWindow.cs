@@ -198,6 +198,7 @@ internal sealed partial class SessionWindow : Window
         surface.Content = s.View;
         FitTabs();
         UpdateTitle();
+        app.Launcher?.UpdateTarget();
         if (IsVisible) Dispatcher.UIThread.Post(() =>
         {
             if (active != s || ContextMenu?.IsOpen == true) return;

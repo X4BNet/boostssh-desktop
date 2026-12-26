@@ -357,7 +357,9 @@ internal sealed partial class Launcher : Window
 
     private async void OpenSelected()
     {
-        if (Selected is { } p) await Connect(p);
+        // Keyboard and double-click activation obey the same state as Connect.
+        if (Selected is { } p && rowButtons.TryGetValue(p.Id, out var button) && button.IsEnabled)
+            await Connect(p);
     }
 
     private async Task Connect(SyncedConnection p, bool quick = false)
