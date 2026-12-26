@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace BoostSSH.Kubernetes;
 
@@ -80,18 +81,26 @@ internal static class VersionProbe
         finally { CryptographicOperations.ZeroMemory(key); }
     }
 
+    private sealed record ServerVersion(
+        [property: JsonPropertyName("major")] string? Major,
+        [property: JsonPropertyName("minor")] string? Minor);
+
     internal static async Task<Release> RequestAsync(HttpClient client, ClusterContext context, CancellationToken token)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, context.Server + "/version");
         if (context.Token != null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", context.Token);
         using var response = await client.SendAsync(request, token);
         response.EnsureSuccessStatusCode();
-        using var version = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(token));
-        var root = version.RootElement;
-        string minor = root.GetProperty("minor").GetString()!;
+        const string invalid = "Unable to detect the Kubernetes version. Choose a client version manually.";
+        ServerVersion? version;
+        try { version = JsonSerializer.Deserialize<ServerVersion>(await response.Content.ReadAsByteArrayAsync(token)); }
+        catch (JsonException) { throw new InvalidDataException(invalid); }
+        if (version?.Minor is not { } minor || !int.TryParse(version.Major, out int major))
+            throw new InvalidDataException(invalid);
         int digits = 0;
         while (digits < minor.Length && char.IsAsciiDigit(minor[digits])) digits++;
-        return Release.Closest(int.Parse(root.GetProperty("major").GetString()!), int.Parse(minor.AsSpan(0, digits)));
+        if (!int.TryParse(minor.AsSpan(0, digits), out int number)) throw new InvalidDataException(invalid);
+        return Release.Closest(major, number);
     }
 }
 
@@ -247,7 +256,11 @@ internal static class ClusterActions
             result.Append(chunk, 0, keep);
             truncated |= keep < read; // Keep draining both pipes to avoid blocking the child.
         }
-        if (truncated) result.AppendLine().Append("[Output truncated]");
+        if (truncated)
+        {
+            if (char.IsHighSurrogate(result[^1])) result.Length--;
+            result.AppendLine().Append("[Output truncated]");
+        }
         return result.ToString();
     }
 }
