@@ -1,4 +1,5 @@
 """Merge Coverlet JSON by branch identity for one build. Reject incomplete measurements."""
+import argparse
 import hashlib
 import json
 import sys
@@ -28,6 +29,11 @@ def collect(reports, required):
             check(library in required, f"Unexpected module {library}")
             inventory = set()
             for document, classes in documents.items():
+                # Coverlet uses an absolute PDB source path. Match the same
+                # repository document on both runners, never just its basename.
+                document = document.replace('\\', '/')
+                if '/src/' in document:
+                    document = 'src/' + document.rsplit('/src/', 1)[1]
                 for name, methods in classes.items():
                     for method, data in methods.items():
                         prefix = (library, document, name, method)
@@ -43,15 +49,14 @@ def collect(reports, required):
     return branches, lines
 
 
-def main():
-    out = ROOT / 'artifacts' / 'coverage'
-    suites = sorted((ROOT / 'tests').glob('*.Tests/*.csproj'))
-    modules = {p.stem + '.dll' for p in (ROOT / 'src').glob('*/*.csproj')}
+def suite_reports(out, suites, modules, verify_binaries):
     reports = []
     for suite in suites:
         found = list((out / suite.stem).glob('*/coverage.json'))
         check(len(found) == 1, f"Expected one report for {suite.stem}, found {len(found)}")
         reports += found
+        if not verify_binaries:
+            continue
         testbin = suite.parent / 'bin/qa/Release/net10.0'
         for library in modules:
             binary = testbin / library
@@ -59,6 +64,26 @@ def main():
                 built = ROOT / 'src' / library[:-4] / 'bin/qa/Release/net10.0' / library
                 check(hashlib.sha256(binary.read_bytes()).digest() == hashlib.sha256(built.read_bytes()).digest(),
                       f"Different production binary {binary}")
+    return reports
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--collect-only', action='store_true',
+                      help='Validate the local build and its reports before uploading to the joint CI gate.')
+    mode.add_argument('--combine', type=Path, nargs=2, metavar=('WINDOWS', 'LINUX'),
+                      help='Combine two complete, validated sets of reports from the same checkout.')
+    args = parser.parse_args()
+    out = ROOT / 'artifacts' / 'coverage'
+    suites = sorted((ROOT / 'tests').glob('*.Tests/*.csproj'))
+    modules = {p.stem + '.dll' for p in (ROOT / 'src').glob('*/*.csproj')}
+    if args.combine:
+        out.mkdir(parents=True, exist_ok=True)
+        reports = [report for folder in args.combine
+                   for report in suite_reports(folder, suites, modules, False)]
+    else:
+        reports = suite_reports(out, suites, modules, True)
     branches, lines = collect(reports, modules)
     for module in sorted(modules):
         counts = [hit for key, hit in branches.items() if key[0] == module]
@@ -68,7 +93,7 @@ def main():
     (out / 'uncovered.txt').write_text('\n'.join(str(k) for k, hit in branches.items() if not hit), encoding='utf-8')
     (out / 'totals.json').write_text(json.dumps(dict(covered=hits, total=total, lineCovered=sum(lines.values()),
                                                 lineTotal=len(lines), passed=passes(hits, total))))
-    return 0 if passes(hits, total) else 1
+    return 0 if args.collect_only or passes(hits, total) else 1
 
 
 if __name__ == '__main__':

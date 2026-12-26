@@ -34,3 +34,20 @@ class BranchGate(unittest.TestCase):
             b.write_text('{}')
             with self.assertRaises(ValueError):
                 gate.collect([a,b],{'prod'})
+
+    def test_cross_platform_inventory(self):
+        with TemporaryDirectory() as tmp:
+            reports = []
+            for name, source, hits in [('windows', r'C:\repo\src\app\Shell.cs', 0),
+                                       ('linux', '/user/src/repo/src/app/Shell.cs', 1)]:
+                report = Path(tmp) / name
+                branch = dict(Offset=1, EndOffset=2, Path=0, Ordinal=0, Hits=hits)
+                method = dict(Lines={'8':hits}, Branches=[branch])
+                report.write_text(json.dumps({'app':{source:{'Type':{'Run':method}}}}))
+                reports.append(report)
+            branches, lines = gate.collect(reports, {'app'})
+            self.assertEqual(list(branches.values()), [True])
+            self.assertEqual(list(lines.values()), [True])
+            report.write_text(report.read_text().replace('Shell.cs', 'Other.cs'))
+            with self.assertRaisesRegex(ValueError, 'Inconsistent symbols'):
+                gate.collect(reports, {'app'})
