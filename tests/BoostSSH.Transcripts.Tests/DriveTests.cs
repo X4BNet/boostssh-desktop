@@ -9,7 +9,7 @@ internal sealed class FakeDrive : HttpMessageHandler
     internal Dictionary<string, byte[]> Content { get; } = [];
     internal List<object> Items { get; } = [];
     internal bool Incomplete, Repeat;
-    internal bool Null;
+    internal bool Null, LostReceipt;
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
     {
@@ -36,6 +36,7 @@ internal sealed class FakeDrive : HttpMessageHandler
             string id = "mock-id_" + Items.Count;
             Content[id] = bytes.ToArray();
             Items.Insert(0, new { id, appProperties = props });
+            if (LostReceipt) return Response("{}"u8.ToArray());
             return Response(JsonSerializer.SerializeToUtf8Bytes(new { id }));
         }
         if (uri.AbsolutePath == "/drive/v3/files")
@@ -60,6 +61,25 @@ internal sealed class FakeDrive : HttpMessageHandler
 
 public sealed class DriveTests
 {
+    [Fact]
+    public async Task UploadRequiresAReceiptAndReconcilesUnconfirmedPartsOnRetry()
+    {
+        using var folder = new Folder();
+        using var db = folder.Open();
+        using var fake = new FakeDrive { LostReceipt = true };
+        using var http = new HttpClient(fake);
+        var drive = new TranscriptDrive(http);
+        var token = TestContext.Current.CancellationToken;
+        db.Configure(true, 30, false, "");
+        using (var writer = TranscriptWriter.Open(folder.Root, "host", "")!) writer.Append("recorded"u8);
+        var session = Assert.Single(db.List());
+        await Assert.ThrowsAsync<InvalidDataException>(() => drive.UploadAsync(db, session.Id, token));
+        Assert.Single(fake.Items);
+        fake.LostReceipt = false;
+        Assert.Equal(new TranscriptDrive.Outcome(1, 0), await drive.UploadAsync(db, session.Id, token));
+        Assert.Equal(2, fake.Items.Count);
+    }
+
     [Fact]
     public async Task MissingMetadataDoesNotPreventRestoringOtherRecordings()
     {
