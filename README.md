@@ -8,9 +8,15 @@ BoostSSH is a desktop SSH client with a quick-connect field, a saved address boo
 | Windows ARM64 | Cross-compiled only. Untested. | [Windows CI](.github/workflows/windows.yml) |
 | Linux x64 | Desktop preview with SSH, SFTP, local shells and recovery. [Installation and requirements](docs/linux.md). | [Linux CI](.github/workflows/linux.yml) |
 
+## Download
+
+Choose a version or a `git-<commit>` preview from [Releases](https://github.com/X4BNet/boostssh-desktop/releases). Download `BoostSSH-win-x64.exe` for Windows or `BoostSSH-linux-x64.tar.gz` for Linux. The separate Windows ARM64 build is untested.
+
+These builds are unsigned. Compare the SHA-256 hash of your download with `SHA256SUMS`. Keep `BoostSSH-notices.zip` with the Windows executable. The Linux archive includes its notices.
+
 ## Connect
 
-1. Start `BoostSSH.exe` on Windows or `./BoostSSH` on Linux. Enter an SSH destination such as `sam@build.example:2222` and press Enter. Choose **Save…** to keep it for later.
+1. Start the downloaded EXE on Windows or `./BoostSSH` on Linux. Enter an SSH destination such as `sam@build.example:2222` and press Enter. Choose **Save…** to keep it for later.
 2. Check the server fingerprint against a trusted source before accepting a new host key.
 3. Right-click the terminal or press **Shift+F10** for files, local port forwarding, snippets and session controls. Connections open in separate windows by default. Use **Move to window** to combine terminals, or turn on tabs in **Settings**.
 

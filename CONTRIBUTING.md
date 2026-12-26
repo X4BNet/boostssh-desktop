@@ -63,6 +63,18 @@ $env:BOOSTSSH_DATA_DIR = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid()
 
 For local Google Drive testing only, point `BOOSTSSH_GOOGLE_CLIENT` at a desktop OAuth configuration outside the checkout. For two-device tests both test clients need the same Google project and account. Release maintainers can supply `-GoogleDesktopClient` to [Publish.ps1](scripts/Publish.ps1) for an authorized BoostSSH desktop client. The package embeds the desktop client ID and client secret. Both can be recovered from the executable. Never supply a service account, user token or vault recovery key for publication. Omit the option for ordinary builds.
 
+## Automatic releases
+
+The [desktop workflow](.github/workflows/windows.yml) packages the tested artifacts once the baseline checks, Windows and Linux builds, x64 tests and 90% coverage gate pass. Pull requests and manual workflow runs exercise packaging without publishing.
+
+- A push to `main` creates a `git-<full commit SHA>` prerelease unless the commit already has a version tag. Previews leave the latest stable release in place.
+- Push a version tag such as `v1.2.3` or `1.2.3` to release that commit. A suffix such as `-rc.1` creates a prerelease. Complete the checklist below before tagging.
+- Publishing a versioned release in GitHub also triggers the workflow. It fills in missing downloads and preserves the title, notes, existing files and publication state of a manually prepared release.
+
+CI creates new releases as drafts and verifies all five uploads against GitHub's SHA-256 digests before publishing. If an upload fails, rerun the failed job. CI can replace partial files in its own draft. If an existing checksum file conflicts with the downloads, investigate the discrepancy before retrying.
+
+To check all downloads locally, put both Windows executables, the Linux archive, `BoostSSH-notices.zip` and `SHA256SUMS` in one directory and run `sha256sum --check SHA256SUMS` there.
+
 ## Release checklist
 
 - Verify [Windows](.github/workflows/windows.yml) and [Linux](.github/workflows/linux.yml) CI at the exact commit. Build from a clean checkout using only documented inputs. Confirm contract pins and the current [feature map](design/Parity.md).

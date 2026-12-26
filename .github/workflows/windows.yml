@@ -3,6 +3,9 @@ name: Desktop builds and tests
 on:
   push:
     branches: [main]
+    tags: ['v[0-9]*', '[0-9]*']
+  release:
+    types: [published]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -15,8 +18,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: desktop-${{ github.ref }}
-  cancel-in-progress: true
+  # Keep each main push, serialize tag and release events, cancel stale PR runs.
+  group: desktop-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   linux:
@@ -113,6 +117,53 @@ jobs:
           name: Combined-coverage
           path: artifacts/coverage/
           if-no-files-found: error
+
+  package:
+    name: Prepare downloads
+    needs: [baseline, coverage]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: BoostSSH-*
+          path: builds
+      - run: python3 -B scripts/release_assets.py builds downloads
+      - run: sha256sum --check SHA256SUMS
+        working-directory: downloads
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Desktop-downloads
+          path: downloads/
+          if-no-files-found: error
+          retention-days: 1
+
+  release:
+    name: Publish verified downloads
+    needs: package
+    if: >-
+      (github.event_name == 'push' && !github.event.deleted) ||
+      (github.event_name == 'release' && !startsWith(github.event.release.tag_name, 'git-'))
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: Desktop-downloads
+          path: downloads
+      - run: sha256sum --check SHA256SUMS
+        working-directory: downloads
+      - name: Upload to the matching release
+        run: python3 -B scripts/release.py downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
 
   interactive:
     if: github.event_name == 'workflow_dispatch' && inputs.interactive && github.ref == 'refs/heads/main'
