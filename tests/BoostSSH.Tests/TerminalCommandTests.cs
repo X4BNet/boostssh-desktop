@@ -41,6 +41,33 @@ public sealed class TerminalCommandTests
         Pump();
     }
 
+    [AvaloniaFact]
+    public async Task SyncedBackspaceAppliesOnAttachAndUpdatesDuringTheSession()
+    {
+        using var d = new WindowTests.Desktop();
+        d.Account.Edit(s => s.SetPreference("terminal:backspace", "8"));
+        var session = d.Attach(Guid.NewGuid());
+        async Task CheckByte(Session active, byte expected)
+        {
+            active.View.Focus();
+            Pump();
+            active.Window.KeyPress(Key.Back, RawInputModifiers.None, PhysicalKey.Backspace, null);
+            active.Window.KeyRelease(Key.Back, RawInputModifiers.None, PhysicalKey.Backspace, null);
+            var sent = await d.Read(Op.Input);
+            Assert.Equal(active.Id, sent.Id);
+            Assert.Equal(new[] { expected }, sent.Data);
+        }
+        await CheckByte(session, 8);
+        d.Account.Edit(s => s.SetPreference("terminal:backspace", "127"));
+        await CheckByte(session, 127);
+        d.Account.Edit(s => s.SetPreference("terminal:backspace", "8"));
+        await CheckByte(session, 8);
+        var recovered = d.Attach(Guid.NewGuid());
+        await CheckByte(recovered, 8);
+        d.Account.Edit(s => s.SetPreference("terminal:backspace", "legacy"));
+        await CheckByte(recovered, 127);
+    }
+
     [Fact]
     public void RecoveryHeaderHasOnlyDisplayFields()
     {

@@ -99,8 +99,8 @@ internal sealed partial class App : Application
         Store = profiles;
         Account = new Account(Store);
         Options = Store.Get<Preferences>("options") ?? new();
-        ApplyTheme();
-        Account.Changed += ApplyTheme;
+        ApplySyncedPreferences();
+        Account.Changed += ApplySyncedPreferences;
         Account.Changed += RefreshArtwork;
     }
 
@@ -109,8 +109,12 @@ internal sealed partial class App : Application
         foreach (var window in Windows.Values) window.RefreshArtwork();
     }
 
-    private void ApplyTheme()
+    internal int BackspaceCharacter { get; private set; } = 127;
+
+    private void ApplySyncedPreferences()
     {
+        BackspaceCharacter = Account.State.GetPreference("terminal:backspace") == "8" ? 8 : 127;
+        foreach (var session in live.Values) session.View.BackspaceCharacter = BackspaceCharacter;
         var theme = Account.State.GetPreference("theme:dark");
         Options = Options with { Dark = theme == null ? Options.Dark : theme == "true" };
         RequestedThemeVariant = Options.Dark ? ThemeVariant.Dark : ThemeVariant.Light;
@@ -121,7 +125,7 @@ internal sealed partial class App : Application
         if (options.Dark != Options.Dark) Account.Edit(s => s.SetPreference("theme:dark", options.Dark ? "true" : "false"));
         Store.Set("options", options);
         Options = options;
-        ApplyTheme();
+        ApplySyncedPreferences();
         foreach (var s in live.Values) s.View.FontSize = Options.Font;
         foreach (var window in Windows.Values) window.FitTabs();
     }

@@ -30,7 +30,10 @@ internal sealed partial class Session
         Address = address;
         Id = id;
         Name = string.IsNullOrWhiteSpace(name) ? address?.Endpoint ?? "Terminal" : name;
-        View = new TerminalControl { FontSize = app.Options.Font, TerminalType = "xterm" };
+        View = new TerminalControl
+        {
+            FontSize = app.Options.Font, TerminalType = "xterm", BackspaceCharacter = app.BackspaceCharacter
+        };
         View.LinkRequested += async uri =>
         {
             if (uri.Scheme is not ("http" or "https") || await Choose(Window, "Open link", uri.AbsoluteUri, "Open", "Cancel") != "Open") return;
