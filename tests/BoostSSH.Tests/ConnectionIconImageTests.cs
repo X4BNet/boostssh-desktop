@@ -19,6 +19,43 @@ public sealed class ConnectionIconImageTests
         return data.ToArray();
     }
 
+    [Theory]
+    [InlineData(SKEncodedOrigin.TopLeft, "RGBY")]
+    [InlineData(SKEncodedOrigin.TopRight, "GRYB")]
+    [InlineData(SKEncodedOrigin.BottomRight, "YBGR")]
+    [InlineData(SKEncodedOrigin.BottomLeft, "BYRG")]
+    [InlineData(SKEncodedOrigin.LeftTop, "RBGY")]
+    [InlineData(SKEncodedOrigin.RightTop, "BRYG")]
+    [InlineData(SKEncodedOrigin.RightBottom, "YGBR")]
+    [InlineData(SKEncodedOrigin.LeftBottom, "GYRB")]
+    public void ImportAppliesPhotoOrientationBeforeDiscardingMetadata(SKEncodedOrigin origin, string quadrants)
+    {
+        using var photo = new SKBitmap(80, 40);
+        photo.Erase(SKColors.Red);
+        photo.Erase(SKColors.Lime, new SKRectI(40, 0, 80, 20));
+        photo.Erase(SKColors.Blue, new SKRectI(0, 20, 40, 40));
+        photo.Erase(SKColors.Yellow, new SKRectI(40, 20, 80, 40));
+        using var encoded = photo.Encode(SKEncodedImageFormat.Jpeg, 100);
+        byte[] jpeg = encoded.ToArray();
+        // APP1 with one big-endian EXIF Orientation (0x0112) entry.
+        var exif = Convert.FromHexString($"FFE100224578696600004D4D002A0000000800010112000300000001{(int)origin:X4}000000000000");
+        using var input = new MemoryStream([.. jpeg[..2], .. exif, .. jpeg[2..]]);
+        var symbol = ConnectionIconImage.Import(input);
+        using var icon = SKBitmap.Decode(Convert.FromBase64String(symbol[ConnectionIconImage.Prefix.Length..]));
+        bool portrait = origin >= SKEncodedOrigin.LeftTop;
+        Assert.Equal(portrait, icon.GetPixel(32, 5).Alpha == 255);
+        Assert.Equal(!portrait, icon.GetPixel(5, 32).Alpha == 255);
+        // Use color thresholds because JPEG is lossy.
+        static char Color(SKColor c) => (c.Red > 127, c.Green > 127, c.Blue > 127) switch
+        {
+            (true, false, false) => 'R', (false, true, false) => 'G',
+            (false, false, true) => 'B', (true, true, false) => 'Y',
+            _ => '?'
+        };
+        Assert.Equal(quadrants, new string([Color(icon.GetPixel(20, 20)), Color(icon.GetPixel(44, 20)),
+            Color(icon.GetPixel(20, 44)), Color(icon.GetPixel(44, 44))]));
+    }
+
     [Fact]
     public void ImportRetainsAspectTransparencyAndBadgeThroughBackup()
     {

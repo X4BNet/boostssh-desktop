@@ -120,7 +120,20 @@ internal static class ConnectionIconImage
         canvas.Clear(SKColors.Transparent);
         float scale = (float)Size / edge;
         float width = source.Width * scale, height = source.Height * scale;
-        var target = SKRect.Create((Size - width) / 2, (Size - height) / 2, width, height);
+        // GetPixels returns the stored pixels. Apply the camera's orientation
+        // around the center of the square before encoding a metadata-free PNG.
+        canvas.Translate(Size / 2f, Size / 2f);
+        switch (codec.EncodedOrigin)
+        {
+            case SKEncodedOrigin.TopRight: canvas.Scale(-1, 1); break;
+            case SKEncodedOrigin.BottomRight: canvas.RotateDegrees(180); break;
+            case SKEncodedOrigin.BottomLeft: canvas.Scale(1, -1); break;
+            case SKEncodedOrigin.LeftTop: canvas.RotateDegrees(90); canvas.Scale(1, -1); break;
+            case SKEncodedOrigin.RightTop: canvas.RotateDegrees(90); break;
+            case SKEncodedOrigin.RightBottom: canvas.RotateDegrees(90); canvas.Scale(-1, 1); break;
+            case SKEncodedOrigin.LeftBottom: canvas.RotateDegrees(-90); break;
+        }
+        var target = SKRect.Create(-width / 2, -height / 2, width, height);
         canvas.DrawImage(original, target, new SKSamplingOptions(SKFilterMode.Linear));
         using var image = SKImage.FromBitmap(icon);
         using var png = image.Encode(SKEncodedImageFormat.Png, 100);
