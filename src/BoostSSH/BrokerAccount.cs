@@ -45,7 +45,14 @@ internal sealed partial class Account
         }
         else Status = "Syncing encrypted configuration…";
         Changed?.Invoke();
-        try { Update(await Broker!.Request<AccountView>("sync", new SyncRequest(interactive, choose != null, code))); }
+        try
+        {
+            var result = await Broker!.Request<AccountView>("sync", new SyncRequest(interactive, choose != null, code));
+            // The window owns the pending edit timer. Cancel it before Update
+            // can notify listeners and schedule another edit.
+            if (result.Linked && result.Revision >= Revision) delay?.Cancel();
+            Update(result);
+        }
         catch { RefreshBroker(); throw; }
         finally
         {

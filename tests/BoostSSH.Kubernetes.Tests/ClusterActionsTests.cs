@@ -150,6 +150,36 @@ public sealed class ClusterActionsTests
         Assert.False(Directory.Exists(abandoned));
     }
 
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("not JSON")]
+    [InlineData("""{"major":"1","minor":null}""")]
+    [InlineData("""{"major":"1","minor":"99999999999999"}""")]
+    [InlineData("""{"major":"1","minor":"unknown"}""")]
+    [InlineData("""{"major":1,"minor":"35"}""")]
+    public async Task InvalidVersionSuggestsSelectingAClient(string body)
+    {
+        using var client = new HttpClient(new SimulatedHttp(_ => new(HttpStatusCode.OK)
+        {
+            Content = new StringContent(body)
+        }));
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            VersionProbe.RequestAsync(client, KubeConfigTests.Profile().Selected, TestContext.Current.CancellationToken));
+        Assert.Contains("client version", error.Message);
+    }
+
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    public async Task OutputLimitKeepsWholeUnicodeCharacters(int remaining, bool truncated)
+    {
+        string prefix = new('x', 256 * 1024 - remaining);
+        using var text = new StringReader(prefix + "🙂");
+        var output = await ClusterActions.ReadBounded(text, TestContext.Current.CancellationToken);
+        Assert.Equal(prefix + (truncated ? Environment.NewLine + "[Output truncated]" : "🙂"), output);
+        Assert.Equal(-1, text.Read());
+    }
+
     [Fact]
     public async Task OutputIsDrainedAndBounded()
     {

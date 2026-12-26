@@ -261,7 +261,7 @@ public sealed partial class SyncState
         CheckReference("Snippet", connection.SnippetId);
         CheckReference("ConnectionGroup", connection.GroupId);
         if (BlockedConnections.Contains(connection.Id)) throw PendingReview();
-        if (!ValidRoute(connection.Id, connection.Protocol, connection.ViaId))
+        if (!ValidRoute(connection.Id, connection.Protocol, connection.ViaId, checkDependents: true))
             throw new ArgumentException("Invalid SSH jump route.");
         if (type != 0 && (Snapshot.Rows("Connection").Any(r => r.Get("via") == connection.Id)
             || Snapshot.Rows("PortForward").Any(r => r.Get("connection") == connection.Id)))
@@ -331,14 +331,35 @@ public sealed partial class SyncState
         Tombstone("PortForward:" + id);
     }
 
+    private List<string> ConnectionDeletionKeys(string id)
+    {
+        List<string> keys = ["Connection:" + id, .. ConnectionIconRecords(id)];
+        foreach (string child in new[] { "ConnectionIdentity", "ConnectionGroupMembership", "PortForward" })
+            keys.AddRange(Snapshot.Rows(child).Where(r => r.Get("connection") == id).Select(r => child + ":" + r.Id));
+        return keys;
+    }
+
+    // Deletion also removes Android-only memberships, secondary logins, and
+    // non-local forwards that aren't all visible in the desktop editor.
+    public bool SameConnectionForDeletion(SyncState other, string id)
+    {
+        if (VaultId != other.VaultId) return false;
+        var keys = ConnectionDeletionKeys(id);
+        if (!keys.ToHashSet().SetEquals(other.ConnectionDeletionKeys(id))) return false;
+        return keys.All(key =>
+        {
+            var original = Snapshot.Get(key);
+            var current = other.Snapshot.Get(key);
+            return original == null ? current == null : current != null && original.SameValues(current);
+        });
+    }
+
     public void DeleteConnection(string id)
     {
         Capture?.Invoke(new RecordRemoval("connection", id));
         if (Snapshot.Rows("Connection").Any(r => r.Get("via") == id))
             throw new InvalidOperationException("Remove dependent jump routes first.");
-        List<string> keys = ["Connection:" + id, .. ConnectionIconRecords(id)];
-        foreach (string child in new[] { "ConnectionIdentity", "ConnectionGroupMembership", "PortForward" })
-            keys.AddRange(Snapshot.Rows(child).Where(r => r.Get("connection") == id).Select(r => child + ":" + r.Id));
+        var keys = ConnectionDeletionKeys(id);
         foreach (var key in keys) CheckEditable(key);
         foreach (var key in keys) Tombstone(key);
         foreach (var (key, row) in Data.DeviceRows.ToArray())
@@ -366,18 +387,28 @@ public sealed partial class SyncState
 
     private static bool VersionsDiffer(List<Revision> versions) => versions.Any(v => !v.Equivalent(versions[0]));
 
-    private bool ValidRoute(string origin, string protocol, string? via)
+    private const int MaxJumps = 8;
+
+    private bool ValidRoute(string origin, string protocol, string? via, bool checkDependents = false)
     {
         if (via is null) return true;
+        var firstHop = via;
         if (protocol is not ("ssh" or "mosh")) return false;
         HashSet<string> seen = [origin];
         while (via is not null)
         {
             var hop = Snapshot.Get("Connection:" + via);
-            if (!seen.Add(via) || seen.Count > 9 || hop is null || Protocol(hop) != "ssh") return false;
+            if (!seen.Add(via) || seen.Count - 1 > MaxJumps || hop is null || Protocol(hop) != "ssh") return false;
             via = hop.Get("via");
         }
-        return true;
+        // Extending an existing jump host also extends every route through it.
+        // Check those routes before writing, without mutating the snapshot.
+        if (!checkDependents || Snapshot.Get("Connection:" + origin) is not { } prior ||
+            firstHop == prior.Get("via")) return true;
+        var dependents = Snapshot.Rows("Connection").ToLookup(row => row.Get("via"));
+        bool Fits(string id, int hops) =>
+            hops <= MaxJumps && dependents[id].All(row => Fits(row.Id, hops + 1));
+        return Fits(origin, seen.Count - 1);
     }
 
     private bool MissingLink(string key, VaultRow row)
@@ -434,7 +465,7 @@ public sealed partial class SyncState
                     || conflicts.Contains("Snippet:" + Snapshot.Get("Identity:" + c.IdentityId)?.Get("snippet")))
                     blocked.Add(c.Id);
             }
-            for (var i = 0; i < 8; i++)
+            for (var i = 0; i < MaxJumps; i++)
             {
                 int before = blocked.Count;
                 foreach (var c in Snapshot.Rows("Connection"))

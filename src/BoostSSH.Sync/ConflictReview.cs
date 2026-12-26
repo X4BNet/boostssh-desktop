@@ -67,6 +67,7 @@ public sealed partial class SyncState
             if (type is "ConfigField" or "ConfigValue") Data.DeviceRows.Remove("DeletedItem:" + selected.Id);
         }
         Snapshot.Write(key, selected, Data.Device);
+        if (type == "CollectionLink" && selected is null) RetireDepartedCollections();
         Data.Dirty = true;
     }
 

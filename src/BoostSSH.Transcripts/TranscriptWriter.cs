@@ -7,7 +7,7 @@ namespace BoostSSH.Transcripts;
 /// <summary>One recorder per session worker. Only remote output goes here, never input or login prompts.</summary>
 public sealed class TranscriptWriter : IDisposable
 {
-    private readonly BlockingCollection<(long Time, byte[] Bytes)> queue = new(256);
+    private readonly BlockingCollection<(long Time, long AcceptedAt, byte[] Bytes)> queue = new(256);
     private readonly Task draining;
     private readonly Lock gate = new();
     private int queuedBytes;
@@ -18,25 +18,31 @@ public sealed class TranscriptWriter : IDisposable
     internal const int QueueLimit = 1024 * 1024;
     private static long Now => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
-    public static TranscriptWriter? Open(string rootFolder, string host, string username)
+    public static TranscriptWriter? Open(string rootFolder, string host, string username) =>
+        Open(rootFolder, host, username, Task.Run);
+
+    internal static TranscriptWriter? Open(string rootFolder, string host, string username, Func<Action, Task> schedule)
     {
         if (!File.Exists(Path.Combine(rootFolder, "transcripts.db"))) return null;
         var store = new TranscriptStore(rootFolder);
         try
         {
-            var settings = store.Preferences();
-            if (!settings.Enabled) { store.Dispose(); return null; }
+            var session = Guid.NewGuid();
+            var settings = store.RegisterWriter(session);
+            if (settings == null) { store.Dispose(); return null; }
             string destination = string.IsNullOrEmpty(username) ? host : $"{username}@{host}";
-            return new TranscriptWriter(store, settings, destination[..Math.Min(destination.Length, 2048)]);
+            int length = Math.Min(destination.Length, 2048);
+            if (length > 0 && char.IsHighSurrogate(destination[length - 1])) length--;
+            return new TranscriptWriter(store, session, settings, destination[..length], schedule);
         }
         catch { store.Dispose(); throw; }
     }
 
-    private TranscriptWriter(TranscriptStore store, Settings settings, string destination)
+    private TranscriptWriter(TranscriptStore store, Guid session, Settings settings, string destination, Func<Action, Task> schedule)
     {
-        draining = Task.Run(() =>
+        draining = schedule(() =>
         {
-            try { Record(store, settings, destination); }
+            try { Record(store, session, settings, destination); }
             catch { failed = true; }
             finally
             {
@@ -56,7 +62,7 @@ public sealed class TranscriptWriter : IDisposable
             {
                 var copy = output.ToArray();
                 Interlocked.Add(ref queuedBytes, copy.Length);
-                if (queue.TryAdd((Now, copy))) return;
+                if (queue.TryAdd((Now, Stopwatch.GetTimestamp(), copy))) return;
                 Interlocked.Add(ref queuedBytes, -copy.Length);
                 CryptographicOperations.ZeroMemory(copy);
             }
@@ -65,15 +71,13 @@ public sealed class TranscriptWriter : IDisposable
         }
     }
 
-    private void Record(TranscriptStore store, Settings settings, string destination)
+    private void Record(TranscriptStore store, Guid session, Settings settings, string destination)
     {
         store.Prune(settings.RetentionDays);
         var epoch = settings.Encrypted ? settings.Epoch : null;
         byte[]? key = store.Key(epoch);
         if (settings.Encrypted && key == null) throw TranscriptCodec.Invalid();
         long started = Now;
-        var session = Guid.NewGuid();
-        using var lease = store.Lease(session);
         int sequence = 0, size = 0;
         string previous = "";
         List<TranscriptEvent> lines = [];
@@ -103,17 +107,38 @@ public sealed class TranscriptWriter : IDisposable
             if (size >= 64 * 1024 || lines.Count >= 1024) Save();
         }
 
+        // A quick off/on cycle must stop old workers even if neither timer tick
+        // sees Enabled=false. Drain only bytes queued before the user stopped.
+        long cutoff = long.MaxValue;
+        void CheckStopped()
+        {
+            if (cutoff != long.MaxValue || store.FirstStop(session) is not { } firstStop) return;
+            cutoff = firstStop;
+            complete = false;
+        }
+
         try
         {
             var text = new TranscriptText(Add);
             Add(new(started, "SESSION_START", ""));
             Save();
             var timer = Stopwatch.StartNew();
+            int remaining = 0;
             while (!queue.IsCompleted)
             {
                 if (queue.TryTake(out var item, 250))
                 {
-                    try { text.Accept(item.Bytes, item.Time); }
+                    try
+                    {
+                        if (remaining == 0)
+                        {
+                            remaining = queue.Count + 1;
+                            CheckStopped();
+                        }
+                        --remaining;
+                        if (item.AcceptedAt >= cutoff) break;
+                        text.Accept(item.Bytes, item.Time);
+                    }
                     finally
                     {
                         CryptographicOperations.ZeroMemory(item.Bytes);
@@ -122,12 +147,14 @@ public sealed class TranscriptWriter : IDisposable
                 }
                 if (timer.Elapsed >= TimeSpan.FromSeconds(2))
                 {
-                    if (!store.Preferences().Enabled) { complete = false; break; }
+                    CheckStopped();
+                    if (cutoff != long.MaxValue && queue.Count == 0) break;
                     text.Flush();
                     Save();
                     timer.Restart();
                 }
             }
+            CheckStopped();
             long ended = Now;
             text.Accept([], ended, finish: true);
             string state = failed ? "FAILED" : complete ? "COMPLETE" : "STOPPED";
@@ -143,7 +170,7 @@ public sealed class TranscriptWriter : IDisposable
         {
             if (closed) return;
             closed = true;
-            complete &= normalExit;
+            if (!normalExit) complete = false;
             queue.CompleteAdding();
         }
         draining.GetAwaiter().GetResult();

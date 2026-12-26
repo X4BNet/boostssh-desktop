@@ -127,6 +127,136 @@ public class BackupTests
     }
 
     [Fact]
+    public void PartialBackupCanUpdateValuesForExistingFields()
+    {
+        var first = Payload();
+        string personal = VaultSnapshot.FieldId("terminal:backspace"), device = Id(), value = Id();
+        Add(first, "configFields", personal, 1, ("name", "terminal:backspace"));
+        Add(first, "configFields", device, 1, ("name", "notifications:enabled"));
+        Add(first, "configValues", value, 1, ("field", device), ("value", "true"));
+        var state = Merge(SyncState.CreateLocal(), first);
+        var changes = Payload();
+        Add(changes, "configValues", Id(), 2, ("field", personal), ("value", "8"));
+        Add(changes, "configValues", value, 2, ("field", device), ("value", "false"));
+        var restored = RestoreBackup(Merge(state, changes));
+        Assert.Equal("8", restored.GetPreference("terminal:backspace"));
+        Assert.Equal("false", restored.Data.DeviceRows["ConfigValue:" + value].Get("value"));
+    }
+
+    [Theory]
+    [InlineData("notifications:enabled")]
+    [InlineData("terminal:backspace")]
+    public void DeletingAFieldCannotOrphanTheValueInTheNextBackup(string name)
+    {
+        var first = Payload();
+        string field = VaultSnapshot.FieldId(name), value = VaultSnapshot.ValueId(name);
+        Add(first, "configFields", field, 1, ("name", name));
+        Add(first, "configValues", value, 1, ("field", field), ("value", "8"));
+        var state = Merge(SyncState.CreateLocal(), first);
+        var changes = Payload();
+        Add(changes, "deletedItems", field, 2);
+        var restored = RestoreBackup(Merge(state, changes));
+        Assert.Null(restored.GetPreference(name));
+        Assert.DoesNotContain("ConfigValue:" + value, restored.Data.DeviceRows.Keys);
+        Assert.Contains("DeletedItem:" + value, restored.Data.DeviceRows.Keys);
+    }
+
+    [Theory]
+    [InlineData("portForwards", "connection")]
+    [InlineData("connectionCounters", "connection")]
+    [InlineData("connectionIdentities", "connection")]
+    [InlineData("connectionIdentities", "identity")]
+    [InlineData("groupMemberships", "connection")]
+    [InlineData("groupMemberships", "group")]
+    [InlineData("configValues", "field")]
+    public void UnsetRequiredParentsDoNotSpoilOtherBackupRows(string section, string missing)
+    {
+        var payload = Payload();
+        string host = Id(), login = Id(), group = Id(), omitted = Id(), absent = Id();
+        Add(payload, "connections", host, 1, ("address", "host.test"));
+        Add(payload, "identities", login, 1, ("username", "test"));
+        Add(payload, "groups", group, 1, ("name", "Test"));
+        (string, string?)[] remaining = (section, missing) switch
+        {
+            ("connectionIdentities", "connection") => [("identity", login)],
+            ("groupMemberships", "connection") => [("group", group)],
+            (_, "identity" or "group") => [("connection", host)],
+            _ => []
+        };
+        Add(payload, section, omitted, 2, remaining);
+        Add(payload, section, absent, 2, remaining);
+        payload[section]![1]!["values"]![missing] = null;
+
+        var result = Merge(SyncState.CreateLocal(), payload);
+        var restored = RestoreBackup(result);
+        Assert.Equal(host, Assert.Single(restored.Connections).Id);
+        Assert.Equal(login, Assert.Single(restored.Identities).Id);
+        Assert.Equal(group, Assert.Single(restored.Groups).Id);
+        foreach (string id in new[] { omitted, absent })
+        {
+            // Android ignores unbound preferences and retires other orphaned rows.
+            if (section != "configValues") Assert.Contains("DeletedItem:" + id, restored.Data.DeviceRows.Keys);
+            Assert.DoesNotContain(result.Data.DeviceRows, pair => pair.Value.Id == id && VaultSnapshot.Kind(pair.Key) != "DeletedItem");
+            Assert.DoesNotContain(result.Snapshot.Records.Keys, key => VaultSnapshot.Id(key) == id && result.Snapshot.Get(key) != null);
+        }
+    }
+
+    [Fact]
+    public void MissingOneParentDoesNotExcuseAnExplicitlyWrongOtherParent()
+    {
+        var payload = Payload();
+        string group = Id();
+        Add(payload, "groups", group, 1, ("name", "Test"));
+        Add(payload, "connectionIdentities", Id(), 2, ("connection", group));
+        Assert.Throws<InvalidDataException>(() => Merge(SyncState.CreateLocal(), payload));
+    }
+
+    [Fact]
+    public void OnlyWinningBackupDeletionsRetireDependentConnectionRows()
+    {
+        string connection = Id(), group = Id(), identity = Id(), membership = Id(), login = Id(), forward = Id(), counter = Id();
+        var first = Payload();
+        Add(first, "groups", group, 1, ("name", "Production"));
+        Add(first, "identities", identity, 1, ("username", "example"));
+        Add(first, "connections", connection, 2, ("address", "host.test"));
+        Add(first, "groupMemberships", membership, 3, ("group", group), ("connection", connection));
+        Add(first, "connectionIdentities", login, 3, ("identity", identity), ("connection", connection));
+        Add(first, "portForwards", forward, 3, ("connection", connection), ("localPort", "2222"), ("remotePort", "22"));
+        Add(first, "connectionCounters", counter, 3, ("connection", connection), ("count", "1"));
+        var state = Merge(SyncState.CreateLocal(), first);
+        var old = Payload();
+        Add(old, "deletedItems", connection, 1);
+        Assert.Equal(state.Export(), Merge(state, old).Export());
+        var newer = Payload();
+        Add(newer, "deletedItems", connection, 4);
+        var restored = RestoreBackup(Merge(state, newer));
+        Assert.Empty(restored.Connections);
+        Assert.Single(restored.Groups);
+        Assert.Single(restored.Identities);
+        foreach (var child in new[] { membership, login, forward, counter })
+            Assert.Contains("DeletedItem:" + child, restored.Data.DeviceRows.Keys);
+    }
+
+    [Fact]
+    public void RemovingABackupUserDoesNotLeaveAnUnrestorableOwnerReference()
+    {
+        var first = Payload();
+        string owner = Id(), field = Id();
+        Add(first, "users", owner, 1, ("name", "Original"));
+        Add(first, "configFields", field, 1, ("name", "notifications:enabled"));
+        var row = first["configFields"]![0]!;
+        row["ownerId"] = owner;
+        row["lastUpdatedById"] = owner;
+        var state = Merge(SyncState.CreateLocal(), first);
+        var changes = Payload();
+        Add(changes, "deletedItems", owner, 2);
+        var restored = RestoreBackup(Merge(state, changes));
+        var kept = restored.Data.DeviceRows["ConfigField:" + field];
+        Assert.Equal(SyncState.Owner, kept.OwnerId);
+        Assert.Equal(SyncState.Owner, kept.LastUpdatedById);
+    }
+
+    [Fact]
     public void OnlyWinningConnectionDeletionsRemoveIconsFromPersonalBackups()
     {
         string profile = Id(), shared = Id(), cluster = Id();

@@ -77,6 +77,14 @@ class MemoryFiles(paramiko.SFTPServerInterface):
 
 def echo_forward(channel):
     with channel:
+        if mode == "forward-half-close":
+            channel.sendall(b"ready")
+            channel.shutdown_write()
+            received = bytearray()
+            while block := channel.recv(65536):
+                received.extend(block)
+            print("received " + received.hex(), flush=True)
+            return
         while block := channel.recv(65536):
             channel.sendall(block)
 
@@ -162,7 +170,7 @@ class Peer(paramiko.ServerInterface):
 
     def check_channel_exec_request(self, channel, command):
         # Check the exact literal and return test data. Never execute the bytes.
-        if self.requested_agent or mode not in ("mosh", "mosh-overflow") or command != b"mosh-server new -s -l LANG=en_US.UTF-8":
+        if self.requested_agent or mode not in ("mosh", "mosh-overflow", "mosh-stalled") or command != b"mosh-server new -s -l LANG=en_US.UTF-8":
             return False
         shell_ready.set()
         return True
@@ -266,6 +274,10 @@ with socket.socket() as listener:
                         echo_forward(shell)
                 sys.exit(0)
             if channel is None or not shell_ready.wait(10):
+                sys.exit(0)
+            if mode == "mosh-stalled":
+                print("mosh-stalled", flush=True)
+                channel.recv(1)
                 sys.exit(0)
             if mode in ("mosh", "mosh-overflow"):
                 if mode == "mosh-overflow":

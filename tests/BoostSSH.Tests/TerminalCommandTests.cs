@@ -41,6 +41,33 @@ public sealed class TerminalCommandTests
         Pump();
     }
 
+    [AvaloniaFact]
+    public async Task SyncedBackspaceAppliesOnAttachAndUpdatesDuringTheSession()
+    {
+        using var d = new WindowTests.Desktop();
+        d.Account.Edit(s => s.SetPreference("terminal:backspace", "8"));
+        var session = d.Attach(Guid.NewGuid());
+        async Task CheckByte(Session active, byte expected)
+        {
+            active.View.Focus();
+            Pump();
+            active.Window.KeyPress(Key.Back, RawInputModifiers.None, PhysicalKey.Backspace, null);
+            active.Window.KeyRelease(Key.Back, RawInputModifiers.None, PhysicalKey.Backspace, null);
+            var sent = await d.Read(Op.Input);
+            Assert.Equal(active.Id, sent.Id);
+            Assert.Equal(new[] { expected }, sent.Data);
+        }
+        await CheckByte(session, 8);
+        d.Account.Edit(s => s.SetPreference("terminal:backspace", "127"));
+        await CheckByte(session, 127);
+        d.Account.Edit(s => s.SetPreference("terminal:backspace", "8"));
+        await CheckByte(session, 8);
+        var recovered = d.Attach(Guid.NewGuid());
+        await CheckByte(recovered, 8);
+        d.Account.Edit(s => s.SetPreference("terminal:backspace", "legacy"));
+        await CheckByte(recovered, 127);
+    }
+
     [Fact]
     public void RecoveryHeaderHasOnlyDisplayFields()
     {
@@ -233,6 +260,65 @@ public sealed class TerminalCommandTests
         w.Remove(b);
         Assert.False(w.ExtendClientAreaToDecorationsHint);
         Assert.False(Get<Button>(w, "NewTab").IsEffectivelyVisible);
+    }
+
+    [AvaloniaFact]
+    public async Task RequestedTabPrefersANormalWindowAndRestoresAnExplicitDestination()
+    {
+        using var d = new WindowTests.Desktop();
+        d.App.Configure(d.App.Options with { Tabs = true });
+        var minimized = d.Add("First").Window;
+        minimized.WindowState = WindowState.Minimized;
+        var visible = d.Add("Second").Window;
+        var profile = new SyncedConnection(Guid.NewGuid().ToString(), "Target", "example.invalid");
+        d.App.Open(profile, null);
+        var implicitTab = await d.Read(Op.Open);
+        Assert.Equal(visible.Group, implicitTab.Place!.Group);
+        d.Attach(implicitTab.Id, implicitTab.Place);
+        Assert.Equal(WindowState.Minimized, minimized.WindowState);
+
+        d.App.Open(profile, null, group: minimized.Group);
+        var explicitTab = await d.Read(Op.Open);
+        var shown = d.Attach(explicitTab.Id, explicitTab.Place);
+        Assert.Same(minimized, shown.Window);
+        Assert.Equal(WindowState.Normal, minimized.WindowState);
+    }
+
+    [AvaloniaFact]
+    public async Task RequestedTabRestoresTheOnlyMinimizedWindow()
+    {
+        using var d = new WindowTests.Desktop();
+        d.App.Configure(d.App.Options with { Tabs = true });
+        var first = d.Add().Window;
+        first.WindowState = WindowState.Minimized;
+        d.App.Open(new SyncedConnection("id", "New", "example.invalid"), null);
+        var packet = await d.Read(Op.Open);
+        var session = d.Attach(packet.Id, packet.Place);
+        Assert.Same(first, session.Window);
+        Assert.Equal(WindowState.Normal, first.WindowState);
+    }
+
+    [AvaloniaFact]
+    public void RecoveryDoesNotRestoreAMinimizedWindowForABackgroundTab()
+    {
+        using var d = new WindowTests.Desktop();
+        var first = d.Add().Window;
+        first.WindowState = WindowState.Minimized;
+        d.Attach(Guid.NewGuid(), new(first.Group));
+        Assert.Equal(WindowState.Minimized, first.WindowState);
+    }
+
+    [AvaloniaFact]
+    public void NewTabTargetCaptionFollowsSelectionInTheSameWindow()
+    {
+        using var d = new WindowTests.Desktop();
+        var a = d.Add("One");
+        d.Add("Two", a.Window);
+        Click(a.Window, "NewTab");
+        var hint = d.Main.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "New tab in Two");
+        a.Window.Resume(a);
+        Pump();
+        Assert.Equal("New tab in One", hint.Text);
     }
 
     [AvaloniaFact]

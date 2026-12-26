@@ -169,7 +169,13 @@ public class ProcessTests
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
         while (true)
         {
-            var msg = await link.Read(timeout.Token);
+            Packet msg;
+            try { msg = await link.Read(timeout.Token); }
+            catch (OperationCanceledException ex) when (timeout.IsCancellationRequested)
+            {
+                string expected = contains == null ? op.ToString() : $"{op} containing '{contains}'";
+                throw new TimeoutException($"Worker did not send {expected} within 12 seconds.", ex);
+            }
             if (msg.Kind == Op.Fail) throw new Exception(msg.Text);
             if (msg.Kind == Op.Frame)
             {

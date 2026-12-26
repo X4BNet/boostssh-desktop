@@ -134,9 +134,12 @@ internal sealed partial class Account : IDisposable
     {
         if (!AutoSchedule) return;
         delay?.Cancel();
-        delay = CancellationTokenSource.CreateLinkedTokenSource(shutdown.Token);
-        try { await Task.Delay(TimeSpan.FromSeconds(5), delay.Token); await BackgroundSync(); }
-        catch (OperationCanceledException) { }
+        using var pending = CancellationTokenSource.CreateLinkedTokenSource(shutdown.Token);
+        delay = pending;
+        try { await Task.Delay(TimeSpan.FromSeconds(5), pending.Token); }
+        catch (OperationCanceledException) { return; }
+        finally { if (delay == pending) delay = null; }
+        if (!pending.IsCancellationRequested) await BackgroundSync();
     }
 
     private const string DesktopResource = "BoostSSH.GoogleDesktop";
@@ -358,6 +361,9 @@ internal sealed partial class Account : IDisposable
             }
             Status = "Syncing encrypted configuration…";
             Commit(await google.SyncAsync(State, ct));
+            // A manual or periodic sync already included the pending edits.
+            // Keep their retry scheduled if the operation failed.
+            delay?.Cancel();
             Status = State.Conflicts.Count > 0 ? $"{State.Conflicts.Count} conflicts · choose Sync to review"
                 : $"Synced at {DateTime.Now:t}";
         }

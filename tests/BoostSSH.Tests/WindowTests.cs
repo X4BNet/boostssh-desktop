@@ -289,6 +289,78 @@ public sealed class WindowTests
     }
 
     [AvaloniaFact]
+    public async Task UnrelatedCheckpointsDoNotCancelReviewedLaunchesOrDeletes()
+    {
+        using var d = new Desktop();
+        var snippet = new SyncedSnippet(Id(), "Startup", "pwd");
+        var profile = new SyncedConnection(Id(), "One", "one.invalid", Username: "sam", SnippetId: snippet.Id);
+        d.Account.Edit(state => { state.Upsert(snippet); state.Upsert(profile); });
+        var main = d.Main;
+        var list = Find<ListBox>(main, "Connections");
+        list.SelectedItem = Assert.Single(ProfilesIn(list));
+        ClickSaved(main);
+        var launch = Child(main);
+        d.Account.Edit(state => state.Upsert(snippet with { Count = 1 }));
+        Click(launch, "Run");
+        Assert.Empty(main.OwnedWindows);
+        Assert.Equal("pwd", (await d.Read(Op.Open)).Start!.Startup);
+
+        list.SelectedItem = Assert.Single(ProfilesIn(list));
+        LauncherMenuTests.Choose(main, "More", "Delete");
+        var delete = Child(main);
+        var other = new SyncedConnection(Id(), "Other", "two.invalid");
+        d.Account.Edit(state => state.Upsert(other));
+        Click(delete, "Delete");
+        Assert.Empty(main.OwnedWindows);
+        Assert.Equal(other, Assert.Single(d.Account.State.Connections));
+    }
+
+    [AvaloniaFact]
+    public void LaunchAndDeleteStillRequireReviewWhenRelevantDataChanges()
+    {
+        using var d = new Desktop();
+        var snippet = new SyncedSnippet(Id(), "Startup", "pwd");
+        var profile = new SyncedConnection(Id(), "One", "one.invalid", Username: "sam", SnippetId: snippet.Id);
+        d.Account.Edit(state => { state.Upsert(snippet); state.Upsert(profile); });
+        var main = d.Main;
+        var list = Find<ListBox>(main, "Connections");
+        list.SelectedItem = Assert.Single(ProfilesIn(list));
+        ClickSaved(main);
+        var launch = Child(main);
+        d.Account.Edit(state => state.Upsert(snippet with { Content = "ls" }));
+        Click(launch, "Run");
+        Child(main).Close();
+        Assert.False(d.App.HasConnections);
+
+        list.SelectedItem = Assert.Single(ProfilesIn(list));
+        LauncherMenuTests.Choose(main, "More", "Delete");
+        var delete = Child(main);
+        d.Account.Edit(state => state.Upsert(new SyncedForward(Id(), "Site", profile.Id, "localhost", 8080, 80)));
+        Click(delete, "Delete");
+        Child(main).Close();
+        Assert.Single(d.Account.State.Connections);
+        Assert.Single(d.Account.State.Forwards);
+    }
+
+    [AvaloniaFact]
+    public void TestSnippetDoesNotLaunchAgainstAnOutdatedTarget()
+    {
+        using var d = new Desktop();
+        var profile = new SyncedConnection(Id(), "One", "before.invalid", Username: "sam");
+        d.Account.Edit(state => state.Upsert(profile));
+        LauncherMenuTests.Choose(d.Main, "Manage", "Snippets");
+        var edit = Child(d.Main);
+        Select(edit, "TestTarget", 1);
+        Fill(edit, "Commands", "pwd");
+        Click(edit, "TestSnippet");
+        var confirm = Child(edit);
+        d.Account.Edit(state => state.Upsert(Assert.Single(state.Connections) with { Host = "after.invalid" }));
+        Click(confirm, "Run");
+        Assert.False(d.App.HasConnections);
+        Child(edit).Close();
+    }
+
+    [AvaloniaFact]
     public async Task SavedConnectionSearchSupportsKeyboardSelectionAndOnlyOpensUniqueMatches()
     {
         using var d = new Desktop();

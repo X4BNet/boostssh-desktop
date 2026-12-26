@@ -87,7 +87,7 @@ public sealed class KubernetesWindow : Window
         contexts.SelectionChanged += (_, _) =>
         {
             if (contexts.SelectedItem is not KubeContextView selected) return;
-            output.Text = "";
+            ClearResults();
             server.Text = selected.Server;
             ns.Text = selected.Namespace;
         };
@@ -236,8 +236,11 @@ public sealed class KubernetesWindow : Window
             Grid.SetColumnSpan(resourceField, logs ? 1 : 2);
             ArrangeInputs();
         }
+        foreach (var field in new[] { ns, resource, container })
+            field.TextChanging += (_, _) => ClearResults();
         operations.SelectionChanged += (_, _) =>
         {
+            ClearResults();
             if (operations.SelectedItem != null) UpdateOperation();
         };
         SizeChanged += (_, e) => { if (e.WidthChanged) ArrangeInputs(); };
@@ -285,6 +288,13 @@ public sealed class KubernetesWindow : Window
             : "BoostSSH downloads kubectl or Helm when you first run a query.");
     }
 
+    private void ClearResults()
+    {
+        if (string.IsNullOrEmpty(output.Text)) return;
+        output.Text = "";
+        ShowStatus("Run the updated query to see results.");
+    }
+
     private void ShowStatus(string text, bool error = false)
     {
         status.Text = text;
@@ -302,28 +312,59 @@ public sealed class KubernetesWindow : Window
         return files.Count == 0 ? null : await files[0].OpenReadAsync();
     }
 
+    private void BeginRequest(CancellationTokenSource stop)
+    {
+        request = stop;
+        editor.IsEnabled = runButton.IsEnabled = false;
+        cancel.IsEnabled = cancel.IsVisible = true;
+    }
+
+    private void EndRequest(CancellationTokenSource stop)
+    {
+        if (request != stop) return;
+        editor.IsEnabled = true;
+        runButton.IsEnabled = current != null;
+        cancel.IsEnabled = cancel.IsVisible = false;
+        request = null;
+        if (closing) Close();
+    }
+
     private async Task Import()
     {
+        if (request != null) return;
+        using var stop = new CancellationTokenSource();
+        BeginRequest(stop);
+        bool imported = false;
         try
         {
             await using var file = await pick();
+            stop.Token.ThrowIfCancellationRequested();
             if (file == null) return;
-            var profile = await ReadImport(file, store.Import);
+            var profile = await ReadImport(file, store.Import, stop.Token);
+            stop.Token.ThrowIfCancellationRequested();
             profiles.SelectedIndex = -1;
             SetCurrent(profile);
             ShowStatus("Check the server and context before running a query. Save locally to keep this profile.");
-            name.Focus();
+            imported = true;
         }
+        catch (OperationCanceledException) { ShowStatus("Import cancelled."); }
         catch (InvalidDataException error) { ShowStatus(error.Message, true); }
         catch (Exception) { ShowStatus("Unable to read this kubeconfig. Check the file and its format.", true); }
+        finally
+        {
+            EndRequest(stop);
+            if (imported && !closing) name.Focus();
+        }
     }
 
-    internal static async Task<KubeProfileView> ReadImport(Stream file, Func<byte[], KubeProfileView> import)
+    internal static async Task<KubeProfileView> ReadImport(Stream file, Func<byte[], KubeProfileView> import,
+        CancellationToken token = default)
     {
         byte[] data = new byte[KubeConfig.MaxBytes + 1];
         try
         {
-            int count = await file.ReadAtLeastAsync(data, data.Length, throwOnEndOfStream: false);
+            int count = await file.ReadAtLeastAsync(data, data.Length, throwOnEndOfStream: false, token);
+            token.ThrowIfCancellationRequested();
             if (count > KubeConfig.MaxBytes) throw new InvalidDataException("The kubeconfig exceeds 2 MiB.");
             byte[] contents = data[..count];
             try { return import(contents); }
@@ -418,31 +459,22 @@ public sealed class KubernetesWindow : Window
             string selected = logs && !string.IsNullOrWhiteSpace(container.Text) ? Identifier(container, "container name") : "";
             var query = new Query(Action, profile.Namespace, target, selected);
 
-            request = stop;
-            editor.IsEnabled = runButton.IsEnabled = false;
-            cancel.IsEnabled = cancel.IsVisible = true;
+            BeginRequest(stop);
             output.Text = "";
             ShowStatus("Running query…");
             var progress = new Progress<string>(message =>
             {
                 if (request == stop) ShowStatus(message);
             });
-            output.Text = await store.RunAsync(profile, query, progress, stop.Token);
+            var result = await store.RunAsync(profile, query, progress, stop.Token);
+            stop.Token.ThrowIfCancellationRequested();
+            output.Text = result;
             ShowStatus($"{profile.Context} · {profile.Namespace} · {Caption(query.Operation)}");
         }
         catch (OperationCanceledException) { ShowStatus("Request cancelled or timed out."); }
         catch (InvalidDataException error) { ShowStatus(error.Message, true); }
         catch (Exception) { ShowStatus("Unable to query this cluster. Check connectivity, trust and access.", true); }
-        finally
-        {
-            if (request == stop)
-            {
-                editor.IsEnabled = runButton.IsEnabled = true;
-                cancel.IsEnabled = cancel.IsVisible = false;
-                request = null;
-                if (closing) Close();
-            }
-        }
+        finally { EndRequest(stop); }
     }
 
     private static Grid Row(string widths, params Control[] controls)

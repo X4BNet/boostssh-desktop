@@ -7,8 +7,16 @@ internal static class Paths
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData,
             Environment.SpecialFolderOption.DoNotVerify), "BoostSSH");
 
-    public static string ProfileId => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
-        System.Text.Encoding.UTF8.GetBytes(OperatingSystem.IsWindows() ? Root.ToUpperInvariant() : Root)))[..16];
+    public static string ProfileId => InstanceIdFor(Root);
+
+    internal static string InstanceIdFor(string path)
+    {
+        // A trailing separator does not create a separate profile or writer.
+        path = Path.TrimEndingDirectorySeparator(path);
+        if (OperatingSystem.IsWindows()) path = path.ToUpperInvariant();
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(path)))[..16];
+    }
 
     internal static void EnsureProfile()
     {

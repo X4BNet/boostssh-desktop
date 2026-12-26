@@ -45,15 +45,13 @@ internal static class BackupRows
         foreach (var table in Tables)
         {
             json.WriteStartArray(table.Section);
-            var device = state.Data.DeviceRows.Where(p => VaultSnapshot.Kind(p.Key) == table.Kind).Select(p => p.Value);
-            foreach (var row in state.Snapshot.Rows(table.Kind).Concat(device))
+            foreach (var row in Rows(state, table.Kind))
             {
                 cancellation.ThrowIfCancellationRequested();
-                if (table.Kind == "ConnectionCounter" && row.Get("connection") is { } id
-                    && state.Snapshot.Get("Connection:" + id) is null) continue;
+                if (MissingParent(state, table.Kind, row)) continue;
                 if (table.Kind == "DeletedItem" && live.Contains(row.Id)) continue;
                 live.Add(row.Id);
-                JsonSerializer.Serialize(json, row, Wire.Options);
+                JsonSerializer.Serialize(json, WithAvailableOwners(state, row), Wire.Options);
                 if (json.BytesCommitted + json.BytesPending > limit) throw Wire.Invalid();
                 // JsonSerializer flushes the writer at each complete row.
             }
@@ -62,6 +60,43 @@ internal static class BackupRows
         json.WriteEndObject();
         if (json.BytesCommitted + json.BytesPending > limit) throw Wire.Invalid();
         json.Flush();
+    }
+
+    private static IEnumerable<VaultRow> Rows(SyncState state, string kind) =>
+        state.Snapshot.Rows(kind).Concat(state.Data.DeviceRows.Where(p => VaultSnapshot.Kind(p.Key) == kind).Select(p => p.Value));
+
+    private static VaultRow? Existing(SyncState state, string type, string id)
+    {
+        var key = type + ":" + id;
+        return state.Snapshot.Get(key) ?? state.Data.DeviceRows.GetValueOrDefault(key);
+    }
+
+    private static readonly Dictionary<string, string[]> RequiredParents = new()
+    {
+        ["ConnectionIdentity"] = ["connection", "identity"],
+        ["ConnectionGroupMembership"] = ["connection", "group"],
+        ["ConnectionCounter"] = ["connection"],
+        ["PortForward"] = ["connection"],
+        ["ConfigValue"] = ["field"]
+    };
+
+    private static bool MissingParent(SyncState state, string kind, VaultRow row)
+    {
+        if (!RequiredParents.TryGetValue(kind, out var fields)) return false;
+        foreach (string field in fields)
+            if (row.Get(field) is not { } id || Existing(state, References[field], id) == null) return true;
+        return false;
+    }
+
+    private static VaultRow WithAvailableOwners(SyncState state, VaultRow row)
+    {
+        // Android reassigns optional references after a user was deleted.
+        string? Available(string? id) => id is null or SyncState.Owner || state.Data.DeviceRows.ContainsKey("User:" + id)
+            ? id : SyncState.Owner;
+        var owner = Available(row.OwnerId);
+        var editor = Available(row.LastUpdatedById);
+        return owner == row.OwnerId && editor == row.LastUpdatedById
+            ? row : row with { OwnerId = owner, LastUpdatedById = editor };
     }
 
     internal static SyncState Merge(SyncState input, Stream clear, CancellationToken cancellation)
@@ -110,8 +145,9 @@ internal static class BackupRows
                 if (existing.TryGetValue(row.Id, out var previous) && previous != table.Kind) throw Wire.Invalid();
                 if (table.Kind is "ConfigField" or "ConfigValue")
                 {
+                    string fieldId = row.Get("field") ?? "";
                     var name = table.Kind == "ConfigField" ? row.Get("name")
-                        : fieldNames.GetValueOrDefault(row.Get("field") ?? "");
+                        : fieldNames.TryGetValue(fieldId, out var supplied) ? supplied : Existing(state, "ConfigField", fieldId)?.Get("name");
                     if (name is null || IsExcluded(name)) continue;
                     if (VaultSnapshot.IsSafePreference(name))
                     {
@@ -131,6 +167,15 @@ internal static class BackupRows
             if (state.Data.DeviceRows.ContainsKey("DeletedItem:" + removed.Id) &&
                 state.Snapshot.Get("Connection:" + removed.Id) == null)
                 state.RemoveConnectionIcon(removed.Id);
+        // Reconciliation can remove a required parent after validation.
+        // Retire its dependents as Android does, leaving optional routes alone.
+        long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        foreach (string kind in RequiredParents.Keys)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            foreach (var row in Rows(state, kind).Where(r => MissingParent(state, kind, r)).ToArray())
+                Remove(state, kind, row with { Modified = Math.Max(row.Modified, now) });
+        }
         state.Snapshot.Validate();
         if (state.Conflicts.Count != 0)
             throw new InvalidDataException("Restoring this backup would break a saved route or linked record.");

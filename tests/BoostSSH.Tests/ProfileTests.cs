@@ -37,8 +37,23 @@ public sealed class ProfileTests
     [InlineData("h:99999")]
     [InlineData("a@")]
     [InlineData("::1%")]
+    [InlineData("fe80::1%en0:2222")]
+    [InlineData("[fe80::1%zone:22]")]
+    [InlineData("fe80::1%zone%zone")]
+    [InlineData("[fe80::1%%2]")]
     [InlineData("x]")]
     public void RejectBadEndpoints(string raw) => Assert.Throws<FormatException>(()=>Endpoint.Parse(raw,22));
+
+    [Fact]
+    public void EquivalentProfileDirectoryNamesUseTheSameSupervisor()
+    {
+        string folder = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "ProfileOne"));
+        string id = Paths.InstanceIdFor(folder);
+        Assert.Equal(id, Paths.InstanceIdFor(Path.GetFullPath(folder + Path.DirectorySeparatorChar)));
+        Assert.Equal(id, Paths.InstanceIdFor(Path.GetFullPath(folder + Path.AltDirectorySeparatorChar)));
+        Assert.NotEqual(id, Paths.InstanceIdFor(folder + "2"));
+        Assert.Equal(OperatingSystem.IsWindows(), id == Paths.InstanceIdFor(folder.ToLowerInvariant()));
+    }
 
     [Fact]
     public async Task SingleWriterProtectedProfilesAndTokens()

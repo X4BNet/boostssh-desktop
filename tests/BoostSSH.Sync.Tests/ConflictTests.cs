@@ -84,6 +84,36 @@ public class ConflictTests
         Assert.Empty(state.Conflicts);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CollectionDepartureOnlyRetiresPrivateAssignmentsAfterReview(bool keep)
+    {
+        var state = SyncState.CreateLocal();
+        var link = new CollectionLink(Id(), "Shared", "folder", 1, "synthetic");
+        string connection = Id(), login = Id(), binding = "DriveIdentityBinding:" + connection;
+        state.AddLink(link);
+        state.Upsert(new SyncedIdentity(login, "Personal", "alice"));
+        state.Snapshot.Write(binding, new(connection, 0, new() { ["identity"] = login }), state.Data.Device);
+        state.Data.Teams[link.Id] = new TeamJournal
+        {
+            Folder = link.Parent, Epoch = link.Epoch, HeaderDigest = "saved", Members = [connection]
+        };
+        Concurrent(state, "CollectionLink:" + link.Id, null);
+        state.RetireDepartedCollections();
+        Assert.Empty(state.Collections);
+        Assert.Equal(login, state.Snapshot.Get(binding)?.Get("identity"));
+        Assert.True(state.Data.Teams.ContainsKey(link.Id));
+
+        var review = Assert.Single(state.ReviewConflicts());
+        state.Resolve(review, review.Choices.Single(c => c.Deleted != keep).Dot);
+        var saved = state.Copy();
+        Assert.Equal(keep, saved.Collections.Any(c => c.Id == link.Id));
+        Assert.Equal(keep, saved.Data.Teams.ContainsKey(link.Id));
+        Assert.Equal(keep ? login : null, saved.Snapshot.Get(binding)?.Get("identity"));
+        Assert.Empty(saved.Conflicts);
+    }
+
     [Fact]
     public void RestoringADeletedPreferenceKeepsItsFieldAndValueAddressable()
     {

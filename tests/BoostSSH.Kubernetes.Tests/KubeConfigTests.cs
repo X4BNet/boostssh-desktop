@@ -126,6 +126,34 @@ public sealed class KubeConfigTests
         Assert.ThrowsAny<Exception>(() => KubeConfig.Parse(Config + "\n---\nkind: Config"));
     }
 
+    [Theory]
+    [InlineData("null")]
+    [InlineData("~")]
+    [InlineData("")]
+    public void NullUsersAndContextFieldsUseDefaults(string missing)
+    {
+        var config = KubeConfig.Parse($$"""
+            clusters:
+            - name: north
+              cluster: {server: 'https://example.invalid'}
+            users: {{missing}}
+            contexts:
+            - name: Test
+              context: {cluster: north, user: {{missing}}, namespace: {{missing}}}
+            - name: Quoted
+              context: {cluster: north, namespace: "null"}
+            """);
+        Assert.Equal("default", config.Contexts[0].Namespace);
+        Assert.Equal("null", config.Contexts[1].Namespace);
+    }
+
+    [Fact]
+    public void ExplicitNullNamespaceIsNotANamespaceNamedNull()
+    {
+        var config = KubeConfig.Parse(Config.Replace("namespace: dev", "namespace: null"));
+        Assert.Equal("default", config.Contexts[0].Namespace);
+    }
+
     [Fact]
     public void AnonymousAuthDoesNotPickUpUnrelatedCredentials()
     {

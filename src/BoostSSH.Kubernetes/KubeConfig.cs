@@ -90,11 +90,17 @@ internal sealed record KubeConfig(ClusterContext[] Contexts, string Current)
         return new(entries.ToArray(), contexts.ContainsKey(current) ? current : entries[0].Name);
     }
 
-    private static JsonNode Read(IParser parser, int depth)
+    private static JsonNode? Read(IParser parser, int depth)
     {
         if (depth > 20 || parser.Current is not NodeEvent node || !node.Anchor.IsEmpty || !node.Tag.IsEmpty)
             throw new InvalidDataException("Unsupported YAML structure.");
-        if (parser.TryConsume<Scalar>(out var scalar)) return JsonValue.Create(scalar.Value);
+        if (parser.TryConsume<Scalar>(out var scalar))
+        {
+            // A quoted "null" is a real name. An unquoted YAML null means absent.
+            if (scalar.Style == ScalarStyle.Plain && scalar.Value is "" or "~" or "null" or "Null" or "NULL")
+                return null;
+            return JsonValue.Create(scalar.Value);
+        }
         if (parser.TryConsume<SequenceStart>(out _))
         {
             var list = new JsonArray();

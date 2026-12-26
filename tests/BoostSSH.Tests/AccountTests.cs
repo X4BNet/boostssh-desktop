@@ -4,6 +4,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -247,6 +248,12 @@ public sealed class AccountTests
         await Until(() => !d.Account.Busy);
         Assert.False(Find<Button>(d.Main, "Connect-" + profile.Id).IsEnabled);
         var blocked = Find<ListBoxItem>(d.Main, "Profile-" + profile.Id);
+        Find<ListBox>(d.Main, "Connections").SelectedItem = blocked;
+        Assert.True(blocked.Focus());
+        d.Main.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        d.Main.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        Pump();
+        Assert.Empty(d.Main.OwnedWindows);
         Assert.EndsWith(", Review", AutomationProperties.GetName(blocked));
         Assert.Contains(blocked.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "Review");
         LauncherMenuTests.Choose(d.Main, "Manage", "Groups");
@@ -861,6 +868,30 @@ public sealed class AccountTests
         Assert.Equal(record, Assert.Single(d.Account.State.Identities));
         Assert.Empty(Directory.GetFiles(files.Folder, "*.partial"));
         Click(dialog, "Cancel");
+    }
+
+    [Fact]
+    public async Task ManualSyncConsumesPendingEditsWithoutASecondAutomaticRequest()
+    {
+        using var profile = new ProfileFixture();
+        using var drive = new TestDrive();
+        using var transport = new HttpClient(drive, false);
+        using var account = new Account(profile.Store);
+        int calls = 0;
+        account.ClientFactory = (_, checkpoint) =>
+        {
+            Interlocked.Increment(ref calls);
+            return new DriveSyncClient(transport, checkpoint);
+        };
+        await account.Run(true, _ => Task.FromResult<(DriveVault?, string)?>((null, Code())));
+        account.Edit(state => state.Upsert(new SyncedGroup(Id(), "A")));
+        account.Edit(state => state.Upsert(new SyncedGroup(Id(), "B")));
+        await account.Run(true, null);
+        Assert.False(account.State.HasPendingChanges);
+        int afterSync = Volatile.Read(ref calls);
+        // Wait beyond the normal five-second debounce period.
+        await Task.Delay(TimeSpan.FromSeconds(6), Token);
+        Assert.Equal(afterSync, Volatile.Read(ref calls));
     }
 
     [Fact]

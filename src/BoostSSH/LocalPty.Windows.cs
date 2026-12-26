@@ -55,7 +55,13 @@ internal sealed class WindowsPty : IShell
             {
                 if (!UpdateProcThreadAttribute(list, 0, 0x20016, console, (nuint)IntPtr.Size, 0, 0))
                     throw new Win32Exception();
-                var info = new StartupInfo { Size = Marshal.SizeOf<StartupInfo>(), Attributes = list };
+                // Keep redirected worker streams out of the shell. With the standard handles
+                // explicitly null, Windows connects the child to the pseudoconsole instead.
+                const int StartfUseStdHandles = 0x100;
+                var info = new StartupInfo
+                {
+                    Size = Marshal.SizeOf<StartupInfo>(), Attributes = list, Flags = StartfUseStdHandles
+                };
                 var args = new StringBuilder('"' + file + '"');
                 if (file.EndsWith("bash.exe", StringComparison.OrdinalIgnoreCase)) args.Append(" --login -i");
                 if (mosh != null) args.Append(' ').Append(mosh.Arguments);
@@ -92,6 +98,7 @@ internal sealed class WindowsPty : IShell
 
     public Task ResizeAsync(int columns, int rows, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         Marshal.ThrowExceptionForHR(ResizePseudoConsole(console, Size(columns, rows)));
         return Task.CompletedTask;
     }

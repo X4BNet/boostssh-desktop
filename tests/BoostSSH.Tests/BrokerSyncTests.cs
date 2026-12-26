@@ -32,7 +32,7 @@ public sealed class BrokerSyncTests
         internal Profiles Storage => profile.Store;
         internal SyncState Stored => Broker.Account.State;
 
-        internal Desktop()
+        internal Desktop(bool autoSchedule = false)
         {
             http = new HttpClient(Drive);
             Broker = new(profile.Store) { Confirm = text => { Confirmations.Add(text); return Accept; } };
@@ -44,7 +44,7 @@ public sealed class BrokerSyncTests
             Broker.Attach(new(pipe.A));
             Client = new(pipe.B);
             window = new(Client);
-            Account = new(window) { AutoSchedule = false };
+            Account = new(window) { AutoSchedule = autoSchedule };
             Client.Listen(async (operation, data) =>
             {
                 Assert.Equal("vaults", operation);
@@ -109,6 +109,19 @@ public sealed class BrokerSyncTests
             Assert.DoesNotContain(id.PrivateKey, text);
             Assert.DoesNotContain(id.Passphrase, text);
         }
+    }
+
+    [Fact]
+    public async Task ManualBrokerSyncConsumesTheWindowEditTimer()
+    {
+        using var d = new Desktop(autoSchedule: true);
+        await d.Connect(Code());
+        d.Account.Edit(s => s.Upsert(new SyncedGroup(Id(), "Saved group")));
+        await d.Account.Run(true, null);
+        Assert.False(d.Stored.HasPendingChanges);
+        var requests = d.Scopes.Count;
+        await Task.Delay(TimeSpan.FromSeconds(6), Ct);
+        Assert.Equal(requests, d.Scopes.Count);
     }
 
     [Fact]

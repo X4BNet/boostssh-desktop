@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -9,7 +10,7 @@ namespace BoostSSH.Transcripts;
 
 internal sealed record Settings(bool Enabled = false, int RetentionDays = 30, bool Encrypted = false,
     string? Epoch = null, string? Wrapped = null);
-internal sealed record Recording(Guid Id, string Destination, long Started, string State, bool Encrypted)
+internal sealed record Recording(Guid Id, string Destination, long Started, string State, bool Encrypted, bool Unreadable = false)
 {
     public override string ToString() =>
         $"{Destination}\n{DateTimeOffset.FromUnixTimeMilliseconds(Started).LocalDateTime:g} · {State.ToLowerInvariant()}";
@@ -23,6 +24,7 @@ internal sealed class TranscriptStore : IDisposable
     private readonly ProfileProtection protection;
     private readonly string root;
     private SqliteTransaction? transaction;
+    private IDisposable? writerLease;
     internal const long StorageLimit = 128L * 1024 * 1024;
 
     internal TranscriptStore(string rootFolder)
@@ -41,6 +43,7 @@ internal sealed class TranscriptStore : IDisposable
             Execute("""
                 PRAGMA journal_mode=WAL;
                 CREATE TABLE IF NOT EXISTS secrets (id TEXT PRIMARY KEY, value BLOB NOT NULL);
+                CREATE TABLE IF NOT EXISTS recorders (session TEXT PRIMARY KEY, stopped INTEGER);
                 CREATE TABLE IF NOT EXISTS parts (
                    session TEXT NOT NULL, number INTEGER NOT NULL, id TEXT UNIQUE NOT NULL, packet BLOB NOT NULL,
                    digest TEXT NOT NULL, epoch TEXT NOT NULL, modified INTEGER NOT NULL, state TEXT NOT NULL,
@@ -105,22 +108,28 @@ internal sealed class TranscriptStore : IDisposable
     internal void Configure(bool enabled, int days, bool encrypted, string password)
     {
         if (days is < 1 or > 3650) throw new ArgumentOutOfRangeException(nameof(days));
-        var previous = Preferences();
-        var next = previous with { Enabled = enabled, RetentionDays = days, Encrypted = encrypted };
+        string? epoch = null, wrapped = null;
         byte[]? root = null;
         try
         {
             if (encrypted && password.Length > 0)
             {
-                string epoch = Guid.NewGuid().ToString();
+                epoch = Guid.NewGuid().ToString();
                 root = RandomNumberGenerator.GetBytes(32);
-                string wrapped = Encoding.UTF8.GetString(LocalBackup.WrapKey(root, password, epoch));
-                next = next with { Epoch = epoch, Wrapped = wrapped };
+                wrapped = Encoding.UTF8.GetString(LocalBackup.WrapKey(root, password, epoch));
             }
-            if (encrypted && next.Epoch == null) throw new ArgumentException("Enter a transcript passphrase.");
             Atomic(() =>
             {
-                if (root != null) Remember(next.Epoch!, root);
+                var previous = Preferences();
+                var next = previous with { Enabled = enabled, RetentionDays = days, Encrypted = encrypted };
+                if (root != null)
+                {
+                    next = next with { Epoch = epoch, Wrapped = wrapped };
+                    Remember(epoch!, root);
+                }
+                if (encrypted && next.Epoch == null) throw new ArgumentException("Enter a transcript passphrase.");
+                if (previous.Enabled && !enabled)
+                    Execute("UPDATE recorders SET stopped=$p0 WHERE stopped IS NULL", Stopwatch.GetTimestamp());
                 Remember("preferences", JsonSerializer.SerializeToUtf8Bytes(next, TranscriptCodec.RecordingJson.Settings));
                 Prune(days);
             });
@@ -136,6 +145,7 @@ internal sealed class TranscriptStore : IDisposable
         using (var query = Command("""
             SELECT session FROM parts WHERE state='RECORDING' AND
               (session,number) IN (SELECT session,MAX(number) FROM parts GROUP BY session)
+            UNION SELECT session FROM recorders
             """))
         using (var rows = query.ExecuteReader())
         {
@@ -146,10 +156,13 @@ internal sealed class TranscriptStore : IDisposable
             }
         }
         foreach (var session in orphaned)
+        {
+            Execute("DELETE FROM recorders WHERE session=$p0", session.ToString());
             Execute("""
                 UPDATE parts SET state='INTERRUPTED' WHERE session=$p0 AND state='RECORDING'
                  AND number=(SELECT MAX(number) FROM parts WHERE session=$p0)
                 """, session.ToString());
+        }
         long cutoff = DateTimeOffset.UtcNow.AddDays(-days).ToUnixTimeMilliseconds();
         Execute("""
             DELETE FROM parts WHERE session IN
@@ -162,8 +175,24 @@ internal sealed class TranscriptStore : IDisposable
     // lease after a crash can be reacquired and removed on both Windows and Linux.
     private string LeasePath(Guid session) => Path.Combine(root, $"transcript-{session:N}.lock");
 
-    internal IDisposable Lease(Guid session) => File.OpenHandle(LeasePath(session), FileMode.CreateNew,
-        FileAccess.Write, FileShare.None, FileOptions.DeleteOnClose);
+    // Register before accepting any bytes, even if the background recorder
+    // cannot start immediately. Keep one cutoff per active writer, not a log.
+    internal Settings? RegisterWriter(Guid session)
+    {
+        Settings? settings = null;
+        Atomic(() =>
+        {
+            if (Preferences() is not { Enabled: true } current) return;
+            writerLease = File.OpenHandle(LeasePath(session), FileMode.CreateNew,
+                FileAccess.Write, FileShare.None, FileOptions.DeleteOnClose);
+            Execute("INSERT INTO recorders(session) VALUES($p0)", session.ToString());
+            settings = current;
+        });
+        return settings;
+    }
+
+    internal long? FirstStop(Guid session) =>
+        Scalar("SELECT stopped FROM recorders WHERE session=$p0", session.ToString()) as long?;
 
     private bool HasWriter(Guid session)
     {
@@ -203,6 +232,8 @@ internal sealed class TranscriptStore : IDisposable
                 VALUES($p0,$p1,$p2,$p3,$p4,$p5,$p6,$p7)
                 """, session, id.Sequence, id.Part.ToString(), content, TranscriptCodec.Digest(bytes),
                 packet.Epoch ?? "", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), state);
+            if (writerLease != null && state != "RECORDING")
+                Execute("DELETE FROM recorders WHERE session=$p0", session);
         });
     }
 
@@ -290,11 +321,14 @@ internal sealed class TranscriptStore : IDisposable
         }
     }
 
+    internal static bool IsUnreadable(Exception error) =>
+        error is CryptographicException or InvalidDataException or JsonException;
+
     internal List<Recording> List(string query = "")
     {
         var result = new List<Recording>();
         using var command = Command("""
-            SELECT session,id,packet,state FROM parts
+            SELECT session,id,packet,state,modified,epoch FROM parts
             WHERE (session,number) IN (SELECT session,MAX(number) FROM parts GROUP BY session)
             ORDER BY modified DESC
             """);
@@ -302,15 +336,21 @@ internal sealed class TranscriptStore : IDisposable
         while (rows.Read())
         {
             Guid id = rows.GetGuid(0);
-            byte[] bytes = Protect(rows.GetString(1), (byte[])rows[2], true);
             try
             {
-                var packet = TranscriptCodec.Parse(bytes);
-                var payload = Decode(packet);
+                byte[] bytes = Protect(rows.GetString(1), (byte[])rows[2], true);
+                TranscriptPayload payload;
+                try { payload = Decode(TranscriptCodec.Parse(bytes)); }
+                finally { CryptographicOperations.ZeroMemory(bytes); }
                 if (payload.Destination.Contains(query, StringComparison.OrdinalIgnoreCase) || Read(id, query).Any())
-                    result.Add(new(id, payload.Destination, payload.Started, rows.GetString(3), packet.Epoch != null));
+                    result.Add(new(id, payload.Destination, payload.Started, rows.GetString(3), rows.GetString(5) != ""));
             }
-            finally { CryptographicOperations.ZeroMemory(bytes); }
+            catch (Exception error) when (IsUnreadable(error))
+            {
+                // Keep the entry available for repair or removal without losing the rest of the list.
+                if (query.Length == 0)
+                    result.Add(new(id, "Unreadable transcript", rows.GetInt64(4), rows.GetString(3), rows.GetString(5) != "", true));
+            }
         }
         return result;
     }
@@ -320,5 +360,5 @@ internal sealed class TranscriptStore : IDisposable
           (SELECT state FROM parts WHERE session=$p0 ORDER BY number DESC LIMIT 1) != 'RECORDING'
         """, session.ToString());
 
-    public void Dispose() { protection.Dispose(); database.Dispose(); }
+    public void Dispose() { writerLease?.Dispose(); protection.Dispose(); database.Dispose(); }
 }

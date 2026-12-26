@@ -166,6 +166,19 @@ public sealed class TranscriptTests
         Assert.Throws<InvalidDataException>(() => TranscriptCodec.Encode(p, body with { Destination = new string('x',600000) }, null));
     }
 
+    [Theory]
+    [InlineData(2046, true)]
+    [InlineData(2047, false)]
+    public void BoundedTranscriptDestinationKeepsOnlyCompleteCharacters(int prefixLength, bool emojiFits)
+    {
+        using var folder = new Folder();
+        using var store = folder.Open();
+        store.Configure(true, 30, false, "");
+        string prefix = new('x', prefixLength);
+        using (TranscriptWriter.Open(folder.Root, "host", prefix + "🙂")) { }
+        Assert.Equal(emojiFits ? prefix + "🙂" : prefix, Assert.Single(store.List()).Destination);
+    }
+
     [Fact]
     public void RecordingIsOptInOwnedBoundedAndSearchable()
     {
@@ -215,6 +228,79 @@ public sealed class TranscriptTests
         folder.Sql("UPDATE parts SET modified=1");
         db.Prune(1);
         Assert.Empty(db.List());
+    }
+
+    [Fact]
+    public void DelayedRecorderDrainsOnlyOutputBeforeItsFirstStop()
+    {
+        using var folder = new Folder();
+        using var db = folder.Open();
+        db.Configure(true, 30, false, "");
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var writer = TranscriptWriter.Open(folder.Root, "slow", "", async record =>
+        {
+            await start.Task.ConfigureAwait(false);
+            record();
+        })!;
+        try
+        {
+            writer.Append("before\n"u8);
+            writer.Append("first stop"u8);
+            for (int i = 0; i < 3; i++)
+            {
+                db.Configure(false, 30, false, "");
+                writer.Append("disabled\n"u8);
+                db.Configure(true, 30, false, "");
+                writer.Append("restarted\n"u8);
+            }
+        }
+        finally { start.SetResult(); }
+        writer.Dispose();
+        Assert.False(writer.Failed);
+        var stopped = Assert.Single(db.List());
+        Assert.Equal("STOPPED", stopped.State);
+        Assert.Equal(["before", "first stop"], db.Read(stopped.Id).Where(e => e.Kind == "OUTPUT").Select(e => e.Text));
+        Assert.Null(db.FirstStop(stopped.Id));
+    }
+
+    [Fact]
+    public void PruningReclaimsAnAbandonedRecorderEvenBeforeItsFirstPacket()
+    {
+        using var folder = new Folder();
+        using var db = folder.Open();
+        db.Configure(true, 30, false, "");
+        var session = Guid.NewGuid();
+        using (var pending = folder.Open())
+        {
+            Assert.NotNull(pending.RegisterWriter(session));
+            db.Configure(false, 30, false, "");
+            Assert.NotNull(db.FirstStop(session));
+        }
+        db.Prune(30);
+        Assert.Null(db.FirstStop(session));
+        Assert.Empty(db.List());
+    }
+
+    [Fact]
+    public async Task StoppingRecordingOnlyAffectsExistingWritersEvenIfQuicklyReenabled()
+    {
+        using var folder = new Folder();
+        using var db = folder.Open();
+        db.Configure(true, 30, false, "");
+        using var writer = TranscriptWriter.Open(folder.Root, "first", "")!;
+        writer.Append("before stop\n"u8);
+        for (int i = 0; db.List().Count == 0 && i < 100; ++i) await Task.Delay(20, TestContext.Current.CancellationToken);
+        Assert.Equal("RECORDING", Assert.Single(db.List()).State);
+        db.Configure(false, 30, false, "");
+        writer.Append("while disabled\n"u8);
+        db.Configure(true, 30, false, "");
+        writer.Append("after restart\n"u8);
+        writer.Dispose();
+        var stopped = Assert.Single(db.List());
+        Assert.Equal("STOPPED", stopped.State);
+        Assert.Equal(["before stop"], db.Read(stopped.Id).Where(e => e.Kind == "OUTPUT").Select(e => e.Text));
+        using (var next = TranscriptWriter.Open(folder.Root, "second", "")!) next.Append("new recording"u8);
+        Assert.Equal("COMPLETE", Assert.Single(db.List("new recording")).State);
     }
 
     [Fact]

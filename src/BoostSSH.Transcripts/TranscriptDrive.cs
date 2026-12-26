@@ -11,9 +11,12 @@ internal sealed class TranscriptDrive(HttpClient http)
     private const string Files = "https://www.googleapis.com/drive/v3/files";
     private const string Upload = "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id";
     private const string Query = "trashed = false and 'appDataFolder' in parents and appProperties has { key='boostssh-kind' and value='transcript' }";
-    private sealed record Remote(string Id, Dictionary<string, string> AppProperties);
-    private sealed record Page(Remote[] Files, string? NextPageToken = null, bool IncompleteSearch = false);
+    private sealed record Remote(string? Id = null, Dictionary<string, string>? AppProperties = null);
+    private sealed record Page(Remote?[] Files, string? NextPageToken = null, bool IncompleteSearch = false);
     internal sealed record Outcome(int Processed, int Problems);
+
+    private static bool FileId(string? id) => id is { Length: > 0 and <= 256 } &&
+        id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
 
     private async Task<byte[]> Send(HttpRequestMessage request, CancellationToken token)
     {
@@ -42,13 +45,13 @@ internal sealed class TranscriptDrive(HttpClient http)
             if (result.IncompleteSearch) throw TranscriptCodec.Invalid();
             foreach (var item in result.Files)
             {
-                var metadata = item.AppProperties;
-                if (metadata.GetValueOrDefault("boostssh-kind") != "transcript" ||
+                if (item?.AppProperties is not { } metadata || item.Id is null ||
+                    metadata.GetValueOrDefault("boostssh-kind") != "transcript" ||
                     !Guid.TryParseExact(metadata.GetValueOrDefault("boostssh-vault"), "D", out var session) ||
                     !Guid.TryParseExact(metadata.GetValueOrDefault("boostssh-snapshot"), "D", out var part) ||
                     !int.TryParse(metadata.GetValueOrDefault("boostssh-epoch"), NumberStyles.None,
                         CultureInfo.InvariantCulture, out int epoch) || epoch is < 1 or > 100001 ||
-                    item.Id.Length is 0 or > 256 || item.Id.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_')))
+                    !FileId(item.Id))
                 {
                     ++problems;
                     continue;
@@ -87,7 +90,9 @@ internal sealed class TranscriptDrive(HttpClient http)
                         { Headers = { ContentType = new MediaTypeHeaderValue("application/json") } },
                     new ByteArrayContent(bytes) { Headers = { ContentType = new MediaTypeHeaderValue("application/octet-stream") } }
                 };
-                await Send(new(HttpMethod.Post, Upload) { Content = multipart }, token).ConfigureAwait(false);
+                byte[] response = await Send(new(HttpMethod.Post, Upload) { Content = multipart }, token).ConfigureAwait(false);
+                var receipt = JsonSerializer.Deserialize<Remote>(response, TranscriptCodec.Json);
+                if (!FileId(receipt?.Id)) throw new InvalidDataException("Drive did not confirm the uploaded transcript segment.");
                 ++uploaded;
             }
             finally { CryptographicOperations.ZeroMemory(bytes); }
