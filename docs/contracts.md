@@ -1,6 +1,6 @@
 # Shared format verification
 
-The [BoostSSH Contracts project](https://github.com/X4BNet/boostssh-contracts) owns synthetic vault and local backup examples from both clients, connection icon preferences and the common Kubernetes tool matrix. The [pin](../contracts/source.json) identifies the exact commit. Its [Apache-2.0 license](../contracts/LICENSE) covers the included fixtures, specifications and checker.
+The [BoostSSH Contracts project](https://github.com/X4BNet/boostssh-contracts) owns synthetic vault and local backup examples from both clients, an encrypted Android transcript, connection icon preferences and the common Kubernetes tool matrix. The [pin](../contracts/source.json) identifies the exact commit. Its [Apache-2.0 license](../contracts/LICENSE) covers the included fixtures, specifications and checker.
 
 A normal checkout contains the entire test snapshot and requires no cross-repository token. Verify the snapshot with Python 3.11 or later.
 
@@ -12,9 +12,10 @@ python -B contracts/check.py --pinned
 
 ```sh
 dotnet test tests/BoostSSH.Sync.Tests -c Release
+dotnet test tests/BoostSSH.Transcripts.Tests -c Release
 ```
 
-The .NET tests import and merge the vault pair and read encrypted backups. The Windows coverage run also exercises the icon decoder and [Kubernetes tool choices](../tests/BoostSSH.Kubernetes.Tests/VerifiedToolsTests.cs). See [fresh cross-client checks](../src/BoostSSH.Sync/README.md#verification) to exercise writers in both directions using a separate Android checkout.
+The .NET tests import and merge the vault pair and read encrypted backups. The transcript test opens an Android-created recording and verifies the session metadata and Unicode text. The Windows coverage run also exercises the icon decoder and [Kubernetes tool choices](../tests/BoostSSH.Kubernetes.Tests/VerifiedToolsTests.cs). See [fresh cross-client checks](../src/BoostSSH.Sync/README.md#verification) to exercise writers in both directions using a separate Android checkout.
 
 ## Update the snapshot
 

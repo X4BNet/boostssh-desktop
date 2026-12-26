@@ -69,6 +69,35 @@ public sealed class TranscriptTests
     }
 
     [Fact]
+    public void AndroidEncryptedTranscriptImportsAndReopensWithTheOriginalUnicodeEvents()
+    {
+        var bytes = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Interop", "transcripts", "Android.json"));
+        var id = new PartId(Guid.Parse("cafebabe-0000-4000-8000-000000000009"),
+            Guid.Parse("cafebabe-0000-4000-8000-000000000010"), 0);
+        using var folder = new Folder();
+        using (var store = folder.Open())
+        {
+            // A fresh store must unwrap Android's epoch key using the supplied passphrase.
+            Assert.ThrowsAny<CryptographicException>(() => store.Import(id, bytes, "incorrect"));
+            Assert.Empty(store.List());
+            store.Import(id, bytes, "fixture-π");
+        }
+
+        using var reopened = folder.Open();
+        Assert.Equal(new Recording(id.Session, "ssh://alice@app.test:2222", 1700000000000, "COMPLETE", true),
+            Assert.Single(reopened.List()));
+        Assert.Equal([new TranscriptEvent(1700000001000, "OUTPUT", "Hello π"),
+            new TranscriptEvent(1700000002000, "OUTPUT", "你好 🌍")], reopened.Read(id.Session));
+        var (packet, exported) = Assert.Single(reopened.Export(id.Session));
+        Assert.Equal(id, packet.Id);
+        Assert.Equal(bytes, exported);
+        // Recording omits the end time, so check it on the decoded portable payload.
+        var key = Assert.IsType<byte[]>(reopened.Key(packet.Epoch));
+        try { Assert.Equal(1700000003000, TranscriptCodec.Decode(packet, key).Ended); }
+        finally { CryptographicOperations.ZeroMemory(key); }
+    }
+
+    [Fact]
     public void AndroidPortablePacketBindsOriginalWrappedHeaderAndAllIdentifiers()
     {
         var header = new Segment(1, Guid.NewGuid(), Guid.NewGuid(), 4, new string('a', 64), [],

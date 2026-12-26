@@ -60,6 +60,13 @@ def validate(root, android=None):
         backup = read(formats / "backup" / f"{client}Local.json")
         require(backup["formatVersion"] == 2 and backup["schemaVersion"] == 1, f"{client} backup type")
         require(backup["cipher"] and backup["kdf"], f"{client} empty backup")
+    packet = read(formats / "transcripts/Android.json")
+    require(packet["version"] == 1 and packet["sequence"] == 0 and packet["previous"] == "",
+            "Expected the first transcript segment")
+    require(packet["nonce"] and packet["data"] and packet["session"] and packet["part"], "Incomplete transcript")
+    # Only inspect the serialized header. Both readers authenticate its original text.
+    wrapped = json.loads(packet["wrapped"], object_pairs_hook=unique)
+    require(wrapped["deviceId"] == packet["epoch"], "Transcript key epoch mismatch")
     icons = read(formats / "icons/ConnectionIcons.json")
     prefix = "terminal:connection_icon:"
     require(icons["version"] == 1 and icons["connectionKey"] == prefix + icons["id"]
@@ -80,13 +87,17 @@ def validate(root, android=None):
         require(matrix == {"protocol": lock["protocol"], "engines": pairs}, "Android Kubernetes tool versions differ")
 
 
-def check(root, pinned=False, android=None):
+def verify_manifest(root, pinned=False):
     manifest = root / "manifest.json"
     require(manifest.read_bytes() == encode(inventory(root)), "Contract files differ from manifest.json")
     if pinned:
         pin = read(root / "source.json")
         require(pin["repository"] == REPOSITORY and re.fullmatch("[0-9a-f]{40}", pin["revision"]), "Invalid source pin")
         require(pin["manifestSha256"] == sha(manifest), "Corrupt or stale contract pin")
+
+
+def check(root, pinned=False, android=None):
+    verify_manifest(root, pinned)
     validate(root, android)
 
 

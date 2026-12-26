@@ -1,7 +1,7 @@
 {
   "files": {
     "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
-    "check.py": "8b46cde997b6a0278cd90755d89a25060f18d480c3b4a006a7e949f064672bab",
+    "check.py": "55864d47b11e429ce0599e5b634d3aa89a96f3a7a2622c19a7beadff712caf0c",
     "formats/backup/AndroidLocal.json": "e6eb31c376461eaca33bcfe6b192fdfaf207aa3eca07f73be510a56a4bc3eaf2",
     "formats/backup/README.md": "1260121c8f76d4e344a3cf56b0b364d60f3dcb0cf7c28df939c881468445e751",
     "formats/backup/WindowsLocal.json": "75c964649b90f6c9d0222a1c270c5ad0c1ea5e64e196d9303f74368bc3fc60c8",
@@ -9,6 +9,8 @@
     "formats/icons/README.md": "29f25348e08cf58ac11c242f452511b9f9eeb5e56a130ece9dd356af2d6a73ff",
     "formats/kubernetes/README.md": "0b766b78ec73d06f8340806dedcf61a3a22a623b470984030f484a24e358cdba",
     "formats/kubernetes/releases.json": "318303fcfef2f85fd741f1b00f1fc005fee699557179bb9702557ad26c87064e",
+    "formats/transcripts/Android.json": "dfc59b255a7c7697308aa7dbce1566c165044d77402dba68c141017c1566c3aa",
+    "formats/transcripts/README.md": "bad344e90a35fa56be7c3b85bca60d2d9303deb5693e37b697e2947e7713ff57",
     "formats/vault/Android.json": "2e875b1ccb605376aa74a604af5b751790c502411fa839a8c475c4ee1e23f855",
     "formats/vault/README.md": "223d1a31389585e131ce48b0f22be9c664330d7b7b3c204e5813b1f41c94aed7",
     "formats/vault/Windows.json": "d2f96c64a6e2ed8ed64d08f457cd0e59325487192c185466f7699b644e08827e"

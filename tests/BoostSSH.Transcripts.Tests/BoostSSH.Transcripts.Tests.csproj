@@ -12,5 +12,7 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2" PrivateAssets="all" />
     <PackageReference Include="coverlet.collector" Version="10.1.1" PrivateAssets="all" />
     <Using Include="Xunit" />
+    <None Include="../../contracts/formats/transcripts/Android.json"
+          Link="Interop/transcripts/Android.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
