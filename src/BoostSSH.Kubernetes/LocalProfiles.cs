@@ -2,6 +2,7 @@ using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text.Json;
+using BoostSSH.Protection;
 
 namespace BoostSSH.Kubernetes;
 
@@ -15,12 +16,23 @@ internal sealed record LocalProfile(Guid Id, string Name, KubeConfig Config, str
 /// <summary>Private, application-local profile storage. It is never part of the Drive snapshot.</summary>
 internal sealed class LocalProfiles
 {
+    private readonly string root;
     internal string Folder { get; }
     private string Catalog => Path.Combine(Folder, "profiles.dat");
 
     internal LocalProfiles(string root)
     {
+        this.root = root;
         Folder = Path.Combine(root, "kubernetes");
+        if (OperatingSystem.IsLinux())
+        {
+            const UnixFileMode owner = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+            var folder = Directory.CreateDirectory(Folder, owner);
+            if (folder.Attributes.HasFlag(FileAttributes.ReparsePoint) || folder.UnixFileMode != owner)
+                throw new IOException("Use a private Kubernetes directory with permissions 0700.");
+            return;
+        }
+        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         using var identity = WindowsIdentity.GetCurrent();
         var sid = identity.User!;
         var security = new DirectorySecurity();
@@ -39,18 +51,20 @@ internal sealed class LocalProfiles
     internal LocalProfile[] Load()
     {
         if (!File.Exists(Catalog)) return [];
-        byte[] data = ProtectedData.Unprotect(File.ReadAllBytes(Catalog), null, DataProtectionScope.CurrentUser);
+        using var protection = ProfileProtection.Open(root, Catalog);
+        byte[] data = protection.Unprotect(File.ReadAllBytes(Catalog));
         try { return JsonSerializer.Deserialize<LocalProfile[]>(data) ?? []; }
         finally { CryptographicOperations.ZeroMemory(data); }
     }
 
     internal void Save(IEnumerable<LocalProfile> profiles)
     {
+        using var protection = ProfileProtection.Open(root, Catalog);
         byte[] data = JsonSerializer.SerializeToUtf8Bytes(profiles);
         string temp = Catalog + "." + Guid.NewGuid().ToString("N");
         try
         {
-            File.WriteAllBytes(temp, ProtectedData.Protect(data, null, DataProtectionScope.CurrentUser));
+            File.WriteAllBytes(temp, protection.Protect(data));
             File.Move(temp, Catalog, true);
         }
         finally

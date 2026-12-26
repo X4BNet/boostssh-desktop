@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using BoostSSH.Protection;
 using BoostSSH.Sync;
 using Microsoft.Data.Sqlite;
 
@@ -15,23 +16,28 @@ internal sealed record Recording(Guid Id, string Destination, long Started, stri
 }
 
 /// <summary>One connection per writer or reader. SQLite serializes commits from separate session workers.
-/// Every local packet is protected for this Windows user even if the portable packet has no passphrase.</summary>
+/// Every local packet is protected for this user even if the portable packet has no passphrase.</summary>
 internal sealed class TranscriptStore : IDisposable
 {
     private readonly SqliteConnection database;
+    private readonly ProfileProtection protection;
+    private readonly string root;
     private SqliteTransaction? transaction;
     internal const long StorageLimit = 128L * 1024 * 1024;
 
     internal TranscriptStore(string rootFolder)
     {
         Directory.CreateDirectory(rootFolder);
+        root = rootFolder;
+        string path = Path.Combine(rootFolder, "transcripts.db");
         database = new SqliteConnection(new SqliteConnectionStringBuilder
         {
-            DataSource = Path.Combine(rootFolder, "transcripts.db"), Pooling = false, DefaultTimeout = 5
+            DataSource = path, Pooling = false, DefaultTimeout = 5
         }.ToString());
-        database.Open();
+        protection = ProfileProtection.Open(rootFolder, path);
         try
         {
+            database.Open();
             Execute("""
                 PRAGMA journal_mode=WAL;
                 CREATE TABLE IF NOT EXISTS secrets (id TEXT PRIMARY KEY, value BLOB NOT NULL);
@@ -41,7 +47,7 @@ internal sealed class TranscriptStore : IDisposable
                    PRIMARY KEY(session, number));
                 """);
         }
-        catch { database.Dispose(); throw; }
+        catch { Dispose(); throw; }
     }
 
     private SqliteCommand Command(string sql, params object[] values)
@@ -73,12 +79,10 @@ internal sealed class TranscriptStore : IDisposable
         finally { transaction = null; }
     }
 
-    private static byte[] Protect(string name, byte[] bytes, bool read)
+    private byte[] Protect(string name, byte[] bytes, bool read)
     {
-        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
-        byte[] context = Encoding.UTF8.GetBytes("BoostSSH.Transcripts/" + name);
-        return read ? ProtectedData.Unprotect(bytes, context, DataProtectionScope.CurrentUser)
-                    : ProtectedData.Protect(bytes, context, DataProtectionScope.CurrentUser);
+        string context = "BoostSSH.Transcripts/" + name;
+        return read ? protection.Unprotect(bytes, context) : protection.Protect(bytes, context);
     }
 
     internal byte[]? Key(string? id)
@@ -126,7 +130,6 @@ internal sealed class TranscriptStore : IDisposable
 
     internal void Prune(int days)
     {
-        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         // A killed worker loses its kernel handle. An old RECORDING row must not stay
         // undeletable forever, or be treated as a complete transcript on recovery.
         List<Guid> orphaned = [];
@@ -139,8 +142,7 @@ internal sealed class TranscriptStore : IDisposable
             while (rows.Read())
             {
                 Guid session = rows.GetGuid(0);
-                if (Semaphore.TryOpenExisting(LeaseName(session), out var live)) live.Dispose();
-                else orphaned.Add(session);
+                if (!HasWriter(session)) orphaned.Add(session);
             }
         }
         foreach (var session in orphaned)
@@ -156,7 +158,24 @@ internal sealed class TranscriptStore : IDisposable
             """, cutoff);
     }
 
-    internal static string LeaseName(Guid session) => @"Local\BoostSSH.Transcript." + session.ToString("N");
+    // The writer takes the lease before publishing its first packet. A stale
+    // lease after a crash can be reacquired and removed on both Windows and Linux.
+    private string LeasePath(Guid session) => Path.Combine(root, $"transcript-{session:N}.lock");
+
+    internal IDisposable Lease(Guid session) => File.OpenHandle(LeasePath(session), FileMode.CreateNew,
+        FileAccess.Write, FileShare.None, FileOptions.DeleteOnClose);
+
+    private bool HasWriter(Guid session)
+    {
+        try
+        {
+            using var stale = File.OpenHandle(LeasePath(session), FileMode.Open,
+                FileAccess.Write, FileShare.None, FileOptions.DeleteOnClose);
+        }
+        catch (FileNotFoundException) { }
+        catch (IOException) { return true; }
+        return false;
+    }
 
     internal void Commit(Segment packet, byte[] bytes, string state, byte[]? importedKey = null)
     {
@@ -301,5 +320,5 @@ internal sealed class TranscriptStore : IDisposable
           (SELECT state FROM parts WHERE session=$p0 ORDER BY number DESC LIMIT 1) != 'RECORDING'
         """, session.ToString());
 
-    public void Dispose() => database.Dispose();
+    public void Dispose() { protection.Dispose(); database.Dispose(); }
 }

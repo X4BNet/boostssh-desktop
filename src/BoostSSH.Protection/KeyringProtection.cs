@@ -64,8 +64,9 @@ internal sealed class KeyringProtection : ProfileProtection
         {
             try
             {
-                return File.OpenHandle(path, FileMode.OpenOrCreate, FileAccess.ReadWrite,
-                    FileShare.None, FileOptions.DeleteOnClose);
+                // Leave the empty lock file in place. Unlinking it could let
+                // the next opener lock a different inode before our release.
+                return File.OpenHandle(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
             }
             catch (IOException) when (n < 600) { Thread.Sleep(50); }
         }

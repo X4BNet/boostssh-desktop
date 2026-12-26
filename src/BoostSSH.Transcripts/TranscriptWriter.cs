@@ -73,7 +73,7 @@ public sealed class TranscriptWriter : IDisposable
         if (settings.Encrypted && key == null) throw TranscriptCodec.Invalid();
         long started = Now;
         var session = Guid.NewGuid();
-        using var lease = new Semaphore(1, 1, TranscriptStore.LeaseName(session));
+        using var lease = store.Lease(session);
         int sequence = 0, size = 0;
         string previous = "";
         List<TranscriptEvent> lines = [];
