@@ -21,7 +21,6 @@ public sealed class NativeWorkerTests
         string name = "BoostSSH.Test." + Guid.NewGuid().ToString("N");
         using var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
             PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-        var waiting = server.WaitForConnectionAsync(ct);
         var info = new ProcessStartInfo(worker!)
         {
             UseShellExecute = false, CreateNoWindow = true,
@@ -31,10 +30,7 @@ public sealed class NativeWorkerTests
         using var child = Process.Start(info)!;
         try
         {
-            var exit = child.WaitForExitAsync(ct);
-            Assert.Same(waiting, await Task.WhenAny(waiting, exit));
-            await waiting;
-            Assert.True(ProcessPlatform.Current.IsPeer(server, child.Id));
+            await Link.WaitForChild(server, child, ct);
             using var link = new Link(server);
             await link.Send(new(Op.Open, Start:new("127.0.0.1", fixture.Peer.Port, "test", "ssh")), ct);
             bool trusted = false, loggedIn = false, ready = false;
@@ -74,7 +70,7 @@ public sealed class NativeWorkerTests
                         Assert.Contains(JsonSerializer.Deserialize<Transport.SshFileEntry[]>(message.Data!)!,
                             item => item.Name == "seed.txt");
                         await link.Send(new(Op.Close), ct);
-                        await exit;
+                        await child.WaitForExitAsync(ct);
                         Assert.Equal(0, child.ExitCode);
                         return;
                     case Op.Fail: Assert.Fail(message.Text); break;

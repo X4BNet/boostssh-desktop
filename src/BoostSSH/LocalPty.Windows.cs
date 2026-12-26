@@ -92,6 +92,7 @@ internal sealed class WindowsPty : IShell
 
     public Task ResizeAsync(int columns, int rows, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         Marshal.ThrowExceptionForHR(ResizePseudoConsole(console, Size(columns, rows)));
         return Task.CompletedTask;
     }
