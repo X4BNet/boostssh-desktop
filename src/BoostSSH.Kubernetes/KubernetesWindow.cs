@@ -178,7 +178,7 @@ public sealed class KubernetesWindow : Window
 
         output.IsReadOnly = true;
         output.AcceptsReturn = true;
-        output.FontFamily = new FontFamily("Cascadia Mono, Consolas");
+        output.FontFamily = new FontFamily("Cascadia Mono, Consolas, DejaVu Sans Mono");
         output.TextWrapping = TextWrapping.NoWrap;
         output.FontSize = 14;
         output.Padding = new Thickness(12, 8);
@@ -410,7 +410,7 @@ public sealed class KubernetesWindow : Window
                 SetCurrent(null);
                 import.Focus();
             }
-            ShowStatus(removeProfile == null ? "Saved for this Windows account." : "Profile removed from this PC.");
+            ShowStatus(removeProfile == null ? "Saved for this account." : "Profile removed from this PC.");
         }
         catch (InvalidDataException error) { ShowStatus(error.Message, true); }
         catch (Exception) { ShowStatus("Could not save local profiles. Check access to the data folder.", true); }

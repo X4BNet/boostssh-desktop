@@ -70,7 +70,9 @@ internal static class VersionProbe
     internal static X509Certificate2? ClientCertificate(ClusterContext context)
     {
         if (context.Certificate == null) return null;
-        using var transient = X509Certificate2.CreateFromPem(Decode(context.Certificate), Decode(context.Key!));
+        var certificate = X509Certificate2.CreateFromPem(Decode(context.Certificate), Decode(context.Key!));
+        if (!OperatingSystem.IsWindows()) return certificate;
+        using var transient = certificate;
         // Schannel requires an associated key container for TLS client authentication.
         byte[] key = transient.Export(X509ContentType.Pfx);
         try { return X509CertificateLoader.LoadPkcs12(key, null); }
@@ -92,7 +94,7 @@ internal static class VersionProbe
     }
 }
 
-/// <summary>Per-operation kubeconfig and CLI caches have a private ACL inherited from LocalProfiles.</summary>
+/// <summary>Stage kubeconfig and caches under the private LocalProfiles directory.</summary>
 internal sealed class OperationFolder : IDisposable
 {
     private readonly FileStream lease;
@@ -102,7 +104,9 @@ internal sealed class OperationFolder : IDisposable
     internal OperationFolder(string root)
     {
         DirectoryName = Path.Combine(root, "run-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(DirectoryName);
+        if (OperatingSystem.IsLinux())
+            Directory.CreateDirectory(DirectoryName, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        else Directory.CreateDirectory(DirectoryName);
         lease = File.Open(Path.Combine(DirectoryName, "lease"), FileMode.CreateNew, FileAccess.Write, FileShare.None);
     }
 
@@ -111,8 +115,11 @@ internal sealed class OperationFolder : IDisposable
         byte[] data = context.ForClient(ns);
         try
         {
-            File.WriteAllBytes(Config, data);
-            File.SetAttributes(Config, FileAttributes.Temporary | FileAttributes.NotContentIndexed);
+            var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+            if (OperatingSystem.IsLinux()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            using (var file = new FileStream(Config, options)) file.Write(data);
+            if (OperatingSystem.IsWindows())
+                File.SetAttributes(Config, FileAttributes.Temporary | FileAttributes.NotContentIndexed);
         }
         finally { CryptographicOperations.ZeroMemory(data); }
     }
@@ -166,8 +173,14 @@ internal static class ClusterActions
         using var run = new OperationFolder(root);
         run.Write(context, query.Namespace);
         progress.Report($"Querying {context.Name} with Kubernetes {release.Label}…");
-        return await execute(StartInfo(tool.Name, run, args), token);
+        return await execute(StartInfo(ExecutablePath(tool), run, args), token);
     }
+
+    // Linux permits renaming open files. Launch the exact inode we verified,
+    // even if a concurrent cache refresh has since replaced the pathname.
+    internal static string ExecutablePath(FileStream tool) => OperatingSystem.IsLinux()
+        ? $"/proc/{Environment.ProcessId}/fd/{tool.SafeFileHandle.DangerousGetHandle()}"
+        : tool.Name;
 
     internal static ProcessStartInfo StartInfo(string executable, OperationFolder run, string[] args)
     {
@@ -179,8 +192,17 @@ internal static class ClusterActions
         };
         // Never inherit KUBECONFIG, HELM_* variables, proxy credentials or plugin search paths.
         info.Environment.Clear();
-        info.Environment["SystemRoot"] = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
-        info.Environment["PATH"] = Environment.SystemDirectory;
+        if (OperatingSystem.IsLinux())
+        {
+            info.Environment["PATH"] = "/usr/bin:/bin";
+            info.Environment["LANG"] = "C.UTF-8";
+            info.Environment["TMPDIR"] = run.DirectoryName;
+        }
+        else
+        {
+            info.Environment["SystemRoot"] = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+            info.Environment["PATH"] = Environment.SystemDirectory;
+        }
         foreach (string variable in new[] { "HOME", "USERPROFILE", "TEMP", "TMP" })
             info.Environment[variable] = run.DirectoryName;
         info.Environment["HELM_PLUGINS"] = Path.Combine(run.DirectoryName, "disabled-plugins");

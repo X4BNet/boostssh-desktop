@@ -165,13 +165,14 @@ public sealed class ClusterActionsTests
     {
         using var folder = new TestFolder();
         using var run = new OperationFolder(folder.Root);
-        var info = ClusterActions.StartInfo(Path.Combine(Environment.SystemDirectory, "where.exe"), run, []);
+        bool linux = OperatingSystem.IsLinux();
+        var info = ClusterActions.StartInfo(linux ? "/usr/bin/env" : Path.Combine(Environment.SystemDirectory, "where.exe"), run, []);
         info.ArgumentList.Clear();
-        info.ArgumentList.Add("/?");
+        info.ArgumentList.Add(linux ? "--help" : "/?");
         var result = await ClusterActions.Execute(info, TestContext.Current.CancellationToken);
         Assert.NotEmpty(result);
         info.ArgumentList.Clear();
-        info.ArgumentList.Add("/invalid");
+        info.ArgumentList.Add(linux ? "--invalid" : "/invalid");
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             ClusterActions.Execute(info, TestContext.Current.CancellationToken));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>

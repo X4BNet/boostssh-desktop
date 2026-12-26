@@ -1,10 +1,7 @@
-using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Xunit;
-
-[assembly: SupportedOSPlatform("windows")]
 
 namespace BoostSSH.Kubernetes.Tests;
 
@@ -136,7 +133,7 @@ public sealed class KubeConfigTests
     }
 
     [Fact]
-    public void WindowsAccountStorageIsProtectedAndFailsClosedOnCorruption()
+    public void AccountStorageIsProtectedAndFailsClosedOnCorruption()
     {
         using var tmp = new TestFolder();
         var store = new LocalProfiles(tmp.Root);

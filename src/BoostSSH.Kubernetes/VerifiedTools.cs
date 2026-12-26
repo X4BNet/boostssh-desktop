@@ -1,10 +1,11 @@
+using System.Formats.Tar;
 using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography;
 
 namespace BoostSSH.Kubernetes;
 
-/// <summary>Read-only handles keep verified bytes locked until the child has exited.</summary>
+/// <summary>Retain the verified file handle until the child exits.</summary>
 internal sealed class VerifiedTools(string folder, HttpClient client)
 {
     internal static readonly HttpClient Official = new(new HttpClientHandler
@@ -22,7 +23,8 @@ internal sealed class VerifiedTools(string folder, HttpClient client)
         {
             string path = Path.Combine(folder, package.Digest);
             Directory.CreateDirectory(path);
-            string target = Path.Combine(path, package.Entry == null ? "kubectl.exe" : "helm.zip");
+            string target = Path.Combine(path, package.Entry == null
+                ? "kubectl" + package.Platform.Suffix : "helm" + package.Platform.ArchiveExtension);
             byte[] digest = Convert.FromHexString(package.Digest);
             var file = await Verified(target, digest, token);
             if (file == null)
@@ -31,25 +33,55 @@ internal sealed class VerifiedTools(string folder, HttpClient client)
                 await using var content = await response.Content.ReadAsStreamAsync(token);
                 file = await Install(content, target, digest, token);
             }
-            if (package.Entry == null) return file;
-
-            // Never trust an unpacked EXE on its own. Re-derive the expected hash from
-            // the verified archive, restricting extraction to the one expected member.
-            using (file)
-            using (var zip = new ZipArchive(file, ZipArchiveMode.Read))
+            if (package.Entry != null)
             {
-                var entry = zip.GetEntry(package.Entry);
-                if (entry == null || entry.Length > MaximumBytes) throw new InvalidDataException("Invalid Helm archive.");
-                await using var member = entry.Open();
-                byte[] expected = await SHA256.HashDataAsync(member, token);
-                string exe = Path.Combine(path, "helm.exe");
-                var cached = await Verified(exe, expected, token);
-                if (cached != null) return cached;
-                await using var source = entry.Open();
-                return await Install(source, exe, expected, token);
+                // Never trust the unpacked executable alone. Hash the exact regular
+                // member of the verified archive and reinstall only if needed.
+                using var archive = file;
+                string exe = Path.Combine(path, "helm" + package.Platform.Suffix);
+                var expected = await ReadMember(archive, package, source => SHA256.HashDataAsync(source, token).AsTask(), token);
+                file = await Verified(exe, expected, token) ??
+                    await ReadMember(archive, package, source => Install(source, exe, expected, token), token);
             }
+            try
+            {
+                if (OperatingSystem.IsLinux() && package.Platform == ToolPlatform.Linux)
+                    File.SetUnixFileMode(file.SafeFileHandle, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+                return file;
+            }
+            catch { file.Dispose(); throw; }
         }
         finally { CacheGate.Release(); }
+    }
+
+    // Archive paths are never used as destination paths. Both formats stream
+    // just the requested executable, without loading a client into memory.
+    private static async Task<T> ReadMember<T>(FileStream source, ToolPackage package,
+                                                Func<Stream, Task<T>> consume, CancellationToken token)
+    {
+        source.Position = 0;
+        if (package.Platform == ToolPlatform.Linux)
+        {
+            using var gzip = new GZipStream(source, CompressionMode.Decompress, leaveOpen: true);
+            using var tar = new TarReader(gzip);
+            while (await tar.GetNextEntryAsync(cancellationToken: token) is { } member)
+            {
+                if (member.Name != package.Entry) continue;
+                if (member.EntryType is not (TarEntryType.RegularFile or TarEntryType.V7RegularFile) ||
+                    member.Length is <= 0 or > MaximumBytes || member.DataStream == null) break;
+                return await consume(member.DataStream);
+            }
+        }
+        else
+        {
+            using var zip = new ZipArchive(source, ZipArchiveMode.Read, leaveOpen: true);
+            if (zip.GetEntry(package.Entry!) is { Length: > 0 and <= MaximumBytes } entry)
+            {
+                await using var member = entry.Open();
+                return await consume(member);
+            }
+        }
+        throw new InvalidDataException("Invalid Helm archive.");
     }
 
     private async Task<HttpResponseMessage> Download(Uri address, CancellationToken token)
