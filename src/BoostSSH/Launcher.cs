@@ -365,6 +365,11 @@ internal sealed partial class Launcher : Window
         try
         {
             var source = Account.State;
+            if (p.Protocol == "local" && !LocalPty.IsSupported(p.Host))
+            {
+                await Warn(this, $"This shell isn’t available here. Edit the connection and choose {ShellHint}.");
+                return;
+            }
             if (p.Protocol == "telnet" && await Choose(this, "Unencrypted Telnet",
                 "This session sends your input, including passwords, in plain text.", "Connect", "Cancel") != "Connect") return;
             if (p.Protocol is "ssh" or "mosh" && string.IsNullOrEmpty(p.Username))

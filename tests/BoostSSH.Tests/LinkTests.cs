@@ -12,13 +12,21 @@ public sealed class LinkTests
         var platform = ProcessPlatform.Current;
         string first = platform.Instance("first");
         Assert.Equal(first, platform.Instance("first"));
-        Assert.NotEqual(platform.MutexName(first), platform.MutexName(platform.Instance("second")));
+        Assert.NotEqual(first, platform.Instance("second"));
+        string scope = platform.Instance(Guid.NewGuid().ToString("N"));
+        using var original = platform.ClaimInstance(scope, out bool created);
+        Assert.True(created);
+        try
+        {
+            using var existing = platform.ClaimInstance(scope, out bool duplicate);
+            Assert.False(duplicate);
+        }
+        finally { original.ReleaseMutex(); }
         Assert.True(platform.MatchesImage(Environment.ProcessId, Environment.ProcessPath!));
         Assert.False(platform.MatchesImage(Environment.ProcessId, Environment.ProcessPath + ".other"));
         Assert.False(platform.IsParent(Environment.ProcessId));
         if (OperatingSystem.IsLinux())
         {
-            Assert.Equal(first, platform.MutexName(first));
             Assert.False(platform.MatchesImage(Environment.ProcessId, Environment.ProcessPath!.ToUpperInvariant()));
         }
     }

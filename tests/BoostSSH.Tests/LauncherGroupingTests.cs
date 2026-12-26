@@ -213,6 +213,23 @@ public sealed class LauncherGroupingTests
     }
 
     [AvaloniaFact]
+    public void SyncedShellFromAnotherOsShowsAvailableChoicesAndPreservesTheProfile()
+    {
+        using var d = new WindowTests.Desktop();
+        string shell = OperatingSystem.IsLinux() ? "cmd" : "sh";
+        var saved = new SyncedConnection(Id(), "Console", shell, Protocol: "local");
+        d.Account.Edit(state => state.Upsert(saved));
+        Pump();
+        Click(d.Main, "Connect-" + saved.Id);
+        var warning = Assert.Single(d.Main.OwnedWindows);
+        Assert.Contains(warning.GetVisualDescendants().OfType<TextBlock>(),
+            label => label.Text?.Contains(Launcher.ShellHint) == true);
+        Click(warning, "OK");
+        Assert.Equal(shell, Assert.Single(d.Account.State.Connections).Host);
+        Assert.Null(d.Store.Get<Dictionary<string, int>>("localOpenCounts"));
+    }
+
+    [AvaloniaFact]
     public async Task RowConnectUsesItsOwnProfileAndStaysClearOfTheScrollBar()
     {
         using var d = new WindowTests.Desktop();

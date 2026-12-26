@@ -18,7 +18,11 @@ internal static class WorkerImage
         // Linux keeps the executable beside the launcher so the archive can
         // preserve its executable bits. Windows extracts the single-file payload.
         if (OperatingSystem.IsLinux())
-            return OpenVerified(Path.Combine(AppContext.BaseDirectory, "BoostSSH.Worker"), metadata.Value);
+        {
+            // AppContext.BaseDirectory may be the single-file extraction cache.
+            string launcher = Environment.ProcessPath ?? throw new InvalidDataException("Missing launcher path.");
+            return OpenVerified(Path.Combine(Path.GetDirectoryName(launcher)!, "BoostSSH.Worker"), metadata.Value);
+        }
         var directory = Path.GetDirectoryName(assembly.Location);
         if (string.IsNullOrEmpty(directory)) throw new InvalidDataException("Missing extraction directory.");
         return OpenVerified(Path.Combine(directory, "BoostSSH.Worker.exe"), metadata.Value);

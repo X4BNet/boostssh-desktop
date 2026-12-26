@@ -40,7 +40,7 @@ internal static class Program
             var platform = ProcessPlatform.Current;
             var name = platform.Instance(Paths.ProfileId);
             // Named mutex ownership is thread-affine. Keep it on this startup thread.
-            using var instance = new Mutex(true, platform.MutexName(name), out bool first);
+            using var instance = platform.ClaimInstance(name, out bool first);
             if (!first)
             {
                 using var open = new NamedPipeClientStream(".", name, PipeDirection.Out, PipeOptions.CurrentUserOnly);

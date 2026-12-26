@@ -16,7 +16,7 @@ internal abstract class ProcessPlatform
         OperatingSystem.IsLinux() ? new LinuxProcesses() : throw new PlatformNotSupportedException();
 
     internal abstract string Instance(string profile);
-    internal abstract string MutexName(string instance);
+    internal abstract Mutex ClaimInstance(string instance, out bool first);
     internal abstract bool IsParent(int expected);
     internal abstract bool IsPeer(PipeStream pipe, int expected);
     internal abstract bool MatchesImage(int pid, string expected);
@@ -31,7 +31,8 @@ internal abstract class ProcessPlatform
             return $"BoostSSH.{process.SessionId}.{identity.User}.{profile}";
         }
 
-        internal override string MutexName(string instance) => @"Local\" + instance;
+        internal override Mutex ClaimInstance(string instance, out bool first) =>
+            new(true, @"Local\" + instance, out first);
 
         [StructLayout(LayoutKind.Sequential)]
         private struct ProcessInfo
@@ -77,7 +78,13 @@ internal abstract class ProcessPlatform
             int level, int option, out Credentials credentials, ref uint length);
 
         internal override string Instance(string profile) => $"BoostSSH.{geteuid()}.{profile}";
-        internal override string MutexName(string instance) => instance;
+        // A menu launcher and a terminal may have different POSIX session IDs
+        // yet open the same user profile. Both must find the same supervisor.
+        internal override Mutex ClaimInstance(string instance, out bool first) =>
+            new(true, instance, new NamedWaitHandleOptions
+            {
+                CurrentUserOnly = true, CurrentSessionOnly = false
+            }, out first);
         internal override bool IsParent(int expected) => getppid() == expected;
 
         internal override bool IsPeer(PipeStream pipe, int expected)
