@@ -31,6 +31,9 @@ public sealed partial class SshShell : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(prompts);
         options.Validate();
+        if (options.ForwardedAgent != null && !SupportsAgentForwarding)
+            throw new PlatformNotSupportedException("SSH agent forwarding requires a full libssh.so.4 build with " +
+                "agent callbacks. Install the distribution's libssh-4 package or disable forwarding for this connection.");
         // Key file parsing and native setup should never run on a window's event thread.
         return Task.Run(async () =>
         {
@@ -131,6 +134,8 @@ public sealed partial class SshShell : IAsyncDisposable
 
     private void Configure(SshOptions options, string address, int port)
     {
+        if (OperatingSystem.IsLinux() && SupportsAgentForwarding)
+            AgentForwarding.RefuseUnsolicited(this);
         // Only the explicitly selected profile controls the transport and authentication.
         Check(ssh_options_set(session, ProcessConfig, 0), "Disable SSH config processing");
         Check(ssh_options_set(session, Host, address), "Set SSH host");
@@ -184,6 +189,11 @@ public sealed partial class SshShell : IAsyncDisposable
         await RequestAsync(() => ssh_channel_request_pty_size(channel, options.TerminalType,
             options.Columns, options.Rows), "Request terminal", token);
         await RequestAsync(() => ssh_channel_request_shell(channel), "Start shell", token);
+        // An agent channel may arrive before a view starts reading the terminal.
+        if (forwarding != null)
+        {
+            lock (gate) input!.StartAgentWatch();
+        }
     }
 
     private async Task<int> RetryAsync(Func<int> operation, int again, string label, CancellationToken token)

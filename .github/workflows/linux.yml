@@ -25,7 +25,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            clang zlib1g-dev libssh-4 mosh libsecret-1-0 libsecret-tools dbus gnome-keyring \
+            clang zlib1g-dev libssh-4 openssh-client mosh libsecret-1-0 libsecret-tools dbus gnome-keyring \
             xvfb xauth xdotool openbox x11-utils procps fonts-dejavu-core libfontconfig1 libice6 libsm6 \
             libx11-6 libx11-xcb1 libxext6 libxi6 libxrandr2 libxrender1 libxcursor1
           python -m pip install paramiko==5.0.0
@@ -33,8 +33,8 @@ jobs:
         run: python -B contracts/check.py --pinned
       - name: Publish desktop and NativeAOT worker
         run: bash scripts/Publish-Linux.sh
-      - name: Test application and packaged worker on Linux
-        run: bash scripts/Test-Keyring.sh pwsh -NoProfile -File scripts/Test.ps1 -NativeWorker -CollectOnly
+      - name: Test application, packaged worker and forwarded agents with distro libssh
+        run: env -u SSH_AUTH_SOCK -u SSH_AGENT_PID bash scripts/Test-Keyring.sh pwsh -NoProfile -File scripts/Test.ps1 -NativeWorker -CollectOnly
       - uses: actions/upload-artifact@v7
         if: always()
         with:

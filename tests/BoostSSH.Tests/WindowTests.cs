@@ -30,9 +30,16 @@ public sealed class WindowTests
         internal Profiles Store => profile.Store;
         internal string Folder => profile.Folder;
 
+        internal IReadOnlyList<SyncedConnection>? Available;
+        private readonly Dictionary<Guid, LoginRequest> issued = [];
+
         internal Desktop()
         {
-            App.InitializeProfile(profile.Store);
+            App.InitializeProfile(profile.Store, request =>
+            {
+                issued.Add(request.Session, request);
+                return request.Session.ToString("N");
+            });
             App.Hub = pair.A;
             _ = Task.Run(Receive);
             App.ShowLauncher();
@@ -67,7 +74,21 @@ public sealed class WindowTests
             while (true)
             {
                 var packet = await sent.Reader.ReadAsync(timeout.Token);
-                if (packet.Kind == kind) return packet;
+                if (packet.Kind != kind) continue;
+                if (kind != Op.Open) return packet;
+                // Simulate redemption for headless layout tests. BrokerWindowTests
+                // covers the real ticket exchange on a second authenticated link.
+                Assert.Null(packet.Start);
+                Assert.Equal(packet.Id.ToString("N"), packet.Text);
+                var request = issued[packet.Id];
+                issued.Remove(packet.Id);
+                var p = request.Target;
+                StartSpec Spec(SyncedConnection hop) => new(hop.Host, hop.Port, hop.Username, hop.Protocol, PqOnly: App.Options.PqOnly);
+                return packet with { Text = p.DisplayName(), Start = Spec(p) with
+                {
+                    Startup = request.Startup, Forwards = request.Forwards, MoshCommand = p.MoshCommand,
+                    JumpHosts = App.Route(p, Available ?? Account.State.Connections).Select(Spec).ToArray()
+                }, Address = Guid.TryParse(p.Id, out var id) ? new("", "", id) : null };
             }
         }
 
@@ -813,19 +834,15 @@ public sealed class WindowTests
     }
 
     [AvaloniaFact]
-    public async Task SyntheticLoginRepliesAreConsumedOnceThenUserIsPrompted()
+    public async Task WindowNeverAutomaticallySuppliesSavedLoginReplies()
     {
         using var d = new Desktop();
         var identity = new SyncedIdentity(Id(), "test", "operator", "synthetic", "placeholder", "phrase");
-        var connection = new SyncedConnection(Id(), "target", "example.invalid", Username: identity.Username);
-        d.App.Open(connection, null, identity, null);
+        var connection = new SyncedConnection(Id(), "target", "example.invalid", IdentityId: identity.Id, Username: identity.Username);
+        d.Account.Edit(s => { s.Upsert(identity); s.Upsert(connection); });
+        d.App.Open(connection, null);
         var sent = await d.Read(Op.Open);
-        Assert.Equal("placeholder", sent.Start!.PrivateKey);
         var session = d.Attach(sent.Id, sent.Place);
-        d.App.Dispatch(new(Op.Password, sent.Id));
-        Assert.Equal("synthetic", (await d.Read(Op.Answer)).Text);
-        d.App.Dispatch(new(Op.Passphrase, sent.Id));
-        Assert.Equal("phrase", (await d.Read(Op.Answer)).Text);
         foreach (var kind in new[] { Op.Password, Op.Passphrase, Op.Challenge })
         {
             d.App.Dispatch(new(kind, sent.Id, A: kind == Op.Challenge ? 1 : 0));

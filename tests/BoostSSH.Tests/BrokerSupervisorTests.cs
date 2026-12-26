@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Text.Json;
 using BoostSSH.Sync;
 using BoostSSH.Terminal;
@@ -5,24 +6,59 @@ using BoostSSH.Transport.Tests;
 
 namespace BoostSSH.Tests;
 
+// Simulate the native wire protocol with a disposable key. No inherited
+// SSH_AUTH_SOCK or installed OpenSSH service participates in these tests.
+internal sealed class FixtureAgent(AgentCodec codec) : MemoryStream
+{
+    public override Task FlushAsync(CancellationToken token)
+    {
+        var response = codec.Reply(ToArray()[4..]);
+        var size = new byte[4];
+        BinaryPrimitives.WriteInt32BigEndian(size, response.Length);
+        SetLength(0);
+        Write(size);
+        Write(response);
+        Position = 0;
+        return Task.CompletedTask;
+    }
+
+    public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default)
+    {
+        int read = await base.ReadAsync(buffer, token);
+        if (Position == Length) SetLength(0);
+        return read;
+    }
+
+    internal Task<NativeAgent> Connect(CancellationToken token) => NativeAgent.Attach(this, this, token);
+}
+
 public sealed class BrokerSupervisorTests
 {
     [Theory]
     [InlineData("agent-login")]
     [InlineData("two")]
     [InlineData("agent")]
+    [InlineData("external")]
     public async Task WindowExchangesOneTicketAndNeverHandlesWorkerCredentials(string mode)
     {
-        if (!OperatingSystem.IsWindows() && mode == "agent") return;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(30));
         var ct = deadline.Token;
+        bool external = mode == "external";
+        if (external) mode = "agent";
         using var host = await LoopbackServer.StartAsync(mode);
         using var profile = new ProfileFixture();
-        using var broker = new CredentialBroker(profile.Store) { Confirm = _ => true };
         var identity = new SyncedIdentity(Guid.NewGuid().ToString(), "Temporary", "test", "test-päss",
             mode == "agent" ? "" : host.Peer.PrivateKey);
         var other = new SyncedIdentity(Guid.NewGuid().ToString(), "Forwarded", "test", PrivateKey: host.Peer.PrivateKey);
+        var otherAgent = AgentCodec.Create([other], _ => other);
+        bool offline = false;
+        using var broker = new CredentialBroker(profile.Store)
+        {
+            Confirm = _ => true,
+            ConnectAgent = (origin, token) => offline ? throw new InvalidOperationException("Agent unavailable.")
+                : new FixtureAgent(otherAgent).Connect(token)
+        };
         var target = new SyncedConnection(Guid.NewGuid().ToString(), "Test", "127.0.0.1", host.Peer.Port, "test",
             IdentityId: identity.Id);
         broker.Account.Edit(s => { s.Upsert(identity); s.Upsert(other); s.Upsert(target); });
@@ -49,12 +85,23 @@ public sealed class BrokerSupervisorTests
         });
         if (mode == "agent")
         {
-            var grant = ForwardGrant.Bind(safe, new(AgentMode.Selected, [other.Id]));
+            var grant = ForwardGrant.Bind(safe, external
+                ? new(AgentMode.Selected, [otherAgent.Keys.Single().Fingerprint], new(AgentSource.System))
+                : new(AgentMode.Selected, [other.Id]));
             Assert.True(await client.Request<bool>("forward.save", grant, ct));
         }
         var id = Guid.NewGuid();
         await desktop.B.Send(new(Op.Open, id, "unknown", Start: new("wrong.invalid", 22, "other", "ssh")), ct);
         Assert.Equal(Op.Fail, (await desktop.B.Read(ct)).Kind);
+        if (external)
+        {
+            offline = true;
+            var failed = await client.Request<string>("issue", new LoginRequest(id, safe, window.Revision), ct);
+            await desktop.B.Send(new(Op.Open, id, failed), ct);
+            Assert.Equal(new Packet(Op.Fail, id, "Agent unavailable."), await desktop.B.Read(ct));
+            Assert.False(broker.PermitWorker(id));
+            offline = false;
+        }
         var grantId = await client.Request<string>("issue", new LoginRequest(id, safe, window.Revision), ct);
         var opening = new Packet(Op.Open, id, grantId);
         await desktop.B.Send(opening, ct);

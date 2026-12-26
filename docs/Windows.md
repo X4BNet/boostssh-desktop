@@ -12,9 +12,9 @@ This guide covers Windows 10 from version 1809 and Windows 11 on x64. Start from
 
 ### SSH agent and saved credentials
 
-Open **Settings → SSH agent…** to choose keys for Windows OpenSSH or WSL, manage application rules and open a trusted PowerShell window. To forward a separate set of keys through a connection, edit it and choose **Forward SSH keys…**. All three permissions start off. See the [setup and approval guide](Agent.md).
+Open **Settings → SSH agent…** to choose keys for Windows OpenSSH or WSL, manage application rules and open a trusted PowerShell window. To forward a separate set of keys through a connection, edit it and choose **Forward SSH keys…**. Choose BoostSSH identities, the Windows OpenSSH service or an agent in a specific WSL distribution. All permissions start off. See the [setup and approval guide](Agent.md#forward-keys-to-one-remote-terminal).
 
-When editing a saved identity, leave a saved field alone to keep its value. Use the replacement or removal actions to change it. Windows keeps saved login secrets in a separate process. See [credential handling](Agent.md#how-windows-handles-a-login) for the boundaries.
+When editing a saved identity, leave a saved field alone to keep its value. Use the replacement or removal actions to change it. Windows keeps saved login secrets in a separate process. See [credential handling](Agent.md#how-the-desktop-handles-a-login) for the boundaries.
 
 ### Saved connections
 

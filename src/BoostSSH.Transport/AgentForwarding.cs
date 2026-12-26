@@ -10,6 +10,9 @@ public sealed partial class SshShell
 {
     private AgentForwarding? forwarding;
 
+    /// <summary>Whether this platform's libssh can dispatch incoming agent channels.</summary>
+    public static bool SupportsAgentForwarding => AgentSupported;
+
     /// <summary>Revoke forwarding for this session, even if SFTP or a tunnel keeps it alive.</summary>
     public void StopAgentForwarding()
     {
@@ -26,7 +29,7 @@ public sealed partial class SshShell
         [StructLayout(LayoutKind.Sequential)]
         private struct SessionCallbacks
         {
-            // libssh 0.12.2 ssh_callbacks_struct, in C ABI order.
+            // ssh_callbacks_struct, in C ABI order. Older libssh reads only the known prefix.
             internal nuint Size;
             internal nint User, Auth, Log, Connect, Global, X11, Agent, ForwardedTcp;
         }
@@ -47,6 +50,24 @@ public sealed partial class SshShell
         private readonly ChannelCallbacks[] terminal = GC.AllocateArray<ChannelCallbacks>(1, pinned: true);
         private GCHandle self;
         private Task cancellation = Task.CompletedTask;
+        internal bool Active => !stopped.IsCancellationRequested;
+
+        // Without a callback stock libssh queues unsolicited opens indefinitely.
+        // A shared pinned table denies them, including during authentication and
+        // for jumps and Mosh. Only a final, authenticated terminal can replace it.
+        private static readonly SessionCallbacks[] deny = DenyCallbacks();
+
+        private static unsafe SessionCallbacks[] DenyCallbacks()
+        {
+            var table = GC.AllocateArray<SessionCallbacks>(1, pinned: true);
+            table[0].Size = (nuint)sizeof(SessionCallbacks);
+            table[0].Agent = (nint)(delegate* unmanaged<nint, nint, nint>)&Accept;
+            return table;
+        }
+
+        internal static unsafe void RefuseUnsolicited(SshShell owner) =>
+            owner.Check(ssh_set_callbacks(owner.session, (nint)Unsafe.AsPointer(ref deny[0])),
+                "Set default SSH agent policy");
 
         internal unsafe void Install()
         {
@@ -72,6 +93,7 @@ public sealed partial class SshShell
         [UnmanagedCallersOnly]
         private static nint Accept(nint session, nint user)
         {
+            if (user == 0) return 0;
             try { return ((AgentForwarding)GCHandle.FromIntPtr(user).Target!).Open(); }
             catch (Exception) { return 0; } // No managed exception may cross the native callback boundary.
         }

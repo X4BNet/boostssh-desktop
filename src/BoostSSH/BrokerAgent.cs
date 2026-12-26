@@ -4,18 +4,19 @@ using BoostSSH.Sync;
 namespace BoostSSH;
 
 internal enum AgentMode { Off, Selected, All }
-internal sealed record ForwardChoice(AgentMode Mode, string[] Keys)
+internal sealed record ForwardChoice(AgentMode Mode, string[] Keys, AgentOrigin? Origin = null)
 {
     internal static ForwardChoice Off { get; } = new(AgentMode.Off, []);
 }
 internal sealed record ForwardGrant(string Connection, string Host, int Port, string? Login,
-    string User, ForwardChoice Choice, string? Collection = null)
+    string User, ForwardChoice Choice, string? Collection = null, string? Via = null)
 {
     internal static ForwardGrant Bind(SyncedConnection target, ForwardChoice choice, string? collection = null) =>
-        new(target.Id, target.Host, target.Port, target.IdentityId, target.Username, choice, collection);
+        new(target.Id, target.Host, target.Port, target.IdentityId, target.Username, choice, collection, target.ViaId);
 
     internal bool Matches(SyncedConnection? target) => target is { Protocol: "ssh" } &&
-        Connection == target.Id && Host == target.Host && Port == target.Port && Login == target.IdentityId && User == target.Username;
+        Connection == target.Id && Host == target.Host && Port == target.Port &&
+        Login == target.IdentityId && User == target.Username && Via == target.ViaId;
 }
 
 internal sealed record AgentSettings(bool Windows, bool Wsl, string[] Keys, string[] WslKeys,
@@ -31,7 +32,7 @@ internal sealed record AgentSettings(bool Windows, bool Wsl, string[] Keys, stri
 }
 internal sealed record ExportAliases(bool Wsl, string[] Connections);
 internal sealed record AgentIdentity(string Id, string Label, string Fingerprint, string Version = "");
-internal sealed record RequestForwarding(string Id, string? Collection = null);
+internal sealed record RequestForwarding(string Id, string? Collection = null, AgentOrigin? Origin = null);
 internal sealed record AgentPicker(ForwardChoice Choice, AgentIdentity[] Keys);
 
 internal sealed partial class CredentialBroker
@@ -187,10 +188,17 @@ internal sealed partial class CredentialBroker
     {
         foreach (var (id, entry) in policies.ToArray())
         {
-            if (entry.Collection != null || entry.Matches(last.Connections.SingleOrDefault(x => x.Id == entry.Connection))) continue;
+            if (entry.Collection != null ? last.Collections.Any(team => team.Id == entry.Collection)
+                : entry.Matches(last.Connections.SingleOrDefault(x => x.Id == entry.Connection))) continue;
             policies.Remove(id);
             store.Remove(PolicyKey + id);
         }
+        RevalidateForwards();
+    }
+
+    private void RevalidateForwards()
+    {
+        foreach (var session in connections.Values) session.RevalidateForward();
     }
 
     private TeamView? Collection(string? id) => id == null ? null : teams.TryGetValue(id, out var view) ? view :
@@ -211,36 +219,80 @@ internal sealed partial class CredentialBroker
         }).ToArray();
     }
 
-    private void SetForwarding(ForwardGrant input)
+    private async Task<AgentPicker> PickAgent(RequestForwarding request, CancellationToken token)
+    {
+        var shared = Collection(request.Collection);
+        var target = (shared?.Connections ?? Account.State.Connections).SingleOrDefault(x => x.Id == request.Id);
+        var choice = target == null ? null : Policy(target, request.Collection)?.Choice;
+        // Reading the stored grant must work even with the native agent offline.
+        if (Hosted(request.Origin)) return new(choice ?? ForwardChoice.Off, PublicKeys(shared));
+        using var native = await ConnectAgent(request.Origin!, token);
+        RequireUnlocked();
+        return new(choice ?? ForwardChoice.Off,
+            native.Keys.Select(k => new AgentIdentity(k.Id, k.Label, k.Fingerprint)).ToArray());
+    }
+
+    private static bool Hosted(AgentOrigin? origin) => origin == null || origin == new AgentOrigin();
+
+    internal Func<AgentOrigin, CancellationToken, Task<NativeAgent>> ConnectAgent { get; init; } = NativeAgent.Connect;
+
+    private async Task<NativeAgent> OpenNative(ForwardChoice choice, CancellationToken token)
+    {
+        var agent = await ConnectAgent(choice.Origin!, token);
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            if (choice.Mode == AgentMode.Selected) agent.Select(choice.Keys);
+            if (agent.Keys.Count == 0) throw new InvalidOperationException("The SSH agent has no supported keys.");
+            return agent;
+        }
+        catch { agent.Dispose(); throw; }
+    }
+
+    private async Task SetForwarding(ForwardGrant input, CancellationToken token)
     {
         var shared = Collection(input.Collection);
         var target = (shared?.Connections ?? Account.State.Connections).SingleOrDefault(c => c.Id == input.Connection);
-        if (!input.Matches(target) || !Enum.IsDefined(input.Choice.Mode))
+        var choice = input.Choice;
+        if (!input.Matches(target) || !Enum.IsDefined(choice.Mode))
             throw new InvalidOperationException("Review the destination before enabling forwarding.");
         string id = PolicyId(input.Connection, input.Collection);
-        if (input.Choice.Mode != AgentMode.Off)
+        if (choice.Mode != AgentMode.Off)
         {
             if (string.IsNullOrWhiteSpace(input.User))
                 throw new InvalidOperationException("Save a username on the connection before forwarding SSH keys.");
-            _ = BuildForward(input, shared, () => true);
-            if (!Confirm($"Allow {input.User}@{input.Host}:{input.Port} to request signatures from " +
-                (input.Choice.Mode == AgentMode.All ? "all available private keys" : $"{input.Choice.Keys.Length} selected keys") +
-                " while a terminal is open?")) throw new OperationCanceledException();
+            string source = "BoostSSH";
+            if (Hosted(choice.Origin)) _ = BuildForward(input, shared, () => true);
+            else
+            {
+                using var preview = await OpenNative(choice, token);
+                source = choice.Origin!.Source == AgentSource.Wsl
+                    ? $"WSL ({choice.Origin.Distro}, {choice.Origin.Socket})" : "the system SSH agent";
+            }
+            var destination = AgentPrompt.Display($"{input.User}@{input.Host}:{input.Port}");
+            var keys = choice.Mode == AgentMode.All ? "all available keys, including keys added before future connections"
+                : choice.Keys.Length == 1 ? "one selected key" : $"{choice.Keys.Length} selected keys";
+            if (!Confirm($"Allow {destination} to request signatures from {AgentPrompt.Display(source)} while connected?\n\n" +
+                $"This allows access to {keys}.")) throw new OperationCanceledException();
         }
         lock (gate)
         {
+            token.ThrowIfCancellationRequested();
             RequireUnlocked();
             tickets.Clear();
-            if (input.Choice.Mode == AgentMode.Off) { store.Remove(PolicyKey + id); policies.Remove(id); }
+            if (choice.Mode == AgentMode.Off) { store.Remove(PolicyKey + id); policies.Remove(id); }
             else { store.Set(PolicyKey + id, input); policies[id] = input; }
+            foreach (var session in connections.Values) session.Withdraw(input.Connection, input.Collection);
         }
     }
 
-    internal AgentCodec? Forwarding(SyncedConnection target, TeamView? shared, Func<bool> valid)
+    private SessionForward? Forwarding(SyncedConnection target, TeamView? shared, Func<bool> valid)
     {
         var policy = Policy(target, shared?.Collection.Id);
-        return policy == null ? null : BuildForward(policy, shared, () => valid()
-            && ReferenceEquals(policy, Policy(target, shared?.Collection.Id)));
+        if (policy == null) return null;
+        bool Current() => valid() && ReferenceEquals(policy, Policy(target, shared?.Collection.Id));
+        var hosted = Hosted(policy.Choice.Origin) ? BuildForward(policy, shared, Current) : null;
+        return new(this, policy.Choice, hosted, Current);
     }
 
     private AgentCodec BuildForward(ForwardGrant policy, TeamView? shared, Func<bool> valid)
@@ -283,13 +335,6 @@ internal sealed partial class CredentialBroker
                         && !Account.State.BlockedConnections.Contains(x.Id) && x.IdentityId is { } id
                         && settings.Versions?.GetValueOrDefault(id) == VersionOf(id)),
                     (export.Wsl ? linuxKeys : localKeys) ?? throw new InvalidOperationException("Enable the agent first."), export.Wsl);
-            case "forward.get":
-                var request = data.Deserialize<RequestForwarding>()!;
-                var shared = Collection(request.Collection);
-                var target = (shared?.Connections ?? Account.State.Connections).SingleOrDefault(x => x.Id == request.Id);
-                var selected = target == null ? null : Policy(target, request.Collection);
-                return new AgentPicker(selected?.Choice ?? ForwardChoice.Off, PublicKeys(shared));
-            case "forward.save": SetForwarding(data.Deserialize<ForwardGrant>()!); return true;
             default: throw new InvalidDataException("Unknown broker operation.");
         }
     }

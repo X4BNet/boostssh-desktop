@@ -386,7 +386,7 @@ internal sealed partial class Launcher : Window
             if (forwards == null) return;
             if (source != Account.State) throw new InvalidOperationException("The saved details changed. Review the connection again.");
             UpdateTarget();
-            app.Open(p, null, identity, startup?.Content, group: targetGroup, forwards: forwards);
+            app.Open(p, startup?.Content, group: targetGroup, forwards: forwards);
             targetGroup = null;
             UpdateTarget();
             // Count explicit saved opens. Quick connect, recovery, and reattaching
@@ -451,7 +451,7 @@ internal sealed partial class Launcher : Window
         foreach (Control c in new Control[] { tabs, compact, ask, pq, dark, font })
             body.Children.Add(c);
         var safety = Row(Action("Security…", "Security", () => Security(dialog)), Action("Logs", "Logs", Logs));
-        if (Account.Broker != null)
+        if (Account.Broker != null && OperatingSystem.IsWindows())
             safety.Children.Add(Action("SSH agent…", "SshAgent", async () =>
             {
                 try { await AgentWindows.Settings(dialog, Account); }

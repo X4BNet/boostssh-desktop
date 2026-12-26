@@ -21,7 +21,6 @@ public sealed class NativeWorkerTests
         deadline.CancelAfter(TimeSpan.FromSeconds(45));
         var ct = deadline.Token;
         using var profile = new ProfileFixture();
-        if (mode == "agent" && !OperatingSystem.IsWindows()) return;
         using var fixture = await LoopbackServer.StartAsync(mode);
         using var broker = new CredentialBroker(profile.Store) { Confirm = _ => true };
         var identity = new SyncedIdentity(Guid.NewGuid().ToString(), "Temporary", "test", "test-päss",
@@ -40,8 +39,8 @@ public sealed class NativeWorkerTests
         Guid id = Guid.NewGuid();
         string ticket = broker.Issue(new(id, host, broker.View().Revision));
         var start = broker.Redeem(new(Op.Open, id, ticket));
-        Assert.Null(start.Start!.PrivateKey);
-        Assert.Equal(mode == "agent-login", start.Start.LoginAgent);
+        Assert.DoesNotContain("PRIVATE KEY", JsonSerializer.Serialize(start));
+        Assert.Equal(mode == "agent-login", start.Start!.LoginAgent);
         Assert.Equal(mode == "agent", start.Start.ForwardAgent);
         string name = "BoostSSH.Test." + Guid.NewGuid().ToString("N");
         using var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,

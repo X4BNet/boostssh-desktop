@@ -14,7 +14,7 @@ internal enum Op
 
 internal sealed record ForwardTarget(int LocalPort, string Host, int RemotePort);
 internal sealed record StartSpec(string Host, int Port, string User, string Protocol,
-    string? KeyFile = null, string? PrivateKey = null, string? Startup = null, bool PqOnly = false, StartSpec[]? JumpHosts = null, string? MoshCommand = null,
+    string? Startup = null, bool PqOnly = false, StartSpec[]? JumpHosts = null, string? MoshCommand = null,
     ForwardTarget[]? Forwards = null, bool LoginAgent = false, bool ForwardAgent = false);
 internal sealed record Placement(Guid Group, int Index = 0, bool Hidden = false,
     int X = 0, int Y = 0, double Width = 0, double Height = 0, bool Active = false);

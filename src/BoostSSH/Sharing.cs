@@ -32,7 +32,8 @@ internal sealed partial class Launcher
         var publishHint = Label("Only editors can publish to this collection. Ask the owner for editor access, then refresh.", 13)
             .Id("PublishAccess");
         publishHint.Classes.Add("muted");
-        Button refresh = null!, leave = null!, open = null!, publish = null!;
+        Button refresh = null!, leave = null!, open = null!, publish = null!, keys = null!;
+        var sshIds = new HashSet<string>();
         refresh = Action("Refresh", "Load", () => _ = Run(async () => Display(await Read(Target().Id))));
         leave = Action("Leave…", "Leave", () => _ = Run(Leave));
         leave.Classes.Add("danger");
@@ -50,6 +51,7 @@ internal sealed partial class Launcher
             published.IsEnabled = attach.IsEnabled = !restricted;
             publish.IsEnabled = refresh.IsEnabled && !restricted && published.SelectedIndex >= 0;
             open.IsEnabled = sessions.SelectedIndex >= 0;
+            keys.IsEnabled = sessions.SelectedItem is ListBoxItem { Tag: string id } && sshIds.Contains(id);
             empty.IsVisible = sessions.ItemCount == 0;
         }
 
@@ -72,8 +74,10 @@ internal sealed partial class Launcher
         void Display(CollectionView view)
         {
             sessions.Items.Clear();
+            sshIds.Clear();
             foreach (var c in view.Connections)
             {
+                if (c.Protocol == "ssh") sshIds.Add(c.Id);
                 var endpoint = c.Protocol == "local" ? c.Host : new Endpoint(c.Username, c.Host, c.Port).ToString();
                 var blocked = view.BlockedConnections.Contains(c.Id);
                 var type = blocked ? "Review" : c.Protocol.ToUpperInvariant();
@@ -180,7 +184,7 @@ internal sealed partial class Launcher
             string? command = fresh.Snippets.FirstOrDefault(s => s.Id == (profile.SnippetId ?? identity?.SnippetId))?.Content;
             if (await Choose(dialog,"Connect to shared host", $"{profile.Username}@{profile.Host}:{profile.Port}\n{command}",
                 "Connect","Cancel") != "Connect") return;
-            app.Open(profile, null, identity, command, available: fresh.Connections, identities: fresh.Identities, collection: fresh.Collection.Id);
+            app.Open(profile, command, available: fresh.Connections, collection: fresh.Collection.Id);
             dialog.Close();
         }
         async Task Leave()
@@ -207,14 +211,17 @@ internal sealed partial class Launcher
             Action("Join…", "Join", () => _ = Run(Join)), leave)));
         body.Children.Add(Editors.Labeled("Collection", Across(collections, refresh), collections));
         body.Children.Add(new Grid { Children = { sessions, empty } });
-        var keys = Action("Forward SSH keys…", "ForwardSharedKeys", () => _ = Run(async () =>
+        keys = Action("Forward SSH keys…", "ForwardSharedKeys", () => _ = Run(async () =>
         {
             if (sessions.SelectedItem is not ListBoxItem { Tag: string id }) return;
             var collection = Target().Id;
             var view = await Read(collection);
-            var saved = view.Connections.Single(c => c.Id == id);
+            var saved = view.Connections.SingleOrDefault(c => c.Id == id && c.Protocol == "ssh")
+                ?? throw new InvalidOperationException("The shared SSH connection changed. Refresh the collection.");
             var selection = await AgentWindows.Forward(dialog, Account.Broker!, id, collection);
-            if (selection != null) await Account.Broker!.Request<bool>("forward.save", ForwardGrant.Bind(saved, selection, collection));
+            if (selection == null) return;
+            await Account.Broker!.Request<bool>("forward.save", ForwardGrant.Bind(saved, selection, collection));
+            status.Text = selection.Mode == AgentMode.Off ? "Forwarding is off." : "Forwarding saved on this device.";
         }));
         keys.IsVisible = Account.Broker != null;
         body.Children.Add(Across(status, Row(keys, open)));

@@ -37,9 +37,9 @@ public sealed class BrokerTests
         public object? Answer;
         public int Asks;
         public string Folder => data.Folder;
-        public Fixture()
+        public Fixture(Func<AgentOrigin, CancellationToken, Task<NativeAgent>>? connect = null)
         {
-            Broker = new(data.Store, Clock) { Confirm = _ => Accept };
+            Broker = new(data.Store, Clock) { Confirm = _ => Accept, ConnectAgent = connect ?? NativeAgent.Connect };
             Broker.Attach(new(pipe.A));
             Client = new(pipe.B);
             Client.Listen((_, _) => { Asks++; return Task.FromResult(Answer); });
@@ -231,9 +231,8 @@ public sealed class BrokerTests
             catch (InvalidOperationException) { return null; }
         }, Ct)));
         var result = Assert.Single(attempts.OfType<Packet>());
-        Assert.Null(result.Start!.PrivateKey);
-        Assert.Null(result.Start.KeyFile);
-        Assert.True(result.Start.LoginAgent);
+        Assert.DoesNotContain("PRIVATE KEY", JsonSerializer.Serialize(result));
+        Assert.True(result.Start!.LoginAgent);
         Assert.False(result.Start.ForwardAgent);
         Assert.True(f.Broker.PermitWorker(result.Id));
         f.Broker.End(result.Id);
@@ -283,7 +282,7 @@ public sealed class BrokerTests
         var id = start.Id;
         var spec = Assert.Single(start.Start!.JumpHosts!);
         Assert.True(spec.LoginAgent);
-        Assert.Null(spec.PrivateKey);
+        Assert.DoesNotContain("jump-only", JsonSerializer.Serialize(spec));
         var password = new Packet(Op.Password, id, Request: Guid.NewGuid());
         async Task<string?> PrivateAnswer(Packet prompt)
         {
@@ -316,7 +315,6 @@ public sealed class BrokerTests
     [Fact]
     public async Task KeyLoginAndForwardedKeysHaveIndependentPermissions()
     {
-        if (!OperatingSystem.IsWindows()) return;
         using var f = new Fixture();
         using var worker = new PipePair();
         var key = Identity();
@@ -359,11 +357,89 @@ public sealed class BrokerTests
         Assert.Equal(12, (await Request(Op.AgentForward, [11]))[0]);
         f.Client.Call<bool>("forward.save", grant with { Choice = ForwardChoice.Off });
         Assert.Equal(AgentMode.Off, Picker().Choice.Mode);
-        Assert.Equal(new byte[] { 12, 0, 0, 0, 0 }, await Request(Op.AgentForward, [11]));
+        Assert.Equal(new byte[] { 5 }, await Request(Op.AgentForward, [11]));
         f.Client.Call<bool>("forward.save", grant with { Choice = new(AgentMode.All, []) });
         f.Account.Edit(s => s.Upsert(target with { Host = "moved.invalid" }));
         Assert.Equal(AgentMode.Off, Picker().Choice.Mode);
         Assert.Equal(5, (await Request(Op.AgentForward, [11]))[0]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NativeAgentSnapshotsArePrivateAndClosingOrRevokingDisposesTheSocket(bool all)
+    {
+        var key = Identity();
+        var signer = AgentCodec.Create([key], _ => key);
+        var source = all ? new AgentOrigin(AgentSource.System) : new AgentOrigin(AgentSource.Wsl, "Fixture", "/agent");
+        var pipes = new List<FixtureAgent>();
+        using var f = new Fixture((origin, ct) =>
+        {
+            Assert.Equal(source, origin);
+            var agent = new FixtureAgent(signer);
+            pipes.Add(agent);
+            return agent.Connect(ct);
+        });
+        var target = f.Save(key);
+        var request = new RequestForwarding(target.Id);
+        var picker = f.Client.Call<AgentPicker>("forward.get", request with { Origin = source });
+        var offered = Assert.Single(picker.Keys);
+        Assert.Equal(Assert.Single(signer.Keys).Fingerprint, offered.Id);
+        Assert.False(pipes.Single().CanRead);
+        var choice = all ? new ForwardChoice(AgentMode.All, [], source)
+            : new ForwardChoice(AgentMode.Selected, [offered.Id], source);
+        var grant = ForwardGrant.Bind(target, choice);
+        Assert.Throws<InvalidOperationException>(() => f.Client.Call<bool>("forward.save",
+            grant with { Choice = new(AgentMode.Selected, [key.Id], source) }));
+        Assert.True(f.Client.Call<bool>("forward.save", grant));
+        var count = pipes.Count;
+        Assert.Equal(source, f.Client.Call<AgentPicker>("forward.get", request).Choice.Origin);
+        Assert.Equal(count, pipes.Count);
+        Assert.All(pipes, p => Assert.False(p.CanRead));
+
+        async Task<Packet> Launch()
+        {
+            var session = f.Broker.Redeem(f.Ticket(target));
+            Assert.True(session.Start!.ForwardAgent);
+            await f.Broker.PrepareForward(session.Id, Ct);
+            return session;
+        }
+        var first = await Launch();
+        var second = await Launch();
+        Assert.True(pipes[^2].CanRead && pipes[^1].CanRead);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => f.Broker.PrepareForward(first.Id, Ct));
+        Assert.False(pipes[^1].CanRead);
+        f.Broker.End(first.Id);
+        Assert.False(pipes[count].CanRead);
+        Assert.True(pipes[count + 1].CanRead);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => f.Broker.PrepareForward(first.Id, Ct));
+        Assert.True(f.Client.Call<bool>("forward.save", grant with { Choice = ForwardChoice.Off }));
+        Assert.All(pipes, p => Assert.False(p.CanRead));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => f.Broker.PrepareForward(second.Id, Ct));
+        Assert.True(f.Client.Call<bool>("forward.save", grant));
+        var changed = await Launch();
+        f.Account.Edit(s => s.Upsert(target with { Host = "replaced.invalid" }));
+        Assert.False(pipes[^1].CanRead);
+        Assert.True(f.Broker.PermitWorker(changed.Id));
+        f.Account.Edit(s => s.Upsert(target));
+        Assert.False(f.Broker.Redeem(f.Ticket(target)).Start!.ForwardAgent);
+        Assert.True(f.Client.Call<bool>("forward.save", grant));
+        var locked = await Launch();
+        Assert.True(f.Client.Call<bool>("lock"));
+        Assert.False(f.Broker.PermitWorker(locked.Id));
+        Assert.False(pipes[^1].CanRead);
+    }
+
+    [Fact]
+    public void AgentWithNoSupportedKeysCannotBeEnabled()
+    {
+        var empty = AgentCodec.Create([], _ => null, all: true);
+        using var f = new Fixture((_, ct) => new FixtureAgent(empty).Connect(ct));
+        var host = f.Save(Identity());
+        var grant = ForwardGrant.Bind(host, new(AgentMode.All, [], new(AgentSource.System)));
+        var error = Assert.Throws<InvalidOperationException>(() => f.Client.Call<bool>("forward.save", grant));
+        Assert.Contains("no supported keys", error.Message);
+        Assert.False(f.Broker.Redeem(f.Ticket(host)).Start!.ForwardAgent);
     }
 
     [Fact]
@@ -428,7 +504,6 @@ public sealed class BrokerTests
         var empty = new SyncedConnection(Id(), "Ask each time", "example.invalid");
         f.Account.Edit(s => s.Upsert(empty));
         var target = Assert.Single(f.Account.State.Connections);
-        if (OperatingSystem.IsWindows())
         {
             var grant = ForwardGrant.Bind(target, new(AgentMode.All, []));
             var error = Assert.Throws<InvalidOperationException>(() => f.Client.Call<bool>("forward.save", grant));
@@ -484,7 +559,6 @@ public sealed class BrokerTests
         Assert.Empty(Assert.Single(f.Broker.Account.State.Identities).Passphrase);
         second.Ready();
         Assert.Equal(5, (await second.Reply(list))[0]);
-        if (OperatingSystem.IsWindows())
         {
             var picker = f.Client.Call<AgentPicker>("forward.get", new RequestForwarding(target.Id));
             Assert.Contains("unavailable", Assert.Single(picker.Keys).Fingerprint);

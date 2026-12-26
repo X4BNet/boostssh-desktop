@@ -145,6 +145,24 @@ internal sealed class Supervisor(string instance, CredentialBroker? broker = nul
         }
     }
 
+    // A slow agent or cold WSL startup must not block the desktop, the worker
+    // launch queue or other terminals. Fail the affected launch before login.
+    private async Task QueueWithAgent(Packet message)
+    {
+        string reason;
+        try
+        {
+            await broker!.PrepareForward(message.Id, stop.Token);
+            await launches.Writer.WriteAsync(message, stop.Token);
+            return;
+        }
+        catch (Exception ex) when (!stop.IsCancellationRequested)
+        {
+            reason = ex is InvalidOperationException ? ex.Message : "Unable to open the selected SSH agent.";
+        }
+        await events.Writer.WriteAsync(new(null, new(Op.Fail, message.Id, reason), Opened: true), stop.Token);
+    }
+
     private async Task<bool> FromDesktop(Packet msg)
     {
         if (msg.Kind == Op.Exit) return false;
@@ -161,7 +179,12 @@ internal sealed class Supervisor(string instance, CredentialBroker? broker = nul
             }
             if (msg.Id == Guid.Empty || msg.Start == null || sessions.ContainsKey(msg.Id) || !starting.Add(msg.Id))
                 return true;
-            if (!launches.Writer.TryWrite(msg))
+            if (broker != null && msg.Start.ForwardAgent && starting.Count <= 128)
+            {
+                children.RemoveWhere(task => task.IsCompleted);
+                children.Add(Task.Run(() => QueueWithAgent(msg)));
+            }
+            else if (starting.Count > 128 || !launches.Writer.TryWrite(msg))
             {
                 starting.Remove(msg.Id);
                 broker?.End(msg.Id);
@@ -226,7 +249,8 @@ internal sealed class Supervisor(string instance, CredentialBroker? broker = nul
                         source?.Dispose();
                         child?.Dispose();
                         broker?.End(msg.Id);
-                        await Deliver(desktop, new(Op.Fail, msg.Id, "Could not start the connection process."));
+                        await Deliver(desktop, msg.Kind == Op.Fail ? msg
+                            : new(Op.Fail, msg.Id, "Could not start the connection process."));
                     }
                     else
                     {

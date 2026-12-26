@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using BoostSSH.Sync;
 using BoostSSH.Terminal;
 using BoostSSH.Transport;
 using BoostSSH.Transport.Tests;
@@ -227,19 +228,22 @@ public class ProcessTests
     }
 
     [Fact]
-    public async Task MissingLocalKeyReportsOnlyTheFailureCategory()
+    public async Task AgentDenialReportsOnlyTheFailureCategory()
     {
         using var fixture = await LoopbackServer.StartAsync("key");
         using var profile = new ProfileFixture();
         using var pair = new PipePair();
         var worker = Worker.Run(pair.B, profile.Folder);
-        string missing = Path.Combine(profile.Folder, "missing-fixture-key");
-        await pair.A.Send(new(Op.Open, Start: new("127.0.0.1", fixture.Peer.Port, "test", "ssh", KeyFile: missing)), ct);
+        await pair.A.Send(new(Op.Open, Start: new("127.0.0.1", fixture.Peer.Port, "test", "ssh", LoginAgent: true)), ct);
         var host = await Until(pair.A, Op.AskHost);
         await pair.A.Send(new(Op.Answer, Text: "once", Request: host.Request), ct);
         Assert.Equal(new Packet(Op.Notice, A: (int)SshConnectionPhase.Authenticating), await Until(pair.A, Op.Notice));
+        var query = await pair.A.Read(ct).WaitAsync(TimeSpan.FromSeconds(10), ct);
+        Assert.Equal(Op.AgentLogin, query.Kind);
+        Assert.Equal(new byte[] { 11 }, query.Data);
+        await pair.A.Send(new(Op.AgentResponse, Request: query.Request, Data: [5]), ct);
         var failure = await pair.A.Read(ct).WaitAsync(TimeSpan.FromSeconds(10), ct);
-        Assert.Equal(new Packet(Op.Fail, A: (int)ConnectionFailure.MissingFile), failure);
+        Assert.Equal(new Packet(Op.Fail, A: (int)ConnectionFailure.Other), failure);
         Assert.Equal(1, await worker.WaitAsync(TimeSpan.FromSeconds(10), ct));
     }
 
@@ -255,7 +259,7 @@ public class ProcessTests
         var loop = Worker.Run(pair.B,profile.Folder);
         var app = pair.A;
         await app.Send(new(Op.Open,Start:new("127.0.0.1",fixture.Peer.Port,"test","ssh",
-            PrivateKey:mode=="key" ? fixture.Peer.PrivateKey : null,
+            LoginAgent:mode=="key",
             Forwards:mode=="challenge" ? [new(0, "fixture.local", 9001)] : null)),ct);
         async Task ExpectPhase(SshConnectionPhase phase)
         {
@@ -272,6 +276,22 @@ public class ProcessTests
         Assert.Equal(host.Request,(await Until(app,Op.AskHost)).Request);
         await app.Send(new(Op.Answer,Text:decision,Request:host.Request),ct);
         await ExpectPhase(SshConnectionPhase.Authenticating);
+        if (mode == "key")
+        {
+            var identity = new SyncedIdentity(Guid.NewGuid().ToString(), "Temporary", "test",
+                PrivateKey: fixture.Peer.PrivateKey, Passphrase: "test-phrase");
+            var signer = AgentCodec.Create([identity], _ => identity);
+            foreach (var op in new byte[] { 11, 13 })
+            {
+                var query = await app.Read(ct).WaitAsync(TimeSpan.FromSeconds(10), ct);
+                Assert.Equal(Op.AgentLogin, query.Kind);
+                Assert.NotEqual(Guid.Empty, query.Request);
+                Assert.Equal(op, query.Data![0]);
+                var reply = signer.Reply(query.Data);
+                Assert.Equal(op + 1, reply[0]);
+                await app.Send(new(Op.AgentResponse, Request: query.Request, Data: reply), ct);
+            }
+        }
         while (true)
         {
             var msg = await app.Read(ct).WaitAsync(TimeSpan.FromSeconds(10),ct);
@@ -281,8 +301,9 @@ public class ProcessTests
                 Assert.Equal(Op.Ready, (await app.Read(ct).WaitAsync(TimeSpan.FromSeconds(10), ct)).Kind);
                 break;
             }
-            Assert.True(msg.Kind is Op.Password or Op.Challenge or Op.Passphrase, msg.Text);
-            await app.Send(new(Op.Answer,Text:msg.Kind == Op.Passphrase ? "test-phrase" : msg.Kind == Op.Password ? "test-päss" : msg.A == 1 ? "one" : "two", Request:msg.Request),ct);
+            Assert.NotEqual("key", mode);
+            Assert.True(msg.Kind is Op.Password or Op.Challenge, msg.Text);
+            await app.Send(new(Op.Answer,Text:msg.Kind == Op.Password ? "test-päss" : msg.A == 1 ? "one" : "two", Request:msg.Request),ct);
         }
         if (mode == "challenge")
         {

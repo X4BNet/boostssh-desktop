@@ -21,38 +21,155 @@ internal static class AgentWindows
     internal static async Task<ForwardChoice?> Forward(Window owner, BrokerChannel api, string? id, string? collection = null,
         ForwardChoice? current = null)
     {
-        var picker = await api.Request<AgentPicker>("forward.get", new RequestForwarding(id ?? "", collection));
+        // Opening an editor must never start a distro or contact another agent.
+        var request = new RequestForwarding(id ?? "", collection);
+        var picker = await api.Request<AgentPicker>("forward.get", request);
         current ??= picker.Choice;
-        var window = Dialog("Forward SSH keys", out var body, 534);
+        bool windows = OperatingSystem.IsWindows();
+        if (!windows && current.Origin?.Source == AgentSource.Wsl) current = ForwardChoice.Off;
+        var hosted = new AgentOrigin();
+        var previous = current.Origin ?? hosted;
+        var selections = new Dictionary<AgentOrigin, string[]> { [previous] = current.Keys };
+        var window = Dialog("Forward SSH keys", out var body, 550);
+        body.Spacing = 9;
         body.Children.Add(Section("Which keys can this server use?"));
         var mode = new ComboBox
         {
-            ItemsSource = new[] { "Off", "Selected keys", "All available private keys" },
+            ItemsSource = new[] { "Off", "Selected keys", "All available keys" },
             SelectedIndex = (int)current.Mode, HorizontalAlignment = HorizontalAlignment.Stretch
         }.Id("ForwardMode");
         AutomationProperties.SetName(mode, "SSH agent forwarding");
-        body.Children.Add(mode);
+        body.Children.Add(Editors.Labeled("Forward", mode));
+        var source = new ComboBox
+        {
+            ItemsSource = windows ? new[] { "BoostSSH identities", "Windows OpenSSH agent", "WSL SSH agent" }
+                : new[] { "BoostSSH identities", "System SSH agent (SSH_AUTH_SOCK)" },
+            SelectedIndex = (int)previous.Source, HorizontalAlignment = HorizontalAlignment.Stretch
+        }.Id("ForwardSource");
+        var sourceRow = Editors.Labeled("Key source", source);
+        body.Children.Add(sourceRow);
+        var distro = Field("Ubuntu", "ForwardDistro", previous.Distro);
+        var socket = Field("/run/user/1000/ssh-agent.sock", "ForwardSocket", previous.Socket);
+        var command = Field("WSL command", "ForwardWslCommand", "printf '%s\\n' \"$WSL_DISTRO_NAME\" \"$SSH_AUTH_SOCK\"");
+        command.IsReadOnly = true;
+        var wsl = new StackPanel { Spacing = 7, Children =
+        {
+            Editors.Labeled("Distribution", distro), Editors.Labeled("Socket path", socket),
+            Label("Run this in WSL for the distribution name and absolute socket path.", 13), command
+        }};
+        body.Children.Add(wsl);
+        var status = Label("", 13).Id("ForwardStatus");
+        AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
+        var preview = new Button { Content = "Load public keys", HorizontalContentAlignment = HorizontalAlignment.Center }
+            .Id("ForwardPreview");
+        var previewRow = Across(status, preview);
+        body.Children.Add(previewRow);
         var list = new StackPanel { Spacing = 6 };
-        var checks = Keys(picker.Keys, list, current.Keys, "ForwardKey");
+        var fingerprints = new StackPanel { Spacing = 4 };
         var scroll = new ScrollViewer { Content = list, MaxHeight = 260 }.Id("ForwardKeyList");
         body.Children.Add(scroll);
-        var warning = Label("While the terminal is open, this host can use these keys to sign in elsewhere. " +
-            "Your login key is independent. This permission stays on this device.", 13);
+        var warning = Label("", 13).Id("ForwardWarning");
         body.Children.Add(warning);
-        var done = Action("Use selection", "ForwardSave", async () =>
+
+        CheckBox[] checks = [];
+        AgentOrigin? reviewed = null;
+        CancellationTokenSource? loading = null;
+        string? error = null;
+        var done = Action("Use selection", "ForwardSave", Save, true);
+        body.Children.Add(Actions(done, Action("Cancel", "Cancel", window.Close)));
+        AgentOrigin Origin() => (AgentSource)source.SelectedIndex switch
         {
+            AgentSource.System => new(AgentSource.System),
+            AgentSource.Wsl => new(AgentSource.Wsl, distro.Text?.Trim(), socket.Text?.Trim()),
+            _ => hosted
+        };
+        async void Save()
+        {
+            if (mode.SelectedIndex == 0) { window.Close(ForwardChoice.Off); return; }
+            var origin = Origin();
+            if (reviewed != origin) return;
             string[] selected = mode.SelectedIndex == 1 ? Selected(checks) : [];
-            if (mode.SelectedIndex == 1 && selected.Length == 0) { await Warn(window, "Select at least one private key."); return; }
-            window.Close(new ForwardChoice((AgentMode)mode.SelectedIndex, selected));
-        }, true);
+            if (mode.SelectedIndex == 1 && selected.Length == 0) { await Warn(window, "Select at least one key."); return; }
+            window.Close(new ForwardChoice((AgentMode)mode.SelectedIndex, selected, origin == hosted ? null : origin));
+        }
+        void Populate(AgentOrigin origin, AgentIdentity[] keys)
+        {
+            reviewed = origin;
+            checks = Keys(keys, list, selections.GetValueOrDefault(origin) ?? [], "ForwardKey");
+            if (origin != hosted)
+                foreach (var key in keys) fingerprints.Children.Add(Label(key.Fingerprint, 12));
+        }
+        void Clear()
+        {
+            if (reviewed != null) selections[reviewed] = Selected(checks);
+            loading?.Cancel();
+            loading = null;
+            reviewed = null;
+            error = null;
+            list.Children.Clear();
+            fingerprints.Children.Clear();
+            checks = [];
+        }
+        void ChangeSource()
+        {
+            Clear();
+            if (Origin() == hosted) Populate(hosted, picker.Keys);
+            Refresh();
+        }
+        async Task Load()
+        {
+            var origin = Origin();
+            Clear();
+            using var attempt = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            loading = attempt;
+            Refresh();
+            try
+            {
+                var result = await api.Request<AgentPicker>("forward.get", request with { Origin = origin }, attempt.Token);
+                if (loading != attempt || origin != Origin()) return;
+                if (result.Keys.Length == 0) error = "No keys available. Add a key to this agent and try again.";
+                else Populate(origin, result.Keys.Select(k => k with { Label = AgentPrompt.Display(k.Label) }).ToArray());
+            }
+            catch (OperationCanceledException) { if (loading == attempt) error = "The agent did not respond. Try again."; }
+            catch (Exception ex) { if (loading == attempt) error = AgentPrompt.Display(ex.Message); }
+            finally
+            {
+                if (loading == attempt) { loading = null; Refresh(); }
+            }
+        }
         void Refresh()
         {
-            warning.IsVisible = mode.SelectedIndex != 0;
-            scroll.IsVisible = mode.SelectedIndex == 1;
+            var origin = Origin();
+            bool enabled = mode.SelectedIndex > 0;
+            bool external = origin != hosted;
+            bool selected = mode.SelectedIndex == 1;
+            sourceRow.IsVisible = warning.IsVisible = enabled;
+            wsl.IsVisible = enabled && origin.Source == AgentSource.Wsl;
+            previewRow.IsVisible = enabled && external;
+            bool incomplete = wsl.IsVisible && (string.IsNullOrWhiteSpace(origin.Distro) ||
+                origin.Socket is not { Length: > 1 } path || path[0] != '/');
+            preview.IsEnabled = loading == null && !incomplete;
+            status.Classes.Set("danger", error != null);
+            status.Text = error ?? (loading != null ? "Loading public keys…" :
+                incomplete ? "Enter a distribution and a path starting with /." :
+                reviewed != null ? checks.Length == 1 ? "1 public key found." : $"{checks.Length} public keys found." :
+                wsl.IsVisible ? "Loading keys starts this WSL distribution." : "Review the agent’s public keys before saving.");
+            scroll.MaxHeight = wsl.IsVisible ? 124 : external ? 208 : 260;
+            scroll.Content = selected ? list : fingerprints;
+            scroll.IsVisible = enabled && reviewed == origin && (selected || external);
+            done.IsEnabled = !enabled || reviewed == origin;
+            warning.Text = (selected ? "This server can use the selected keys to sign in elsewhere while connected. " :
+                "This server can sign in elsewhere with all available keys, including keys added before future connections. ") + (external
+                    ? "The external agent controls signing and may ask for approval. BoostSSH application rules do not apply."
+                    : "This permission stays on this device. It does not change your login key.");
         }
+        preview.Click += (_, _) => _ = Load();
         mode.SelectionChanged += (_,_) => Refresh();
-        Refresh();
-        body.Children.Add(Actions(done, Action("Cancel", "Cancel", window.Close)));
+        source.SelectionChanged += (_, _) => ChangeSource();
+        distro.TextChanged += (_, _) => ChangeSource();
+        socket.TextChanged += (_, _) => ChangeSource();
+        window.Closed += (_, _) => Clear();
+        ChangeSource();
         return await window.ShowDialog<ForwardChoice?>(owner);
     }
 

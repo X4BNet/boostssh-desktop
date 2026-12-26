@@ -107,7 +107,7 @@ public sealed class BrokerWindowTests
         Assert.StartsWith(SyncState.Saved, shown.PrivateKey);
         var group = Guid.NewGuid();
         var port = new ForwardTarget(8080, "service.test", 80);
-        d.Ui.Open(saved, null, shown, "echo ready", group, forwards: [port]);
+        d.Ui.Open(saved, "echo ready", group, forwards: [port]);
         var message = await d.ReadOpen();
         try
         {
@@ -119,10 +119,9 @@ public sealed class BrokerWindowTests
             Assert.Equal("echo ready", spec.Startup);
             Assert.Equal(port, Assert.Single(spec.Forwards!));
             Assert.True(spec.LoginAgent);
-            Assert.Null(spec.PrivateKey);
+            Assert.DoesNotContain("fixture-", System.Text.Json.JsonSerializer.Serialize(spec));
             var hop = Assert.Single(spec.JumpHosts!);
             Assert.Equal(jump.Host, hop.Host);
-            Assert.Null(hop.PrivateKey);
             Assert.True(hop.LoginAgent);
             Assert.Throws<InvalidOperationException>(() => d.Broker.Redeem(message));
         }

@@ -34,8 +34,6 @@ public sealed class SshOptions(string host, int port, string username)
         if ((PrivateKeyPath is not null && PrivateKey is not null) ||
             (LoginAgent is not null && (PrivateKeyPath is not null || PrivateKey is not null)))
             throw new ArgumentException("Specify one of key data, a key file or a login agent.");
-        if (!OperatingSystem.IsWindows() && ForwardedAgent != null)
-            throw new PlatformNotSupportedException("Forwarding requires the bundled Windows libssh build.");
         ValidateSize(Columns, Rows);
     }
 

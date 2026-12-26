@@ -59,6 +59,43 @@ public sealed partial class SshShellTests
         LoginAgent = login, ForwardedAgent = forward, Timeout = TimeSpan.FromSeconds(7)
     };
 
+    [Fact]
+    public void StockLibsshRequiresTheClientChannelDispatcherAndAgentEntryPoints()
+    {
+        Assert.True(SshShell.SupportsAgentForwarding);
+        Assert.True(LibSsh.HasAgentCallbacks(_ => true));
+        foreach (string missing in new[] { "ssh_execute_message_callbacks", "ssh_channel_request_auth_agent",
+                     "ssh_set_callbacks", "ssh_set_channel_callbacks", "ssh_event_new", "ssh_event_add_session",
+                     "ssh_event_dopoll", "ssh_event_free" })
+            Assert.False(LibSsh.HasAgentCallbacks(symbol => symbol != missing));
+    }
+
+    [Fact]
+    public async Task ForwardedAgentIsOnlyAvailableOnTheFinalTerminalBehindAJump()
+    {
+        using var jump = await LoopbackServer.StartAsync("jump-agent");
+        var unexpected = new DelegateAgent((_, _) => throw new InvalidOperationException("Jump used agent."));
+        using var signer = new SyntheticSigner(jump.Peer.PrivateKey);
+        var options = new SshOptions("fixture.local", 9001, "test")
+        {
+            JumpHosts = [new(WithAgents(jump, forward: unexpected), new Prompts())],
+            ForwardedAgent = signer, Timeout = TimeSpan.FromSeconds(7)
+        };
+        await using var shell = await SshShell.ConnectAsync(options, new Prompts());
+        await ExpectAsync(shell, "denied\nauthenticated\n"u8.ToArray());
+        Assert.Equal(1, signer.Lists);
+        Assert.Equal(1, signer.Signatures);
+    }
+
+    [Fact]
+    public async Task MoshBootstrapCannotRequestOrUseAForwardedAgent()
+    {
+        using var fixture = await LoopbackServer.StartAsync("mosh");
+        var unexpected = new DelegateAgent((_, _) => throw new InvalidOperationException("Mosh used agent."));
+        using var launch = await SshShell.BootstrapMoshAsync(WithAgents(fixture, forward: unexpected), new Prompts());
+        Assert.Equal("127.0.0.1 60001", launch.Arguments);
+    }
+
     [Theory]
     [InlineData("agent-login")]
     [InlineData("two")]
@@ -123,7 +160,6 @@ public sealed partial class SshShellTests
     [Fact]
     public async Task ForwardedAgentBoundsChannelCountAndMalformedRequestsWithoutAffectingShell()
     {
-        if (!OperatingSystem.IsWindows()) return;
         using var fixture = await LoopbackServer.StartAsync("agent");
         int calls = 0;
         var agent = new DelegateAgent((_, _) => { ++calls; return Task.FromResult<byte[]>([]); });
@@ -141,10 +177,11 @@ public sealed partial class SshShellTests
         await ExpectAsync(shell, "echo"u8.ToArray());
     }
 
-    [Fact]
-    public async Task StopAgentCannotLeakAnOutstandingReplyWhileTerminalIsIdle()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StopAgentCannotLeakAnOutstandingReplyWhileTerminalIsIdle(bool unread)
     {
-        if (!OperatingSystem.IsWindows()) return;
         using var fixture = await LoopbackServer.StartAsync("agent");
         var waiting = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
         var agent = new DelegateAgent((packet, token) =>
@@ -155,10 +192,11 @@ public sealed partial class SshShellTests
         });
         await using var shell = await SshShell.ConnectAsync(WithAgents(fixture, forward: agent), new Prompts());
         await ExpectAsync(shell, "xterm-256color 80x24\n"u8.ToArray());
-        await shell.WriteAsync("agent-query"u8.ToArray());
+        await shell.WriteAsync(unread ? "agent-buffered"u8.ToArray() : "agent-query"u8.ToArray());
         // No shell reader during the query. A readiness event must still dispatch it.
         CancellationToken brokerToken = await waiting.Task.WaitAsync(TimeSpan.FromSeconds(6));
         shell.StopAgentForwarding();
+        if (unread) await ExpectAsync(shell, "unread\n"u8.ToArray());
         await ExpectAsync(shell, "closed\n"u8.ToArray());
         Assert.True(brokerToken.IsCancellationRequested);
     }
@@ -171,12 +209,7 @@ public sealed partial class SshShellTests
             new SshOptions("x", 22, "test") { PrivateKey = "data", LoginAgent = signer }.Validate());
         Assert.Throws<ArgumentException>(() =>
             new SshOptions("x", 22, "test") { PrivateKeyPath = "file", LoginAgent = signer }.Validate());
-        if (!OperatingSystem.IsWindows())
-        {
-            Assert.Throws<PlatformNotSupportedException>(() =>
-                new SshOptions("x", 22, "test") { ForwardedAgent = signer }.Validate());
-            new SshOptions("x", 22, "test") { LoginAgent = signer }.Validate();
-        }
+        new SshOptions("x", 22, "test") { LoginAgent = signer }.Validate();
         Assert.Equal(262144, SshShell.AgentPacketSize(262144));
         Assert.Throws<InvalidDataException>(() => SshShell.AgentPacketSize(0));
         Assert.Throws<InvalidDataException>(() => SshShell.AgentPacketSize(262145));
@@ -222,7 +255,6 @@ public sealed partial class SshShellTests
     [Fact]
     public async Task ForwardedAgentAuthenticatesNestedSessionOnlyUntilRevoked()
     {
-        if (!OperatingSystem.IsWindows()) return;
         using var fixture = await LoopbackServer.StartAsync("agent");
         using var signer = new SyntheticSigner(fixture.Peer.PrivateKey);
         var prompts = new Prompts();
@@ -245,9 +277,28 @@ public sealed partial class SshShellTests
     }
 
     [Fact]
+    public async Task ConcurrentTerminalsKeepTheirForwardedIdentitiesAndRevocationSeparate()
+    {
+        using var first = await LoopbackServer.StartAsync("agent");
+        using var second = await LoopbackServer.StartAsync("agent");
+        using var a = new SyntheticSigner(first.Peer.PrivateKey);
+        using var b = new SyntheticSigner(second.Peer.PrivateKey);
+        await using var left = await SshShell.ConnectAsync(WithAgents(first, forward: a), new Prompts());
+        await using var right = await SshShell.ConnectAsync(WithAgents(second, forward: b), new Prompts());
+        await ExpectAsync(left, "xterm-256color 80x24\n"u8.ToArray());
+        await ExpectAsync(right, "xterm-256color 80x24\n"u8.ToArray());
+        left.StopAgentForwarding();
+        await left.WriteAsync("agent-open"u8.ToArray());
+        await right.WriteAsync("agent-login"u8.ToArray());
+        await ExpectAsync(left, "denied\n"u8.ToArray());
+        await ExpectAsync(right, "authenticated\n"u8.ToArray());
+        Assert.Equal(0, a.Lists);
+        Assert.Equal(1, b.Signatures);
+    }
+
+    [Fact]
     public async Task OffRefusesUnsolicitedAgentChannel()
     {
-        if (!OperatingSystem.IsWindows()) return;
         using var fixture = await LoopbackServer.StartAsync("agent");
         await using var shell = await SshShell.ConnectAsync(fixture.Options(), new Prompts());
         await ExpectAsync(shell, "xterm-256color 80x24\n"u8.ToArray());
@@ -261,7 +312,6 @@ public sealed partial class SshShellTests
     [Fact]
     public async Task AgentForwardingEndsWithTerminalEofAndKeepsTheFileTransport()
     {
-        if (!OperatingSystem.IsWindows()) return;
         using var fixture = await LoopbackServer.StartAsync("agent");
         var agent = new DelegateAgent((_, _) => throw new InvalidOperationException());
         await using var shell = await SshShell.ConnectAsync(WithAgents(fixture, forward: agent), new Prompts());

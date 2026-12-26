@@ -27,6 +27,9 @@ public sealed class AgentWindowsTests
         internal readonly Window Owner = new();
         internal readonly Account Account;
         internal AgentIdentity[] Keys;
+        internal AgentIdentity[] External = [new("SHA256:a", "Work laptop", "SHA256:a"), new("SHA256:b", "Hardware key", "SHA256:b")];
+        internal ForwardChoice SavedForward = ForwardChoice.Off;
+        internal TaskCompletionSource? PendingPreview;
         internal AgentSettings Config = AgentSettings.Default;
         internal RequestForwarding? Asked;
         internal ForwardGrant? Grant;
@@ -48,7 +51,13 @@ public sealed class AgentWindowsTests
             foreach (var key in Keys) State.Upsert(new SyncedIdentity(key.Id, key.Label, "operator"));
             server = new(pair.A);
             Api = new(pair.B);
-            server.Listen((method, data) => Task.FromResult(Respond(method, data)));
+            server.Listen(async (method, data) =>
+            {
+                var result = Respond(method, data);
+                if (method == "forward.get" && Asked?.Origin != null && PendingPreview is { } pending)
+                    await pending.Task.ConfigureAwait(false);
+                return result;
+            });
             Api.Listen((_, _) => throw new InvalidDataException());
             Profiles = new(Api);
             Account = new(Profiles);
@@ -82,8 +91,8 @@ public sealed class AgentWindowsTests
                 case "wsl.install": return "example setup command";
                 case "shell": Shell = true; return true;
                 case "forward.get":
-                    Asked = json.Deserialize<RequestForwarding>();
-                    return new AgentPicker(ForwardChoice.Off, Keys);
+                    Asked = json.Deserialize<RequestForwarding>()!;
+                    return new AgentPicker(SavedForward, Asked.Origin == null ? Keys : External);
                 case "forward.save":
                     Grant = json.Deserialize<ForwardGrant>();
                     return true;
@@ -164,6 +173,13 @@ public sealed class AgentWindowsTests
         {
             Click(launcher, "Settings");
             var settings = await Child(launcher);
+            if (!OperatingSystem.IsWindows())
+            {
+                Assert.DoesNotContain(settings.GetVisualDescendants().OfType<Button>(),
+                    x => AutomationProperties.GetAutomationId(x) == "SshAgent");
+                settings.Close();
+                return;
+            }
             Click(settings, "SshAgent");
             var win = await Child(settings);
             Assert.False(Find<Button>(win, "TrustedShell").IsEffectivelyVisible);
@@ -220,6 +236,185 @@ public sealed class AgentWindowsTests
         window = await Child(f.Owner);
         Click(window, "Cancel");
         Assert.Null(await pending);
+    }
+
+    [AvaloniaFact]
+    public async Task PreviewingSystemKeysKeepsSelectionsSeparateAndSavesOnlyFingerprints()
+    {
+        using var f = new Fixture();
+        var target = f.Add();
+        var pending = Editors.Profile(f.Owner, f.Account, target);
+        var form = await Child(f.Owner);
+        Click(form, "ForwardKeys");
+        var win = await Child(form);
+        var source = Find<ComboBox>(win, "ForwardSource");
+        Assert.False(source.IsEffectivelyVisible);
+        Assert.Equal(OperatingSystem.IsWindows() ? 3 : 2, source.ItemCount);
+        Find<ComboBox>(win, "ForwardMode").SelectedIndex = 1;
+        Pump();
+        Check(win, "ForwardKey" + f.Keys[0].Id);
+        source.SelectedIndex = 1;
+        Pump();
+        Assert.Null(f.Asked!.Origin);
+        Assert.False(Find<Button>(win, "ForwardSave").IsEnabled);
+        Assert.Contains("external agent", Find<TextBlock>(win, "ForwardWarning").Text);
+        Click(win, "ForwardPreview");
+        await Until(() => Find<Button>(win, "ForwardSave").IsEnabled);
+        Assert.Equal(new AgentOrigin(AgentSource.System), f.Asked.Origin);
+        Check(win, "ForwardKeySHA256:b");
+        source.SelectedIndex = 0;
+        Pump();
+        Assert.True(Find<CheckBox>(win, "ForwardKey" + f.Keys[0].Id).IsChecked);
+        source.SelectedIndex = 1;
+        Pump();
+        Click(win, "ForwardPreview");
+        await Until(() => Find<Button>(win, "ForwardSave").IsEnabled);
+        Assert.True(Find<CheckBox>(win, "ForwardKeySHA256:b").IsChecked);
+        Click(win, "ForwardSave");
+        await Until(() => Find<Button>(form, "ForwardKeys").Content!.ToString()!.Contains("1 system key"));
+        Assert.Null(f.Grant);
+        Click(form, "SaveProfile");
+        await Finish(pending);
+        Assert.Equal(new AgentOrigin(AgentSource.System), f.Grant!.Choice.Origin);
+        Assert.Equal("SHA256:b", Assert.Single(f.Grant.Choice.Keys));
+    }
+
+    [AvaloniaFact]
+    public async Task SavedNativeForwardingCanBeDisabledEvenWhenAgentIsUnavailable()
+    {
+        using var f = new Fixture();
+        f.SavedForward = new(AgentMode.Selected, ["SHA256:b"], new(AgentSource.System));
+        var pending = AgentWindows.Forward(f.Owner, f.Api, "target", "team");
+        var win = await Child(f.Owner);
+        Assert.Equal(new RequestForwarding("target", "team"), f.Asked);
+        Assert.Equal(1, Find<ComboBox>(win, "ForwardSource").SelectedIndex);
+        f.Failure = "forward.get";
+        Click(win, "ForwardPreview");
+        var status = Find<TextBlock>(win, "ForwardStatus");
+        await Until(() => status.Text == "Test decline");
+        Assert.False(Find<Button>(win, "ForwardSave").IsEnabled);
+        Find<ComboBox>(win, "ForwardMode").SelectedIndex = 0;
+        Click(win, "ForwardSave");
+        await Finish(pending);
+        Assert.Equal(AgentMode.Off, (await pending)!.Mode);
+        Assert.Null((await pending)!.Origin);
+    }
+
+    [AvaloniaFact]
+    public async Task NativeReviewHandlesEmptyAgentsAndRestoresSavedFingerprints()
+    {
+        using var f = new Fixture();
+        var origin = new AgentOrigin(AgentSource.System);
+        f.SavedForward = new(AgentMode.Selected, ["SHA256:a"], origin);
+        var pending = AgentWindows.Forward(f.Owner, f.Api, "target", "team");
+        var win = await Child(f.Owner);
+        var keys = f.External;
+        f.External = [];
+        Click(win, "ForwardPreview");
+        var status = Find<TextBlock>(win, "ForwardStatus");
+        await Until(() => status.Text!.Contains("No keys"));
+        Assert.False(Find<Button>(win, "ForwardSave").IsEnabled);
+        f.External = [keys[0]];
+        Click(win, "ForwardPreview");
+        await Until(() => Find<Button>(win, "ForwardSave").IsEnabled);
+        Assert.Equal(new RequestForwarding("target", "team", origin), f.Asked);
+        Assert.True(Find<CheckBox>(win, "ForwardKeySHA256:a").IsChecked);
+        Find<ComboBox>(win, "ForwardMode").SelectedIndex = 2;
+        Pump();
+        Assert.Contains(win.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "SHA256:a");
+        Click(win, "ForwardSave");
+        await Finish(pending);
+        var result = (await pending)!;
+        Assert.Equal(origin, result.Origin);
+        Assert.Equal(AgentMode.All, result.Mode);
+        Assert.Empty(result.Keys);
+    }
+
+    [AvaloniaFact]
+    public async Task ChangingTheSourceCancelsAStaleNativePreview()
+    {
+        using var f = new Fixture();
+        f.SavedForward = new(AgentMode.Selected, [], new(AgentSource.System));
+        var pending = AgentWindows.Forward(f.Owner, f.Api, "target");
+        var win = await Child(f.Owner);
+        f.PendingPreview = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            Click(win, "ForwardPreview");
+            await Until(() => f.Asked?.Origin != null);
+            Assert.False(Find<Button>(win, "ForwardPreview").IsEnabled);
+            Find<ComboBox>(win, "ForwardSource").SelectedIndex = 0;
+            Pump();
+        }
+        finally { f.PendingPreview.TrySetResult(); }
+        Check(win, "ForwardKey" + f.Keys[1].Id);
+        Click(win, "ForwardSave");
+        await Finish(pending);
+        Assert.Null((await pending)!.Origin);
+        Assert.Equal(f.Keys[1].Id, Assert.Single((await pending)!.Keys));
+    }
+
+    [AvaloniaFact]
+    public async Task WslRequiresExplicitDistroAndSocketAndInvalidatesOldSelections()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var f = new Fixture();
+        var pending = AgentWindows.Forward(f.Owner, f.Api, "target", "team");
+        var win = await Child(f.Owner);
+        Find<ComboBox>(win, "ForwardMode").SelectedIndex = 1;
+        Find<ComboBox>(win, "ForwardSource").SelectedIndex = 2;
+        Pump();
+        var command = Find<TextBox>(win, "ForwardWslCommand");
+        Assert.True(command.IsReadOnly);
+        Assert.Contains("$WSL_DISTRO_NAME", command.Text);
+        Assert.Contains("$SSH_AUTH_SOCK", command.Text);
+        var distro = Find<TextBox>(win, "ForwardDistro");
+        var socket = Find<TextBox>(win, "ForwardSocket");
+        var preview = Find<Button>(win, "ForwardPreview");
+        var save = Find<Button>(win, "ForwardSave");
+        Assert.False(preview.IsEnabled);
+        distro.Text = "Ubuntu";
+        socket.Text = "relative";
+        Pump();
+        Assert.False(preview.IsEnabled);
+        socket.Text = "/run/user/1000/socket";
+        await Until(() => preview.IsEnabled);
+        Assert.False(save.IsEnabled);
+        Assert.Null(f.Asked!.Origin);
+        Click(win, "ForwardPreview");
+        await Until(() => save.IsEnabled);
+        Assert.Equal(new AgentOrigin(AgentSource.Wsl, "Ubuntu", socket.Text), f.Asked.Origin);
+        Check(win, "ForwardKeySHA256:a");
+        distro.Text = "Debian";
+        await Until(() => !save.IsEnabled);
+        Click(win, "ForwardPreview");
+        await Until(() => save.IsEnabled);
+        Assert.False(Find<CheckBox>(win, "ForwardKeySHA256:a").IsChecked);
+        Check(win, "ForwardKeySHA256:b");
+        Click(win, "ForwardSave");
+        await Finish(pending);
+        Assert.Equal(new AgentOrigin(AgentSource.Wsl, "Debian", socket.Text), (await pending)!.Origin);
+        Assert.Equal("SHA256:b", Assert.Single((await pending)!.Keys));
+    }
+
+    [AvaloniaFact]
+    public async Task NewConnectionRequiresALoginBeforeSavingForwarding()
+    {
+        using var f = new Fixture();
+        var pending = Editors.Profile(f.Owner, f.Account, null);
+        var form = await Child(f.Owner);
+        Find<TextBox>(form, "ProfileHost").Text = "example.invalid";
+        Click(form, "ForwardKeys");
+        var picker = await Child(form);
+        Find<ComboBox>(picker, "ForwardMode").SelectedIndex = 2;
+        Click(picker, "ForwardSave");
+        await Until(() => Find<Button>(form, "ForwardKeys").Content!.ToString()!.Contains("all keys"));
+        Click(form, "SaveProfile");
+        Click(await Child(form), "OK");
+        Assert.Empty(f.State.Connections);
+        Assert.Null(f.Grant);
+        Click(form, "Cancel");
+        await Finish(pending);
     }
 
     [AvaloniaFact]

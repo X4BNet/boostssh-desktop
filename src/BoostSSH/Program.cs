@@ -19,15 +19,18 @@ internal static class Program
                 return AgentWsl.RelayAsync().GetAwaiter().GetResult();
             }
             // A malformed child launch must never activate a user's normal profile.
-            if (args is ["--worker" or "--desktop", ..])
+            if (args is ["--worker" or "--desktop" or "--confirm", ..])
             {
                 if (args is not [_, var pipe, var pid] || !int.TryParse(pid, out int parent) || parent <= 0 ||
                     !pipe.StartsWith("BoostSSH.", StringComparison.Ordinal) ||
                     !Guid.TryParseExact(pipe.AsSpan("BoostSSH.".Length), "N", out _)) return 2;
                 using var link = Link.Connect(pipe, parent, Environment.ProcessPath!);
-                return args[0] == "--worker"
-                    ? Worker.Run(link, Paths.Root).GetAwaiter().GetResult()
-                    : Desktop(link, parent);
+                return args[0] switch
+                {
+                    "--worker" => Worker.Run(link, Paths.Root).GetAwaiter().GetResult(),
+                    "--confirm" => BrokerConfirmation.Run(link),
+                    _ => Desktop(link, parent)
+                };
             }
             if (OperatingSystem.IsLinux())
             {
@@ -60,7 +63,8 @@ internal static class Program
             }
             try
             {
-                using var broker = OperatingSystem.IsWindows() ? new CredentialBroker(new Profiles(Paths.Root)) : null;
+                using var broker = BrokerConfirmation.Open(() => new Profiles(Paths.Root));
+                if (broker == null) return 1;
                 return new Supervisor(name, broker).Run().GetAwaiter().GetResult();
             }
             finally { instance.ReleaseMutex(); }
@@ -76,7 +80,7 @@ internal static class Program
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static int Desktop(Link link, int parent)
     {
-        using var broker = OperatingSystem.IsWindows() ? BrokerChannel.Connect(link, parent) : null;
+        using var broker = BrokerChannel.Connect(link, parent);
         App.Control = broker;
         App.Hub = link;
         return AppBuilder.Configure<App>().UsePlatformDetect().StartWithClassicDesktopLifetime([]);

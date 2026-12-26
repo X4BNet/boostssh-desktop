@@ -1,8 +1,8 @@
 # Use BoostSSH keys with OpenSSH
 
-The [Windows app](Windows.md) can sign SSH requests for other applications. Choose the keys separately for Windows, WSL and each remote SSH terminal. All three options start off. Your ordinary BoostSSH connections work with them off.
+On [Linux](linux.md) and [Windows](Windows.md), you can [forward keys to a remote terminal](#forward-keys-to-one-remote-terminal) from BoostSSH or an existing SSH agent. Windows can also provide keys to local applications and WSL. These permissions start off and are independent of each other.
 
-The broker keeps the private keys. Clients can list public keys and ask for signatures. **A client that can sign can act as you** wherever the key is accepted. The agent cannot verify the destination of a signing request. Give each client the smallest set of keys it needs.
+The broker keeps saved private keys. When you use an external agent, that agent keeps its own keys. Clients can list public keys and ask for signatures. **A client that can sign can act as you** wherever the key is accepted. The agent cannot verify the destination of a signing request. Give each client the smallest set of keys it needs.
 
 ## Set up Windows PowerShell
 
@@ -75,21 +75,32 @@ Each export creates a separate OpenSSH config and public key files. It sets `Ide
 
 ## Forward keys to one remote terminal
 
-Save a username on the connection before enabling forwarding. This permission is independent of the local agent, application rules and the key you use to log in. **Only forward keys to a server you trust.** While the terminal is open, a process with access to its forwarded socket can request signatures without a local application prompt.
+Use this when the remote server needs a key to sign in somewhere else. Save a username on the SSH connection first. Your login identity still handles the initial sign-in. Forwarding stays off until you approve it on this device.
 
-1. Edit the SSH connection and choose **Forward SSH keys…**.
-2. Choose **Selected keys** and check the fingerprints. **All available private keys** includes eligible personal identities and, for a shared connection, identities from that collection. It can include newly added keys the next time you connect.
-3. Choose **Use selection**, save the connection and confirm the destination. Connect to the final SSH server. If its SSH service permits agent forwarding, run `ssh-add -l` there and compare the list with your selection.
-4. To revoke forwarding, set the connection to **Off** and save. Reconnect after changing the selection. A running agent cannot gain a newly selected key.
+1. Edit the saved connection and choose **Forward SSH keys…**. For a shared connection, select the host in its collection and choose **Forward SSH keys…** there.
+2. Choose **Selected keys** and a **Key source** from the table. For an external agent choose **Load public keys**. Check the fingerprints before selecting keys. **All available keys** includes eligible keys added before future connections.
+3. Choose **Use selection**, save the connection and confirm the destination and source. Open a new terminal. If the server permits agent forwarding, run `ssh-add -l` there and compare the fingerprints.
+4. To stop forwarding, choose **Off** and save. This also works when the source is offline. Changing a grant ends access in existing terminals. Reconnect to use the new selection.
 
-Forwarding applies to the final SSH terminal. It is unavailable on jump-only hops, Mosh sessions and file-only connections. A missing selected key requires review. Changing the destination or login requires a new grant. Forwarding permission stays on this device. Locking BoostSSH or recovering the desktop ends the active forwarding grant. Reconnect to start forwarding again.
+| Key source | Setup and scope |
+| --- | --- |
+| BoostSSH identities | Each SSH terminal gets its own agent in the broker. Choose from personal keys and, for a shared connection, keys in its collection. No local agent daemon is required. |
+| System SSH agent on Linux | Start BoostSSH from a session with `SSH_AUTH_SOCK` pointing at an absolute path to a Unix socket owned by an agent running as your user. If the path changes, exit BoostSSH completely and reopen it from the updated environment. |
+| Windows OpenSSH agent | The Windows **OpenSSH Authentication Agent** service must be running. Check your keys with `ssh-add -l` in a PowerShell session using the Windows service. This option uses the service directly even if your shell uses another pipe. |
+| WSL SSH agent on Windows | In the WSL shell where your agent runs, use `printf '%s\n' "$WSL_DISTRO_NAME" "$SSH_AUTH_SOCK"`. Enter the distribution name and the absolute Linux socket path. Loading keys can start the distribution. The relay needs `/usr/bin/python3` and the distribution's default user must run the agent. If its socket moves, update the path. |
 
-## How Windows handles a login
+**Only forward keys to a server you trust.** Any process with access to the forwarded socket can request signatures while you are connected. Windows application rules apply to local clients of the BoostSSH agent. They cannot identify a process on a remote server. An external agent may require its own approval.
+
+The broker opens a separate connection to the external agent for each terminal. It limits requests to listing and signing with the allowed keys. The selection can shrink during a session. Adding keys requires reconnecting. If a selected key is missing or the agent is unavailable at launch, check the source or choose **Off** before retrying. BoostSSH never switches sources automatically.
+
+Only the final SSH terminal gets forwarding. Jump-only hops, Mosh sessions and file-only connections do not. Changing the saved destination, route or login requires a new grant. Locking BoostSSH or recovering the desktop ends active forwarding. Reconnect after unlocking.
+
+## How the desktop handles a login
 
 The headless supervisor hosts the credential broker in a separate process from the windows. It owns the protected profile, Drive authorization, shared credentials and saved Kubernetes configurations. The window receives display data, including usernames, hostnames, snippets and indicators for saved fields. New values you type or import pass through the window. The broker never fills the editor with a stored password, private key or key passphrase.
 
-The broker and the desktop establish a private control pipe and check the peer process. A connection request returns a random, single-use ticket. It expires after 30 seconds and is tied to one connection attempt and address book revision. A changed profile, lock or lost desktop invalidates outstanding tickets. The supervisor consumes a ticket before starting a worker and resolves saved destinations and jump hosts from its own profile.
+The broker and the desktop establish a private control pipe and check the peer process. Linux uses Unix socket peer credentials. A separate broker-owned confirmation window handles decisions about saved credentials. Closing it or letting it time out cancels the request. A connection request returns a random, single-use ticket. It expires after 30 seconds and is tied to one connection attempt and address book revision. A changed profile, lock or lost desktop invalidates outstanding tickets. The supervisor consumes a ticket before starting a worker and resolves saved destinations and jump hosts from its own profile.
 
 Each trusted worker owns one live transport. After host verification the broker signs login requests for the authorized key and username. If the server uses password authentication, the worker can receive that hop's password once on its private pipe. The window gets connection status and terminal data. Session recovery reattaches the terminal without repeating the login or startup command.
 
-These process boundaries limit normal data flow. The portable app runs under your own Windows account. It offers no isolation from malicious software with access to that account's files or process memory. The SSH agent settings apply to BoostSSH's agent only. Other agents, account credentials and private keys stored elsewhere have their own policies.
+These process boundaries limit normal data flow. The app runs under your own operating system account. It offers no isolation from malicious software with access to that account's files or process memory. The SSH agent settings apply to BoostSSH's agent only. Other agents, account credentials and private keys stored elsewhere have their own policies.

@@ -122,7 +122,7 @@ internal sealed class Worker(Link parent, string? profileRoot = null) : ISshProm
 
     private SshOptions Options(StartSpec spec, int index = 0) => new(spec.Host, spec.Port, spec.User)
     {
-        Columns = 90, Rows = 28, PrivateKeyPath = spec.KeyFile, PrivateKey = spec.PrivateKey,
+        Columns = 90, Rows = 28,
         LoginAgent = spec.LoginAgent ? new PrivateAgent(this, Op.AgentLogin, index) : null,
         ForwardedAgent = spec.ForwardAgent && index == 0 ? new PrivateAgent(this, Op.AgentForward, 0) : null,
         RequirePostQuantum = spec.PqOnly, JumpHosts = (spec.JumpHosts ?? [])

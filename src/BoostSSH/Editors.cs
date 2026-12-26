@@ -87,10 +87,16 @@ internal static class Editors
                 var choice = await AgentWindows.Forward(dialog, account.Broker!, duplicateProfile ? null : p?.Id, current: forwarding);
                 if (choice == null) return;
                 forwarding = choice;
+                string origin = choice.Origin?.Source switch
+                {
+                    AgentSource.Wsl => "WSL ",
+                    AgentSource.System => "system ",
+                    _ => ""
+                };
                 agent.Content = choice.Mode switch
                 {
-                    AgentMode.All => "Forward all keys…",
-                    AgentMode.Selected => $"Forward {choice.Keys.Length} key(s)…",
+                    AgentMode.All => $"Forward all {origin}keys…",
+                    AgentMode.Selected => $"Forward {choice.Keys.Length} {origin}{(choice.Keys.Length == 1 ? "key" : "keys")}…",
                     _ => "Forward SSH keys · Off…"
                 };
             }
@@ -134,7 +140,7 @@ internal static class Editors
         }) body.Children.Add(control);
         async void Save(bool duplicate)
         {
-            var invalid = host;
+            Control invalid = host;
             try
             {
                 var type = protocols[protocol.SelectedIndex];
@@ -151,6 +157,12 @@ internal static class Editors
                 var snip = startup.SelectedIndex > 0 ? snippets[startup.SelectedIndex - 1].Id : null;
                 var username = !ssh ? ep.User : identity.SelectedIndex > 0 ? identities[identity.SelectedIndex - 1].Username :
                     ep.User.Length > 0 ? ep.User : login.Text?.Trim() ?? "";
+                bool saveForwarding = type == "ssh" && (!duplicate || duplicateProfile);
+                if (saveForwarding && forwarding is { Mode: not AgentMode.Off } && string.IsNullOrWhiteSpace(username))
+                {
+                    invalid = linked == null ? login : identity;
+                    throw new FormatException("Enter a username or choose an identity with a username before forwarding SSH keys.");
+                }
                 // The hostname is only a display fallback. Keep Android's empty nickname in the vault.
                 var profileName = p != null && name.Text == p.Name ? p.Name : name.Text?.Trim() ?? "";
                 var groupName = group.Text?.Trim() ?? "";
@@ -165,7 +177,7 @@ internal static class Editors
                     if (duplicate || icon != originalIcon) guard.Icon(id, icon);
                     if (type == "ssh") forwards.Apply(s, id, duplicate);
                 });
-                if (forwarding != null && type == "ssh" && (!duplicate || duplicateProfile))
+                if (forwarding != null && saveForwarding)
                 {
                     try
                     {
@@ -322,7 +334,7 @@ internal static class Editors
                 if (choices.SelectedIndex <= 0) return;
                 var p = hosts[choices.SelectedIndex - 1];
                 if (await Choose(dialog, "Test snippet", $"Run this draft on {p.DisplayName()}?", "Run", "Cancel") != "Run") return;
-                app.Open(p, null, state.Identities.FirstOrDefault(i => i.Id == p.IdentityId), text.Text);
+                app.Open(p, text.Text);
             }
             catch (Exception e) { await Warn(dialog, e.Message); }
         });

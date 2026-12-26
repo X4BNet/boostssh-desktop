@@ -4,13 +4,13 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using BoostSSH.Sync;
+using BoostSSH.Transport;
 
 namespace BoostSSH.Tests;
 
 public sealed class SessionLifecycleTests
 {
     private static readonly SyncedConnection Target = new("target", "Server", "example.invalid", Username: "test");
-    private static readonly SyncedIdentity Identity = new("test", "Test", "test", "synthetic");
 
     private static Button Click(Window window, string name)
     {
@@ -24,8 +24,8 @@ public sealed class SessionLifecycleTests
     public async Task RapidConnectionsStillOpenSeparateWindowsByDefault()
     {
         using var d = new WindowTests.Desktop();
-        d.App.Open(Target, null, null, null);
-        d.App.Open(Target, null, null, null);
+        d.App.Open(Target, null);
+        d.App.Open(Target, null);
         var first = await d.Read(Op.Open);
         var second = await d.Read(Op.Open);
         Assert.NotEqual(first.Place!.Group, second.Place!.Group);
@@ -39,8 +39,8 @@ public sealed class SessionLifecycleTests
     {
         using var d = new WindowTests.Desktop();
         d.App.Configure(d.App.Options with { Tabs = true });
-        d.App.Open(Target, null, null, null);
-        d.App.Open(Target, null, null, null);
+        d.App.Open(Target, null);
+        d.App.Open(Target, null);
         var first = await d.Read(Op.Open);
         var second = await d.Read(Op.Open);
         var a = d.Attach(first.Id, first.Place);
@@ -53,13 +53,13 @@ public sealed class SessionLifecycleTests
     {
         using var d = new WindowTests.Desktop();
         d.App.Configure(d.App.Options with { Tabs = true });
-        d.App.Open(Target, null, Identity, null);
+        d.App.Open(Target, null);
         var first = await d.Read(Op.Open);
         d.Main.Close();
         d.App.Dispatch(new(Op.Fail, first.Id, "Too many pending connections."));
         Assert.NotNull(d.App.Launcher);
         Assert.Single(d.Main.OwnedWindows).Close();
-        d.App.Open(Target, null, null, null);
+        d.App.Open(Target, null);
         var retry = await d.Read(Op.Open);
         Assert.NotEqual(first.Place!.Group, retry.Place!.Group);
 
@@ -74,7 +74,7 @@ public sealed class SessionLifecycleTests
     public void ExitAlsoConfirmsConnectionsStillWaitingForAWorker()
     {
         using var d = new WindowTests.Desktop();
-        d.App.Open(Target, null, null, null);
+        d.App.Open(Target, null);
         Click(d.Main, "Exit");
         Assert.Single(d.Main.OwnedWindows).Close();
     }
@@ -112,16 +112,16 @@ public sealed class SessionLifecycleTests
     }
 
     [AvaloniaFact]
-    public async Task SavedLoginLeavesCurrentTabAloneAndInteractiveLoginPreservesMaximization()
+    public async Task AuthenticationProgressLeavesCurrentTabAloneAndInteractiveLoginPreservesMaximization()
     {
         using var d = new WindowTests.Desktop();
-        d.App.Open(Target, null, Identity, null);
+        d.App.Open(Target, null);
         var open = await d.Read(Op.Open);
         var background = d.Attach(open.Id, open.Place);
         var current = d.Add("Current", background.Window);
         current.Window.WindowState = WindowState.Maximized;
-        d.App.Dispatch(new(Op.Password, background.Id));
-        Assert.Equal("synthetic", (await d.Read(Op.Answer)).Text);
+        d.App.Dispatch(new(Op.Notice, background.Id, A: (int)SshConnectionPhase.Authenticating));
+        Assert.Empty(current.Window.OwnedWindows);
         Assert.Equal(current.Name, current.Window.Caption);
         d.App.Dispatch(new(Op.Password, background.Id));
         Assert.Equal(background.Name, current.Window.Caption);

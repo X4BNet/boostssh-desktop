@@ -118,7 +118,7 @@ internal sealed class AgentCodec
         return ParseSign(packet, out var key, out _, out _) ? ("Sign", Fingerprint(key)) : ("", "");
     }
 
-    private static bool ParseSign(ReadOnlySpan<byte> packet, out ReadOnlySpan<byte> key,
+    internal static bool ParseSign(ReadOnlySpan<byte> packet, out ReadOnlySpan<byte> key,
         out ReadOnlySpan<byte> data, out int flags)
     {
         key = data = default;

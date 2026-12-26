@@ -44,6 +44,7 @@ public sealed partial class SshShell
         }
 
         protected virtual void Arm() { }
+        internal virtual void StartAgentWatch() { }
 
         // Called under Owner.gate. Some native operations can deliver packets
         // to a sibling channel without returning any bytes to the current one.
@@ -116,6 +117,7 @@ public sealed partial class SshShell
         private readonly Socket socket;
         private readonly byte[] probe = new byte[1];
         private bool watching;
+        private nint events;
 
         // ssh_counter_struct is four uint64_t fields: bytes in/out, packets
         // in/out. libssh holds this address until we detach it in Dispose.
@@ -139,26 +141,57 @@ public sealed partial class SshShell
             return true;
         }
 
+        internal override void StartAgentWatch()
+        {
+            // Older distro libssh releases skip socket processing in ssh_channel_poll
+            // when terminal output is unread. Drive the session, not one stream.
+            events = ssh_event_new();
+            if (events == 0) throw new IOException("Could not watch the forwarded SSH agent.");
+            Owner.Check(ssh_event_add_session(events, Owner.session), "Watch forwarded SSH agent");
+            Arm();
+        }
+
         protected override void Arm()
         {
-            if (!watching) _ = WatchAsync();
+            if (watching) return;
+            watching = true;
+            // A stream of synchronously completed peeks must not keep the
+            // caller's outer session lock while the agent watch is active.
+            _ = events != 0 ? Task.Run(WatchAsync) : WatchAsync();
         }
 
         private async Task WatchAsync()
         {
-            watching = true;
-            try { await socket.ReceiveAsync(probe.AsMemory(), SocketFlags.Peek).ConfigureAwait(false); }
-            catch (SocketException) { /* libssh reports connection failure on its next read. */ }
-            catch (ObjectDisposedException) { return; }
-            lock (Owner.gate)
+            while (true)
             {
-                watching = false;
-                Wake();
+                int count = 0;
+                try { count = await socket.ReceiveAsync(probe.AsMemory(), SocketFlags.Peek).ConfigureAwait(false); }
+                catch (SocketException) { /* libssh reports connection failure on its next read. */ }
+                catch (ObjectDisposedException) { return; }
+                lock (Owner.gate)
+                {
+                    // libssh alone consumes packets. While forwarding is active, keep
+                    // the one-shot peek armed even if no terminal reader is waiting.
+                    if (events != 0 && Owner.forwarding is { Active: true } agent &&
+                        (count == 0 || ssh_event_dopoll(events, 0) == -1)) agent.Stop();
+                    Wake();
+                    if (count == 0 || events == 0 || Owner.forwarding?.Active != true)
+                    {
+                        watching = false;
+                        return;
+                    }
+                }
             }
         }
 
         public override unsafe void Dispose()
         {
+            if (events != 0)
+            {
+                // Return libssh's poll handles to the session before ssh_free.
+                ssh_event_free(events);
+                events = 0;
+            }
             ssh_set_counters(Owner.session, 0, null);
             GC.KeepAlive(packets);
             socket.Dispose();

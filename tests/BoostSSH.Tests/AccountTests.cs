@@ -30,12 +30,13 @@ public sealed class AccountTests
         internal Account Account => App.Account;
         internal Profiles Store => profile.Store;
         internal readonly List<bool> RequestedTeamScopes = [];
+        internal LoginRequest? Issued;
         internal async Task<Packet> ReadWorkerRequest() => await pair.B.Read();
 
         internal Desktop()
         {
             transport = new HttpClient(Drive);
-            App.InitializeProfile(profile.Store);
+            App.InitializeProfile(profile.Store, request => { Issued = request; return "ticket"; });
             Account.ClientFactory = (teams, checkpoint) =>
             {
                 RequestedTeamScopes.Add(teams);
@@ -713,7 +714,7 @@ public sealed class AccountTests
     }
 
     [AvaloniaFact]
-    public async Task ExplicitPublicationCarriesTheReviewedJumpAndIdentityStartupToTheWorker()
+    public async Task ExplicitPublicationSendsTheReviewedRouteAndStartupToTheBrokerAndOnlyATicketToTheWorker()
     {
         using var d = new Desktop();
         var snippet = new SyncedSnippet(Id(), "Start", "echo ready");
@@ -757,10 +758,16 @@ public sealed class AccountTests
         Click(confirm, "Connect");
         var request = await d.ReadWorkerRequest().WaitAsync(TimeSpan.FromSeconds(10), Token);
         Assert.Equal(Op.Open, request.Kind);
-        var spec = Assert.IsType<StartSpec>(request.Start);
+        Assert.Equal("ticket", request.Text);
+        Assert.Null(request.Start);
+        var issued = Assert.IsType<LoginRequest>(d.Issued);
+        Assert.Equal(request.Id, issued.Session);
+        var collection = Assert.Single(d.Account.State.Collections);
+        Assert.Equal(collection.Id, issued.Collection);
         Assert.Equal((target.Host, target.Protocol, login.Username, snippet.Content, target.MoshCommand),
-            (spec.Host, spec.Protocol, spec.User, spec.Startup, spec.MoshCommand));
-        Assert.Equal(jump.Host, Assert.Single(spec.JumpHosts!).Host);
+            (issued.Target.Host, issued.Target.Protocol, issued.Target.Username, issued.Startup, issued.Target.MoshCommand));
+        var shared = await d.Drive.Client.OpenCollectionAsync(d.Account.State, collection.Id, Token);
+        Assert.Equal(jump.Host, Assert.Single(App.Route(issued.Target, shared.Connections)).Host);
         Assert.Empty(d.Main.OwnedWindows);
     }
 

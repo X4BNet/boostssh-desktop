@@ -46,7 +46,7 @@ public sealed class TerminalCommandTests
     {
         var id = Guid.NewGuid();
         var layout = new Placement(Guid.NewGuid());
-        var source = new StartSpec("::1", 2200, "alice", "ssh", "private-path", "private-key", "startup",
+        var source = new StartSpec("::1", 2200, "alice", "ssh", "startup",
             JumpHosts:[new("jump", 22, "bastion-user", "ssh")]);
         var packet = Supervisor.SessionHeader(new(Op.Open, id, "Build", Start: source, Place: layout));
         Assert.Equal(new Packet(Op.Attached, id, "Build", Place: layout,

@@ -194,14 +194,15 @@ public sealed class ConnectionLogTests
         var hops = Enumerable.Range(1, 9).Select(n => new SyncedConnection($"hop-{n}", $"Hop {n}",
             $"jump{n}.example.test", Username: "fixture", ViaId: n == 1 ? null : $"hop-{n - 1}")).ToArray();
         var target = new SyncedConnection("temporary", "Target", "target.example.test", Username: "fixture", ViaId: "hop-9");
-        Assert.Throws<InvalidOperationException>(() => d.App.Open(target, null, null, null, available: hops));
-        d.App.Open(target with { ViaId = "hop-8" }, null, null, null, available: hops);
+        d.Available = hops;
+        Assert.Throws<InvalidOperationException>(() => d.App.Open(target, null, available: hops));
+        d.App.Open(target with { ViaId = "hop-8" }, null, available: hops);
         var request = await d.Read(Op.Open);
         Assert.Null(request.Address);
         Assert.NotNull(request.Place);
         var route = Assert.IsType<StartSpec[]>(request.Start?.JumpHosts);
         Assert.Equal(hops.Take(8).Select(h => h.Host), route.Select(h => h.Host));
-        Assert.All(route, h => Assert.Null(h.PrivateKey));
+        Assert.All(route, h => Assert.False(h.LoginAgent));
     }
 
     [AvaloniaFact]

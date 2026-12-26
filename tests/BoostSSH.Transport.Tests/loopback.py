@@ -162,7 +162,7 @@ class Peer(paramiko.ServerInterface):
 
     def check_channel_exec_request(self, channel, command):
         # Check the exact literal and return test data. Never execute the bytes.
-        if mode not in ("mosh", "mosh-overflow") or command != b"mosh-server new -s -l LANG=en_US.UTF-8":
+        if self.requested_agent or mode not in ("mosh", "mosh-overflow") or command != b"mosh-server new -s -l LANG=en_US.UTF-8":
             return False
         shell_ready.set()
         return True
@@ -248,16 +248,21 @@ with socket.socket() as listener:
             peer = Peer()
             server.start_server(server=peer)
             channel = server.accept(20)
-            if mode == "jump":
+            if mode in ("jump", "jump-agent"):
                 # A second, independent SSH transport entirely inside direct-tcpip.
                 # Never resolve or open the requested destination on the machine.
                 if channel is None or channel.get_id() not in peer.forwarded:
                     sys.exit(0)
                 with paramiko.Transport(channel) as target:
                     target.add_server_key(client_key)
-                    target.start_server(server=Peer())
+                    destination = Peer()
+                    target.start_server(server=destination)
                     shell = target.accept(10)
                     if shell is not None and shell_ready.wait(5):
+                        if mode == "jump-agent":
+                            assert destination.requested_agent and not peer.requested_agent
+                            shell.sendall(agent_test(server, b"agent-open"))
+                            shell.sendall(agent_test(target, b"agent-login"))
                         echo_forward(shell)
                 sys.exit(0)
             if channel is None or not shell_ready.wait(10):
@@ -280,6 +285,9 @@ with socket.socket() as listener:
                 if mode == "agent" and data.startswith(b"agent-"):
                     if data == b"agent-info":
                         channel.sendall(b"before pty\n" if peer.requested_agent else b"off\n")
+                    elif data == b"agent-buffered":
+                        channel.sendall(b"unread\n")
+                        channel.sendall(agent_test(server, b"agent-query"))
                     elif data == b"agent-eof":
                         channel.shutdown_write()
                         # The shell ended. The existing SFTP channel remains usable.

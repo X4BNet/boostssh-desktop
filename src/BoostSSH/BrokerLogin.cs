@@ -70,7 +70,21 @@ internal sealed partial class CredentialBroker
         private volatile bool revoked, ready;
         private bool savedTarget;
         private TeamView? shared;
-        private AgentCodec? forwarded;
+        private SessionForward? forwarded;
+
+        internal Task PrepareForward(CancellationToken token) =>
+            forwarded?.Prepare(token) ?? Task.FromException(new InvalidOperationException("Forwarding permission changed. Reconnect."));
+
+        internal void RevalidateForward()
+        {
+            if (forwarded != null && !ValidRoute()) Interlocked.Exchange(ref forwarded, null)?.Dispose();
+        }
+
+        internal void Withdraw(string id, string? collection)
+        {
+            if (request.Target.Id == id && request.Collection == collection)
+                Interlocked.Exchange(ref forwarded, null)?.Dispose();
+        }
         internal bool Live => !revoked && !broker.locked;
         private SyncState State => broker.Account.State;
         private TeamView? CurrentTeam => request.Collection == null ? null : broker.teams.GetValueOrDefault(request.Collection);
@@ -79,7 +93,7 @@ internal sealed partial class CredentialBroker
         internal void Revoke()
         {
             revoked = true;
-            forwarded = null;
+            Interlocked.Exchange(ref forwarded, null)?.Dispose();
             Ready();
         }
 
@@ -202,7 +216,7 @@ internal sealed partial class CredentialBroker
             {
                 var agent = forwarded;
                 if (agent == null || !hops[0].Approved || !ValidRoute()) return [5];
-                var result = agent.Reply(input);
+                var result = await agent.Reply(input);
                 return Live && forwarded == agent ? result : [5];
             }
             if (!CanAuthenticate(message.B, out var hop) || hop.Identity is not { } login) return [5];

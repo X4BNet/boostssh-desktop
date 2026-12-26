@@ -29,6 +29,7 @@ internal sealed partial class CredentialBroker : IDisposable
     private readonly SemaphoreSlim serial = new(1, 1);
     private bool changePin;
     internal Func<string,bool> Confirm { get; init; } = message =>
+        OperatingSystem.IsLinux() ? BrokerConfirmation.Ask(message) :
         MessageBoxW(0, message, "BoostSSH · Credential access", 0x00050134) == 6;
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
@@ -208,16 +209,21 @@ internal sealed partial class CredentialBroker : IDisposable
                         throw new OperationCanceledException();
                     TeamView? loaded;
                     try { loaded = await Account.TeamOperation(request); }
-                    catch { teams.TryRemove(request.Id, out _); throw; }
+                    catch { teams.TryRemove(request.Id, out _); RevalidateForwards(); throw; }
                     if (loaded == null) return null;
                     lock (gate)
                     {
                         RequireUnlocked();
                         if (source != channel) throw new OperationCanceledException();
                         teams[loaded.Collection.Id] = loaded;
+                        RevalidateForwards();
                         return CollectionView.From(loaded);
                     }
                 case "transcript": return await Transfer(Read<TransferRequest>());
+                case "forward.get": return await PickAgent(Read<RequestForwarding>(), source?.Closed ?? default);
+                case "forward.save":
+                    await SetForwarding(Read<ForwardGrant>(), source?.Closed ?? default);
+                    return true;
                 default: return AgentCommand(method, value);
             }
             return View();

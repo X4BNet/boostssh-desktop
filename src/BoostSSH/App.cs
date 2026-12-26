@@ -5,7 +5,6 @@ using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
 using BoostSSH.Sync;
-using BoostSSH.Protection;
 using BoostSSH.Terminal;
 using System.Text.Json;
 using System.Threading.Channels;
@@ -20,7 +19,7 @@ internal sealed partial class App : Application
     internal Account Account { get; private set; } = null!;
     internal Preferences Options { get; private set; } = new();
     internal readonly Dictionary<Guid, SessionWindow> Windows = [];
-    private readonly Dictionary<(Guid Id, int Hop), (string Password, string Phrase)> logins = [];
+    private Func<LoginRequest, string> issue = null!;
     // The supervisor may queue a launch before it creates the worker and sends Attached.
     private readonly Dictionary<Guid, Guid> pendingGroups = [];
     private readonly Dictionary<Guid, Session> live = [];
@@ -55,20 +54,9 @@ internal sealed partial class App : Application
 
     private async void StartDesktop()
     {
-        try
-        {
-            var profiles = OperatingSystem.IsLinux()
-                ? await Task.Run(() => new Profiles(Paths.Root))
-                : new Profiles(Control ?? throw new InvalidOperationException("The credential broker is unavailable."));
-            Control?.Listen(FromBroker);
-            try { InitializeProfile(profiles); }
-            catch { profiles.Dispose(); throw; }
-        }
-        catch (ProfileKeyException e)
-        {
-            ShowProfileError(e.Message);
-            return;
-        }
+        var control = Control ?? throw new InvalidOperationException("The credential broker is unavailable.");
+        control.Listen(FromBroker);
+        InitializeProfile(new Profiles(control));
         var touchKeyboard = TouchKeyboard.Install();
         lifetime.Exit += (_, _) => { RemoveAgentTray(); syncTimer.Stop(); touchKeyboard.Dispose(); Account.Dispose(); Store.Dispose(); };
         syncTimer.Tick += async (_, _) => await Account.BackgroundSync();
@@ -76,31 +64,17 @@ internal sealed partial class App : Application
         await Unlock();
         if (quitting) return;
         Account.RefreshBroker();
-        if (Control != null && OperatingSystem.IsWindows())
-            UpdateAgentTray(Control.Call<AgentSettings>("agent.get"));
+        if (OperatingSystem.IsWindows())
+            UpdateAgentTray(control.Call<AgentSettings>("agent.get"));
         WatchLock();
         _ = Account.BackgroundSync();
         ReadMessages();
     }
 
-    // Keep the supervisor and existing sessions alive while the user unlocks
-    // their keyring. Closing the dialog exits cleanly instead of crash-looping.
-    private void ShowProfileError(string message)
+    internal void InitializeProfile(Profiles profiles, Func<LoginRequest, string>? issueTicket = null)
     {
-        var dialog = Ui.Panel("BoostSSH · Unlock saved data", out var body);
-        dialog.ShowInTaskbar = true;
-        dialog.WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        bool retry = false;
-        body.Children.Add(Ui.Label(message));
-        body.Children.Add(Ui.Actions(
-            Ui.Action("Try again", "RetryProfile", () => { retry = true; dialog.Close(); }, true),
-            Ui.Action("Exit", "ExitProfile", dialog.Close)));
-        dialog.Closed += (_, _) => { if (retry) StartDesktop(); else Exit(); };
-        dialog.Show();
-    }
-
-    internal void InitializeProfile(Profiles profiles)
-    {
+        issue = issueTicket ?? (request => (profiles.Broker ??
+            throw new InvalidOperationException("Reconnect to the credential broker.")).Call<string>("issue", request));
         Store = profiles;
         Account = new Account(Store);
         Options = Store.Get<Preferences>("options") ?? new();
@@ -219,7 +193,6 @@ internal sealed partial class App : Application
                     // A rejected launch has no worker to send Ended.
                     if (pendingGroups.Remove(msg.Id))
                     {
-                        ClearLogin(msg.Id);
                         if (launcher == null) ShowLauncher();
                     }
                     if (launcher != null) _ = Ui.Warn(launcher, msg.Text ?? "Connection failed");
@@ -243,7 +216,6 @@ internal sealed partial class App : Application
                 break;
             case Op.Ended:
                 live.Remove(msg.Id);
-                ClearLogin(msg.Id);
                 session.Alive = false;
                 session.FailPending();
                 if (session.Closing) session.Window.Remove(session);
@@ -252,7 +224,6 @@ internal sealed partial class App : Application
                 CheckExit();
                 break;
             case Op.Ready:
-                ClearLogin(msg.Id);
                 session.ConnectionReady();
                 break;
             case Op.AskHost or Op.Password or Op.Passphrase or Op.Challenge:
@@ -280,11 +251,6 @@ internal sealed partial class App : Application
         finally { original.CloseIfEmpty(); dest.CloseIfEmpty(); launcher?.UpdateTarget(); }
     }
 
-    private void ClearLogin(Guid id)
-    {
-        for (int i = 0; i <= 8; i++) logins.Remove((id, i));
-    }
-
     internal static List<SyncedConnection> Route(SyncedConnection p, IReadOnlyList<SyncedConnection> available)
     {
         var hops = new List<SyncedConnection>();
@@ -299,44 +265,22 @@ internal sealed partial class App : Application
         return hops;
     }
 
-    internal void Open(SyncedConnection p, string? keyFile, SyncedIdentity? identity, string? startup, Guid? group = null,
-        IReadOnlyList<SyncedConnection>? available = null, IReadOnlyList<SyncedIdentity>? identities = null,
+    internal void Open(SyncedConnection p, string? startup, Guid? group = null,
+        IReadOnlyList<SyncedConnection>? available = null,
         ForwardTarget[]? forwards = null, string? collection = null)
     {
         if (Account.State.BlockedConnections.Contains(p.Id)) throw new InvalidOperationException("Resolve this connection’s sync conflicts before connecting.");
-        var route = Route(p, available ?? Account.State.Connections);
-        identities ??= Account.State.Identities;
+        Route(p, available ?? Account.State.Connections);
         Guid id = Guid.NewGuid();
         if (group == null && Options.Tabs)
         {
             group = Windows.Values.FirstOrDefault(x => x.IsVisible)?.Group;
             if (group == null && pendingGroups.Count != 0) group = pendingGroups.Values.First();
         }
-        if (Account.Broker is { } broker)
-        {
-            var placement = new Placement(group ?? Guid.NewGuid(), Active: true);
-            var request = new LoginRequest(id, p, Account.Revision, startup, forwards, collection);
-            string ticket = broker.Call<string>("issue", request);
-            pendingGroups.Add(id, placement.Group);
-            Send(new(Op.Open, id, ticket, Place: placement));
-            return;
-        }
-        var jumps = route.Select((hop,index) =>
-        {
-            var entry = identities.FirstOrDefault(x => x.Id == hop.IdentityId);
-            if (entry != null) logins[(id,index + 1)] = (entry.Password, entry.Passphrase);
-            return new StartSpec(hop.Host, hop.Port, hop.Username, hop.Protocol,
-                PrivateKey: string.IsNullOrWhiteSpace(entry?.PrivateKey) ? null : entry.PrivateKey, PqOnly: Options.PqOnly);
-        }).ToArray();
-        if (identity != null) logins[(id,0)] = (identity.Password, identity.Passphrase);
-        var key = string.IsNullOrWhiteSpace(identity?.PrivateKey) ? null : identity.PrivateKey;
-        var spec = new StartSpec(p.Host, p.Port, p.Username, p.Protocol, keyFile, key, startup, Options.PqOnly, jumps, p.MoshCommand, forwards);
-        // A recovered desktop resolves artwork from its own vault. Do not put
-        // images, credentials or a copy of the profile in the session header.
-        var address = Guid.TryParse(p.Id, out var profile) ? new SessionAddress("", "", profile) : null;
-        var place = new Placement(group ?? Guid.NewGuid(), Active: true);
-        pendingGroups.Add(id, place.Group);
-        Send(new(Op.Open, id, p.DisplayName(), Start: spec, Place: place, Address: address));
+        var placement = new Placement(group ?? Guid.NewGuid(), Active: true);
+        string ticket = issue(new(id, p, Account.Revision, startup, forwards, collection));
+        pendingGroups.Add(id, placement.Group);
+        Send(new(Op.Open, id, ticket, Place: placement));
     }
 
     internal static string Canonical(string host, int port)
@@ -370,18 +314,7 @@ internal sealed partial class App : Application
         string? value = null;
         try
         {
-            var saved = logins.GetValueOrDefault((session.Id, msg.B));
             if (msg.Kind == Op.AskHost) value = await CheckTrust(session, msg);
-            else if (msg.Kind == Op.Password && !string.IsNullOrEmpty(saved.Password))
-            {
-                value = saved.Password;
-                logins[(session.Id, msg.B)] = ("", saved.Phrase);
-            }
-            else if (msg.Kind == Op.Passphrase && !string.IsNullOrEmpty(saved.Phrase))
-            {
-                value = saved.Phrase;
-                logins[(session.Id, msg.B)] = (saved.Password, "");
-            }
             else
             {
                 session.Window.Resume(session);
