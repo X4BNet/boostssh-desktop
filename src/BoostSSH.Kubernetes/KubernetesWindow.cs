@@ -308,29 +308,58 @@ public sealed class KubernetesWindow : Window
         return files.Count == 0 ? null : await files[0].OpenReadAsync();
     }
 
+    private void BeginRequest(CancellationTokenSource stop)
+    {
+        request = stop;
+        editor.IsEnabled = runButton.IsEnabled = false;
+        cancel.IsEnabled = cancel.IsVisible = true;
+    }
+
+    private void EndRequest(CancellationTokenSource stop)
+    {
+        if (request != stop) return;
+        editor.IsEnabled = true;
+        runButton.IsEnabled = current != null;
+        cancel.IsEnabled = cancel.IsVisible = false;
+        request = null;
+        if (closing) Close();
+    }
+
     private async Task Import()
     {
+        if (request != null) return;
+        using var stop = new CancellationTokenSource();
+        BeginRequest(stop);
+        bool imported = false;
         try
         {
             await using var file = await pick();
+            stop.Token.ThrowIfCancellationRequested();
             if (file == null) return;
-            var parsed = await ReadConfig(file);
+            var parsed = await ReadConfig(file, stop.Token);
+            stop.Token.ThrowIfCancellationRequested();
             var context = parsed.Contexts.Single(x => x.Name == parsed.Current);
             profiles.SelectedIndex = -1;
             SetCurrent(new(Guid.NewGuid(), context.Name, parsed, context.Name, context.Namespace, Release.Auto));
             ShowStatus("Check the server and context before running a query. Save locally to keep this profile.");
-            name.Focus();
+            imported = true;
         }
+        catch (OperationCanceledException) { ShowStatus("Import cancelled."); }
         catch (InvalidDataException error) { ShowStatus(error.Message, true); }
         catch (Exception) { ShowStatus("Unable to read this kubeconfig. Check the file and its format.", true); }
+        finally
+        {
+            EndRequest(stop);
+            if (imported && !closing) name.Focus();
+        }
     }
 
-    internal static async Task<KubeConfig> ReadConfig(Stream file)
+    internal static async Task<KubeConfig> ReadConfig(Stream file, CancellationToken token = default)
     {
         byte[] data = new byte[KubeConfig.MaxBytes + 1];
         try
         {
-            int count = await file.ReadAtLeastAsync(data, data.Length, throwOnEndOfStream: false);
+            int count = await file.ReadAtLeastAsync(data, data.Length, throwOnEndOfStream: false, token);
             if (count > KubeConfig.MaxBytes) throw new InvalidDataException("The kubeconfig exceeds 2 MiB.");
             return KubeConfig.Parse(new UTF8Encoding(false, true).GetString(data, 0, count).TrimStart('\uFEFF'));
         }
@@ -430,31 +459,22 @@ public sealed class KubernetesWindow : Window
             string selected = logs && !string.IsNullOrWhiteSpace(container.Text) ? Identifier(container, "container name") : "";
             var query = new Query(Action, profile.Namespace, target, selected);
 
-            request = stop;
-            editor.IsEnabled = runButton.IsEnabled = false;
-            cancel.IsEnabled = cancel.IsVisible = true;
+            BeginRequest(stop);
             output.Text = "";
             ShowStatus("Running query…");
             var progress = new Progress<string>(message =>
             {
                 if (request == stop) ShowStatus(message);
             });
-            output.Text = await execute(store.Folder, profile, query, progress, stop.Token);
+            var result = await execute(store.Folder, profile, query, progress, stop.Token);
+            stop.Token.ThrowIfCancellationRequested();
+            output.Text = result;
             ShowStatus($"{profile.Context} · {profile.Namespace} · {Caption(query.Operation)}");
         }
         catch (OperationCanceledException) { ShowStatus("Request cancelled or timed out."); }
         catch (InvalidDataException error) { ShowStatus(error.Message, true); }
         catch (Exception) { ShowStatus("Unable to query this cluster. Check connectivity, trust and access.", true); }
-        finally
-        {
-            if (request == stop)
-            {
-                editor.IsEnabled = runButton.IsEnabled = true;
-                cancel.IsEnabled = cancel.IsVisible = false;
-                request = null;
-                if (closing) Close();
-            }
-        }
+        finally { EndRequest(stop); }
     }
 
     private static Grid Row(string widths, params Control[] controls)
