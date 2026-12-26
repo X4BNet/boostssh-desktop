@@ -387,7 +387,7 @@ internal sealed partial class Launcher : Window
                 $"Run “{startup.Name}” on {p.DisplayName()}?\n\n{startup.Content}", "Run", "Cancel") != "Run") return;
             var forwards = await SavedForwards.Review(this, p, source);
             if (forwards == null) return;
-            if (!quick) new EditGuard(source, Account.State).Launch(reviewed, checkForwards: true);
+            if (!quick) new EditGuard(source, Account.State).Launch(reviewed, testingDraft: false);
             UpdateTarget();
             app.Open(p, null, identity, startup?.Content, group: targetGroup, forwards: forwards);
             targetGroup = null;

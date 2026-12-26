@@ -31,7 +31,7 @@ internal sealed class EditGuard(SyncState original, SyncState current)
             throw new InvalidOperationException("The selected identity changed or was removed. Review the latest identity before saving.");
     }
 
-    internal void Connection(SyncedConnection draft, bool copy)
+    internal void Connection(SyncedConnection draft, bool copy, bool testingDraft = false)
     {
         Vault();
         if (!copy)
@@ -45,10 +45,13 @@ internal sealed class EditGuard(SyncState original, SyncState current)
         }
 
         Identity(draft.IdentityId);
-        string? startup = draft.SnippetId;
-        if (startup == null && draft.IdentityId != null)
-            startup = original.Identities.First(i => i.Id == draft.IdentityId).SnippetId;
-        Snippet(startup);
+        if (!testingDraft)
+        {
+            string? startup = draft.SnippetId;
+            if (startup == null && draft.IdentityId != null)
+                startup = original.Identities.First(i => i.Id == draft.IdentityId).SnippetId;
+            Snippet(startup);
+        }
         if (draft.ViaId == null) return;
         var route = App.Route(draft, original.Connections);
         var connections = current.Connections;
@@ -60,18 +63,18 @@ internal sealed class EditGuard(SyncState original, SyncState current)
         }
     }
 
-    internal void Launch(SyncedConnection target, bool checkForwards)
+    internal void Launch(SyncedConnection target, bool testingDraft)
     {
         if (!original.Connections.Contains(target))
             throw new InvalidOperationException("The saved details changed. Review the connection again.");
         if (original == current) return;
-        try { Connection(target, copy: false); }
+        try { Connection(target, copy: false, testingDraft: testingDraft); }
         catch (InvalidOperationException e)
         {
             // Editor guidance such as "Save as copy" is not actionable here.
             throw new InvalidOperationException("The saved details changed. Review the connection again before launching.", e);
         }
-        if (!checkForwards || target.Protocol != "ssh") return;
+        if (testingDraft || target.Protocol != "ssh") return;
         bool Used(SyncedForward rule) => rule.ConnectionId == target.Id && rule.Mode == 0;
         if (!original.Forwards.Where(Used).ToHashSet().SetEquals(current.Forwards.Where(Used)))
             throw new InvalidOperationException("The local forwards changed. Review the connection again.");

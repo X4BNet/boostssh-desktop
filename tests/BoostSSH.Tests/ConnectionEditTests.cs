@@ -16,6 +16,21 @@ public sealed class ConnectionEditTests
     private static SyncedConnection Server() => new(Id(), "API", "api.invalid");
 
     [Fact]
+    public void TestingADraftDoesNotRunOrDependOnTheSavedStartupContents()
+    {
+        var source = SyncState.CreateLocal();
+        var startup = new SyncedSnippet(Id(), "Login", "pwd");
+        var target = Server() with { SnippetId = startup.Id };
+        source.Upsert(startup);
+        source.Upsert(target);
+        var changed = source.Copy();
+        changed.Upsert(startup with { Content = "ls" });
+        var guard = new EditGuard(source, changed);
+        Assert.Throws<InvalidOperationException>(() => guard.Launch(target, testingDraft: false));
+        guard.Launch(target, testingDraft: true);
+    }
+
+    [Fact]
     public void LaunchGuardChecksOnlyReviewedForwardsAndDetectsARemovedTarget()
     {
         var source = SyncState.CreateLocal();
@@ -25,13 +40,13 @@ public sealed class ConnectionEditTests
         source.Upsert(rule);
         var changed = source.Copy();
         var guard = new EditGuard(source, changed);
-        guard.Launch(target, checkForwards: true);
+        guard.Launch(target, testingDraft: false);
         changed.Upsert(rule with { LocalPort = 11111 });
-        Assert.Throws<InvalidOperationException>(() => guard.Launch(target, checkForwards: true));
-        guard.Launch(target, checkForwards: false);
+        Assert.Throws<InvalidOperationException>(() => guard.Launch(target, testingDraft: false));
+        guard.Launch(target, testingDraft: true);
         changed.DeleteConnection(target.Id);
-        Assert.Throws<InvalidOperationException>(() => guard.Launch(target, checkForwards: false));
-        Assert.Throws<InvalidOperationException>(() => new EditGuard(changed, changed).Launch(target, true));
+        Assert.Throws<InvalidOperationException>(() => guard.Launch(target, testingDraft: true));
+        Assert.Throws<InvalidOperationException>(() => new EditGuard(changed, changed).Launch(target, testingDraft: false));
     }
 
     private static T Find<T>(Window window, string id) where T : Control =>
