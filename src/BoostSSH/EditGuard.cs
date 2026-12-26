@@ -60,6 +60,23 @@ internal sealed class EditGuard(SyncState original, SyncState current)
         }
     }
 
+    internal void Launch(SyncedConnection target, bool checkForwards)
+    {
+        if (!original.Connections.Contains(target))
+            throw new InvalidOperationException("The saved details changed. Review the connection again.");
+        if (original == current) return;
+        try { Connection(target, copy: false); }
+        catch (InvalidOperationException e)
+        {
+            // Editor guidance such as "Save as copy" is not actionable here.
+            throw new InvalidOperationException("The saved details changed. Review the connection again before launching.", e);
+        }
+        if (!checkForwards || target.Protocol != "ssh") return;
+        bool Used(SyncedForward rule) => rule.ConnectionId == target.Id && rule.Mode == 0;
+        if (!original.Forwards.Where(Used).ToHashSet().SetEquals(current.Forwards.Where(Used)))
+            throw new InvalidOperationException("The local forwards changed. Review the connection again.");
+    }
+
     internal string? Group(string name, SyncedGroup? previous)
     {
         if (name.Length == 0) return null;

@@ -307,13 +307,34 @@ public sealed partial class SyncState
 
     public void DeleteForward(string id) => Tombstone("PortForward:" + id);
 
+    private List<string> ConnectionDeletionKeys(string id)
+    {
+        List<string> keys = ["Connection:" + id, .. ConnectionIconRecords(id)];
+        foreach (string child in new[] { "ConnectionIdentity", "ConnectionGroupMembership", "PortForward" })
+            keys.AddRange(Snapshot.Rows(child).Where(r => r.Get("connection") == id).Select(r => child + ":" + r.Id));
+        return keys;
+    }
+
+    // Deletion also removes Android-only memberships, secondary logins, and
+    // non-local forwards that aren't all visible in the desktop editor.
+    public bool SameConnectionForDeletion(SyncState other, string id)
+    {
+        if (VaultId != other.VaultId) return false;
+        var keys = ConnectionDeletionKeys(id);
+        if (!keys.ToHashSet().SetEquals(other.ConnectionDeletionKeys(id))) return false;
+        return keys.All(key =>
+        {
+            var original = Snapshot.Get(key);
+            var current = other.Snapshot.Get(key);
+            return original == null ? current == null : current != null && original.SameValues(current);
+        });
+    }
+
     public void DeleteConnection(string id)
     {
         if (Snapshot.Rows("Connection").Any(r => r.Get("via") == id))
             throw new InvalidOperationException("Remove dependent jump routes first.");
-        List<string> keys = ["Connection:" + id, .. ConnectionIconRecords(id)];
-        foreach (string child in new[] { "ConnectionIdentity", "ConnectionGroupMembership", "PortForward" })
-            keys.AddRange(Snapshot.Rows(child).Where(r => r.Get("connection") == id).Select(r => child + ":" + r.Id));
+        var keys = ConnectionDeletionKeys(id);
         foreach (var key in keys) CheckEditable(key);
         foreach (var key in keys) Tombstone(key);
         foreach (var (key, row) in Data.DeviceRows.ToArray())
