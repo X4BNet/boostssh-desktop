@@ -104,30 +104,30 @@ public sealed partial class DriveSyncClient
         PublicationPreview reviewed, CancellationToken cancellation)
     {
         var pending = journal.Pending;
+        // The upload may have succeeded before its response was lost. Match
+        // the downloaded receipt even if the source has since changed.
+        bool acknowledged = false;
+        if (pending is not null && journal.Received.TryGetValue(team.Data.Device, out var own)
+            && own.Sequence >= pending.Sequence)
+        {
+            if (own.Sequence != pending.Sequence || own.SnapshotId != pending.SnapshotId) throw Wire.Invalid();
+            acknowledged = journal.PendingFingerprint == reviewed.Fingerprint;
+            pending = null;
+        }
         if (pending is not null && journal.PendingFingerprint != reviewed.Fingerprint)
             throw new InvalidOperationException("Finish the pending team copy before publishing another profile.");
-        personal.PublishTo(team, reviewed, pending is not null);
-        bool acknowledged = false;
+        personal.PublishTo(team, reviewed, acknowledged || pending is not null);
         if (pending is not null)
         {
-            var own = journal.Received.GetValueOrDefault(team.Data.Device);
-            if (own is not null && own.Sequence >= pending.Sequence)
+            byte[] clear = VaultCrypto.Decrypt(pending, team.Data.Root!, "snapshot", team.VaultId, team.Data.Epoch);
+            try
             {
-                if (own.SnapshotId != pending.SnapshotId) throw Wire.Invalid();
-                acknowledged = true;
+                var staged = Wire.Decode<VaultSnapshot>(clear);
+                RequireShared(staged);
+                team.Snapshot.Merge(staged);
+                team.Data.PendingUpload = pending;
             }
-            else
-            {
-                byte[] clear = VaultCrypto.Decrypt(pending, team.Data.Root!, "snapshot", team.VaultId, team.Data.Epoch);
-                try
-                {
-                    var staged = Wire.Decode<VaultSnapshot>(clear);
-                    RequireShared(staged);
-                    team.Snapshot.Merge(staged);
-                    team.Data.PendingUpload = pending;
-                }
-                finally { CryptographicOperations.ZeroMemory(clear); }
-            }
+            finally { CryptographicOperations.ZeroMemory(clear); }
         }
         if (!acknowledged) await PublishAsync(team, cancellation).ConfigureAwait(false);
         journal.Pending = null;

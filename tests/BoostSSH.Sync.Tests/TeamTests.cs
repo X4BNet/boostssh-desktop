@@ -143,6 +143,31 @@ public class TeamTests
     }
 
     [Fact]
+    public async Task LostTeamReceiptDoesNotBlockPublishingAfterSourceDeletion()
+    {
+        using var drive = new TestDrive();
+        var state = await drive.Client.CreateAsync(Code());
+        state = await drive.Client.CreateCollectionAsync(state, "root", "Sample", Code());
+        var team = Assert.Single(state.Collections).Id;
+        var profile = new SyncedConnection(Id(), "First", "first.test");
+        state.Upsert(profile);
+        var client = new DriveSyncClient(new HttpClient(drive, false), staged => state = staged);
+        drive.LoseReceipt = true;
+        await Assert.ThrowsAsync<HttpRequestException>(() =>
+            client.PublishConnectionAsync(state, team, state.PreviewPublication(profile.Id)));
+        int uploads = drive.Uploads;
+        drive.LoseReceipt = false;
+        state.DeleteConnection(profile.Id);
+        var second = new SyncedConnection(Id(), "Second", "second.test");
+        state.Upsert(second);
+
+        var view = await client.PublishConnectionAsync(state, team, state.PreviewPublication(second.Id));
+        Assert.Equal(uploads + 1, drive.Uploads);
+        Assert.Equal(new[] { "first.test", "second.test" }, view.Connections.Select(c => c.Host).Order());
+        Assert.Null(state.Data.Teams[team].Pending);
+    }
+
+    [Fact]
     public async Task TeamUploadCheckpointSurvivesFailureWithoutDuplicatingReviewedGraph()
     {
         using var drive = new TestDrive();
