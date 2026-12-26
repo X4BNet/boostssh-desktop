@@ -240,6 +240,30 @@ public sealed class KubernetesWindowTests
     }
 
     [AvaloniaFact]
+    public void ResultsBelongOnlyToTheQueryThatProducedThem()
+    {
+        using var f = new Fixture((_, _, _, _, _) => Task.FromResult("old pod output"), seed: true);
+        var operation = f.Find<ComboBox>("Operation");
+        operation.SelectedItem = Operation.Logs;
+        var target = f.Find<TextBox>("Resource");
+        target.Text = "frontend";
+        void ChangeQuery(Action edit)
+        {
+            f.Click("Run");
+            Assert.Equal("old pod output", f.Output);
+            var status = f.Status;
+            edit();
+            Assert.Empty(f.Output);
+            Assert.NotEqual(status, f.Status);
+        }
+        ChangeQuery(() => target.Text = "backend");
+        ChangeQuery(() => f.Find<TextBox>("Container").Text = "api");
+        ChangeQuery(() => f.Find<TextBox>("Namespace").Text = "qa");
+        ChangeQuery(() => operation.SelectedItem = Operation.PreviousLogs);
+        ChangeQuery(() => f.Find<ComboBox>("Context").SelectedIndex = 1);
+    }
+
+    [AvaloniaFact]
     public void InvalidImportsAndNetworkFailuresAreRedacted()
     {
         using var f = new Fixture((_, _, _, _, _) => throw new IOException("sensitive"));
