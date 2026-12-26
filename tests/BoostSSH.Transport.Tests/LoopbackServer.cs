@@ -13,7 +13,7 @@ internal sealed class LoopbackServer : IDisposable
 
     public static async Task<LoopbackServer> StartAsync(string mode = "password")
     {
-        var start = new ProcessStartInfo("python")
+        var start = new ProcessStartInfo(OperatingSystem.IsWindows() ? "python" : "python3")
         {
             UseShellExecute = false,
             CreateNoWindow = true,
@@ -38,13 +38,21 @@ internal sealed class LoopbackServer : IDisposable
 
     public SshOptions Options() => new("127.0.0.1", Peer.Port, "test") { Timeout = TimeSpan.FromSeconds(8) };
 
-    public void Dispose()
+    public async Task WaitForStalledSftpAsync(CancellationToken token) =>
+        Assert.Equal("sftp-stalled", await process.StandardOutput.ReadLineAsync(token));
+
+    public void Disconnect()
     {
         if (!process.HasExited)
         {
             process.Kill();
             process.WaitForExit(5000);
         }
+    }
+
+    public void Dispose()
+    {
+        Disconnect();
         process.Dispose();
     }
 }

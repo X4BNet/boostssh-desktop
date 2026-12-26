@@ -138,6 +138,7 @@ class Peer(paramiko.ServerInterface):
             elif mode == "sftp-huge":
                 channel.sendall(b"\x00\x11\x00\x00")
             elif mode == "sftp-stalled":
+                print("sftp-stalled", flush=True)
                 time.sleep(15)
             channel.shutdown_write()
         if mode.startswith("sftp-"):

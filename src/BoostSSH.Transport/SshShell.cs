@@ -118,7 +118,7 @@ public sealed partial class SshShell : IAsyncDisposable
                 await prompts.ReportPhaseAsync(SshConnectionPhase.Authenticating, token);
                 await shell.AuthenticateAsync(options, prompts, token);
                 await prompts.ReportPhaseAsync(SshConnectionPhase.Authenticated, token);
-                shell.input = new SocketReadiness(shell);
+                shell.input = SocketReadiness.Create(shell);
                 return shell;
             }
             catch
@@ -259,16 +259,12 @@ public sealed partial class SshShell : IAsyncDisposable
         }
     }
 
-    internal unsafe bool OwnsConnection(int localPort)
+    internal bool OwnsConnection(int localPort)
     {
         lock (gate)
         {
             // The only acceptable peer of an internal jump bridge is this libssh IPv4 socket.
-            if (session == 0) return false;
-            int length = 16;
-            byte* endpoint = stackalloc byte[length];
-            if (getsockname(ssh_get_fd(session), endpoint, ref length) != 0) return false;
-            return localPort == ((endpoint[2] << 8) | endpoint[3]);
+            return session != 0 && SocketReadiness.OwnsPort(session, localPort);
         }
     }
 

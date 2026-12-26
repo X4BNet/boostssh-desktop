@@ -66,12 +66,15 @@ public sealed class SshShellTests
         using var launch = await SshShell.BootstrapMoshAsync(fixture.Options(), prompts);
         Assert.Equal(["verify", "password"], prompts.Calls);
         Assert.True(Path.IsPathFullyQualified(launch.Executable));
-        Assert.Equal("mosh-client.exe", Path.GetFileName(launch.Executable));
+        if (OperatingSystem.IsLinux()) Assert.Equal("/usr/bin/mosh-client", launch.Executable);
+        else Assert.Equal("mosh-client.exe", Path.GetFileName(launch.Executable));
         Assert.Equal("127.0.0.1 60001", launch.Arguments);
         var environment = launch.CreateEnvironmentBlock();
         string[] entries = new string(environment).Split('\0');
-        Assert.Equal(["LANG", "MOSH_KEY", "SystemRoot", "TERM", "WINDIR", "", ""],
-            entries.Select(entry => entry.Split('=')[0]));
+        string[] expected = OperatingSystem.IsLinux()
+            ? ["LANG", "MOSH_KEY", "TERM", "", ""]
+            : ["LANG", "MOSH_KEY", "SystemRoot", "TERM", "WINDIR", "", ""];
+        Assert.Equal(expected, entries.Select(entry => entry.Split('=')[0]));
         Assert.Equal("MOSH_KEY=AAAAAAAAAAAAAAAAAAAAAA", entries[1]);
         Array.Clear(environment);
         launch.Dispose();
@@ -343,6 +346,33 @@ public sealed class SshShellTests
         cancel.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             SshShell.ConnectAsync(new("127.0.0.1", 22, "u"), new Prompts(), cancel.Token));
+    }
+
+    [Fact]
+    public async Task LostPeerWakesBothShellAndStalledSftpAndDoesNotAffectTheNextSession()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var token = deadline.Token;
+        using (var server = await LoopbackServer.StartAsync("sftp-stalled"))
+        await using (var shell = await SshShell.ConnectAsync(server.Options(), new Prompts(), token))
+        {
+            await ExpectAsync(shell, "xterm-256color 80x24\n"u8.ToArray());
+            var read = shell.ReadAsync(new byte[1], token);
+            var open = shell.OpenSftpAsync(token);
+            await server.WaitForStalledSftpAsync(token);
+            Assert.False(read.IsCompleted);
+            Assert.False(open.IsCompleted);
+            server.Disconnect();
+            await Assert.ThrowsAnyAsync<IOException>(() => open.WaitAsync(TimeSpan.FromSeconds(3)));
+            await Assert.ThrowsAnyAsync<IOException>(() => read.WaitAsync(TimeSpan.FromSeconds(3)));
+        }
+
+        using var fresh = await LoopbackServer.StartAsync();
+        await using var next = await SshShell.ConnectAsync(fresh.Options(), new Prompts(), token);
+        await ExpectAsync(next, "xterm-256color 80x24\n"u8.ToArray());
+        var pending = ExpectAsync(next, "alive"u8.ToArray());
+        await next.WriteAsync("alive"u8.ToArray(), token);
+        await pending;
     }
 
     [Fact]

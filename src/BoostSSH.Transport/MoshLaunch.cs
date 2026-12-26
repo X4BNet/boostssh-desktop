@@ -7,7 +7,7 @@ using static BoostSSH.Transport.LibSsh;
 
 namespace BoostSSH.Transport;
 
-/// <summary>One verified Mosh client launch. Keep this alive until CreateProcess has returned.</summary>
+/// <summary>One Mosh client launch. Keep this alive until the child has started.</summary>
 public sealed class MoshLaunch : IDisposable
 {
     private readonly FileStream image;
@@ -26,6 +26,11 @@ public sealed class MoshLaunch : IDisposable
 
     internal static FileStream OpenHelper()
     {
+        // Linux receives updates from the system package manager. Never resolve
+        // through the caller's PATH or load a helper from the profile directory.
+        if (OperatingSystem.IsLinux())
+            return File.OpenRead("/usr/bin/mosh-client");
+
         string pin = RuntimeInformation.ProcessArchitecture switch
         {
             Architecture.X64 => "6FF9D8DF2916E1B34D2F68411BCE03454A54ECA8F1A011BBB2ECA6653FCE39F8",
@@ -74,13 +79,18 @@ public sealed class MoshLaunch : IDisposable
         throw new InvalidDataException("Mosh server did not return a connection token.");
     }
 
-    /// <summary>For CREATE_UNICODE_ENVIRONMENT only. Clear the returned array after CreateProcess.</summary>
+    /// <summary>Child-only, NUL-separated environment. Clear the array immediately after launch.</summary>
     public char[] CreateEnvironmentBlock()
     {
         ObjectDisposedException.ThrowIf(disposed, this);
-        string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
-        const string prefix = "LANG=en_US.UTF-8\0MOSH_KEY=";
-        string suffix = $"\0SystemRoot={windows}\0TERM=xterm-256color\0WINDIR={windows}\0\0";
+        string prefix = "LANG=C.UTF-8\0MOSH_KEY=";
+        string suffix = "\0TERM=xterm-256color\0\0";
+        if (OperatingSystem.IsWindows())
+        {
+            string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+            prefix = "LANG=en_US.UTF-8\0MOSH_KEY=";
+            suffix = $"\0SystemRoot={windows}\0TERM=xterm-256color\0WINDIR={windows}\0\0";
+        }
         char[] environment = new char[prefix.Length + key.Length + suffix.Length];
         prefix.CopyTo(environment);
         key.CopyTo(environment, prefix.Length);

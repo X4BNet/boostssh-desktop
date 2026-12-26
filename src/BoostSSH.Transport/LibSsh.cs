@@ -4,10 +4,19 @@ using System.Runtime.InteropServices;
 
 namespace BoostSSH.Transport;
 
-// libssh 0.12.2 public C ABI. Windows x64 and ARM64 use their platform calling convention.
+// libssh's public C ABI. Windows ships a pinned DLL, Linux uses the distro's
+// versioned runtime soname (no development symlink or PATH lookup required).
 internal static unsafe partial class LibSsh
 {
     private const string Library = "ssh.dll";
+
+    static LibSsh()
+    {
+        if (OperatingSystem.IsLinux())
+            NativeLibrary.SetDllImportResolver(typeof(LibSsh).Assembly, static (name, _, _) =>
+                name == Library ? NativeLibrary.Load("libssh.so.4") : 0);
+    }
+
     internal const int Again = -2, Eof = -127;
     internal const int AuthDenied = 1, AuthPartial = 2, AuthInfo = 3, AuthAgain = 4;
     internal const int Password = 2, PublicKey = 4, Interactive = 16;
@@ -30,14 +39,11 @@ internal static unsafe partial class LibSsh
     internal static partial void ssh_set_blocking(nint session, int blocking);
     [LibraryImport(Library)]
     internal static partial int ssh_connect(nint session);
-    [LibraryImport(Library)]
-    internal static partial nint ssh_get_fd(nint session);
-    [LibraryImport("ws2_32.dll")]
-    internal static partial int getsockname(nint socket, byte* address, ref int length);
-    [LibraryImport("ws2_32.dll", SetLastError = true)]
-    internal static partial int WSAEventSelect(nint socket, Microsoft.Win32.SafeHandles.SafeWaitHandle handle, int mask);
-    [LibraryImport("ws2_32.dll")]
-    internal static partial int WSAEnumNetworkEvents(nint socket, Microsoft.Win32.SafeHandles.SafeWaitHandle handle, int* events);
+    // socket_t is a pointer-sized SOCKET on Windows and a signed int on Unix.
+    [LibraryImport(Library, EntryPoint = "ssh_get_fd")]
+    internal static partial nint WindowsSocket(nint session);
+    [LibraryImport(Library, EntryPoint = "ssh_get_fd")]
+    internal static partial int LinuxSocket(nint session);
     [LibraryImport(Library)]
     internal static partial int ssh_get_server_publickey(nint session, out nint key);
     [LibraryImport(Library)]
