@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -8,7 +9,7 @@ using Microsoft.Data.Sqlite;
 namespace BoostSSH.Transcripts;
 
 internal sealed record Settings(bool Enabled = false, int RetentionDays = 30, bool Encrypted = false,
-    string? Epoch = null, string? Wrapped = null);
+    string? Epoch = null, string? Wrapped = null, long StopVersion = 0, long StoppedAt = 0);
 internal sealed record Recording(Guid Id, string Destination, long Started, string State, bool Encrypted, bool Unreadable = false)
 {
     public override string ToString() =>
@@ -23,6 +24,8 @@ internal sealed class TranscriptStore : IDisposable
     private readonly ProfileProtection protection;
     private readonly string root;
     private SqliteTransaction? transaction;
+    private byte[]? savedPreferences;
+    private Settings? cachedPreferences;
     internal const long StorageLimit = 128L * 1024 * 1024;
 
     internal TranscriptStore(string rootFolder)
@@ -97,30 +100,41 @@ internal sealed class TranscriptStore : IDisposable
 
     internal Settings Preferences()
     {
-        byte[]? bytes = Key("preferences");
-        if (bytes is null) return new();
-        return JsonSerializer.Deserialize(bytes, TranscriptCodec.RecordingJson.Settings) ?? throw TranscriptCodec.Invalid();
+        // Active recorders check for changes at each burst of output. Avoid
+        // another platform protection call while the stored bytes are unchanged.
+        if (Scalar("SELECT value FROM secrets WHERE id='preferences'") is not byte[] saved) return new();
+        if (cachedPreferences != null && saved.AsSpan().SequenceEqual(savedPreferences)) return cachedPreferences;
+        var bytes = Protect("preferences", saved, true);
+        cachedPreferences = JsonSerializer.Deserialize(bytes, TranscriptCodec.RecordingJson.Settings) ?? throw TranscriptCodec.Invalid();
+        savedPreferences = saved;
+        return cachedPreferences;
     }
 
     internal void Configure(bool enabled, int days, bool encrypted, string password)
     {
         if (days is < 1 or > 3650) throw new ArgumentOutOfRangeException(nameof(days));
-        var previous = Preferences();
-        var next = previous with { Enabled = enabled, RetentionDays = days, Encrypted = encrypted };
+        string? epoch = null, wrapped = null;
         byte[]? root = null;
         try
         {
             if (encrypted && password.Length > 0)
             {
-                string epoch = Guid.NewGuid().ToString();
+                epoch = Guid.NewGuid().ToString();
                 root = RandomNumberGenerator.GetBytes(32);
-                string wrapped = Encoding.UTF8.GetString(LocalBackup.WrapKey(root, password, epoch));
-                next = next with { Epoch = epoch, Wrapped = wrapped };
+                wrapped = Encoding.UTF8.GetString(LocalBackup.WrapKey(root, password, epoch));
             }
-            if (encrypted && next.Epoch == null) throw new ArgumentException("Enter a transcript passphrase.");
             Atomic(() =>
             {
-                if (root != null) Remember(next.Epoch!, root);
+                var previous = Preferences();
+                var next = previous with { Enabled = enabled, RetentionDays = days, Encrypted = encrypted };
+                if (root != null)
+                {
+                    next = next with { Epoch = epoch, Wrapped = wrapped };
+                    Remember(epoch!, root);
+                }
+                if (encrypted && next.Epoch == null) throw new ArgumentException("Enter a transcript passphrase.");
+                if (previous.Enabled && !enabled)
+                    next = next with { StopVersion = previous.StopVersion + 1, StoppedAt = Stopwatch.GetTimestamp() };
                 Remember("preferences", JsonSerializer.SerializeToUtf8Bytes(next, TranscriptCodec.RecordingJson.Settings));
                 Prune(days);
             });
