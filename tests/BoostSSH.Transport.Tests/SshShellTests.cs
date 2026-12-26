@@ -406,6 +406,50 @@ public sealed class SshShellTests
     }
 
     [Fact]
+    public async Task ReopeningSftpDuringShortShellReadsDoesNotLoseReadiness()
+    {
+        using var server = await LoopbackServer.StartAsync();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var token = deadline.Token;
+        await using var shell = await SshShell.ConnectAsync(server.Options(), new Prompts(), token);
+        await ExpectAsync(shell, "xterm-256color 80x24\n"u8.ToArray());
+
+        // Keep a shell reader parked during every SFTP open, exchange and close.
+        // A missed readiness notification must fail even without another packet
+        // coming along later to wake the stalled channel.
+        byte[] signal = new byte[1];
+        var pending = shell.ReadAsync(signal, token);
+        async Task Interleave(Task transfer, int start)
+        {
+            for (int i = start; i < start + 6; ++i)
+            {
+                await shell.WriteAsync(new byte[] { (byte)i }, token);
+                Assert.Equal(1, await pending);
+                Assert.Equal((byte)i, signal[0]);
+                pending = shell.ReadAsync(signal, token);
+            }
+            await transfer;
+        }
+
+        for (int round = 0; round < 3; ++round)
+        {
+            string path = $"/round-{round}";
+            byte[] payload = new byte[32768 + round + 1];
+            new Random(round).NextBytes(payload);
+            using var source = new MemoryStream(payload);
+            using var copy = new MemoryStream();
+            await using (var files = await shell.OpenSftpAsync(token))
+                await Interleave(files.UploadAsync(path, source, token), round * 12);
+            await using (var reopened = await shell.OpenSftpAsync(token))
+                await Interleave(reopened.DownloadAsync(path, copy, token), round * 12 + 6);
+            Assert.Equal(payload, copy.ToArray());
+        }
+        await shell.WriteAsync("!"u8.ToArray(), token);
+        Assert.Equal(1, await pending);
+        Assert.Equal((byte)'!', signal[0]);
+    }
+
+    [Fact]
     public async Task DedicatedSftpChannelTransfersContentAndPreservesAnExistingFile()
     {
         using var server = await LoopbackServer.StartAsync();
