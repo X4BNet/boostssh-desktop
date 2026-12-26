@@ -221,9 +221,15 @@ internal sealed partial class CredentialBroker
 
     private async Task<AgentPicker> PickAgent(RequestForwarding request, CancellationToken token)
     {
-        var shared = Collection(request.Collection);
-        var target = (shared?.Connections ?? Account.State.Connections).SingleOrDefault(x => x.Id == request.Id);
-        var choice = target == null ? null : Policy(target, request.Collection)?.Choice;
+        TeamView? shared;
+        ForwardChoice? choice;
+        lock (gate)
+        {
+            RequireUnlocked();
+            shared = Collection(request.Collection);
+            var target = (shared?.Connections ?? Account.State.Connections).SingleOrDefault(x => x.Id == request.Id);
+            choice = target == null ? null : Policy(target, request.Collection)?.Choice;
+        }
         // Reading the stored grant must work even with the native agent offline.
         if (Hosted(request.Origin)) return new(choice ?? ForwardChoice.Off, PublicKeys(shared));
         using var native = await ConnectAgent(request.Origin!, token);
@@ -302,8 +308,10 @@ internal sealed partial class CredentialBroker
         if (!all && records.Length != policy.Choice.Keys.Length)
             throw new InvalidOperationException("A selected key is unavailable. Review forwarded keys.");
         var revisions = records.ToDictionary(x => x.Id, x => VersionOf(x.Id));
-        return AgentCodec.Create(records, id => !locked && valid() && revisions[id] == VersionOf(id) ?
+        var result = AgentCodec.Create(records, id => !locked && valid() && revisions[id] == VersionOf(id) ?
             Candidates(shared).SingleOrDefault(i => i.Id == id) : null, all);
+        if (result.Keys.Count == 0) throw new InvalidOperationException("Add a usable private key to Identities before forwarding.");
+        return result;
     }
 
     private object AgentCommand(string method, JsonElement data)

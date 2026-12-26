@@ -78,6 +78,8 @@ internal sealed partial class NativeAgent
 
     internal static async Task<Stream> LinuxAgent(string? path, CancellationToken ct)
     {
+        if (string.IsNullOrWhiteSpace(path))
+            throw new InvalidOperationException("SSH_AUTH_SOCK is missing. Exit BoostSSH completely and start it from a shell with an active SSH agent.");
         var address = new UnixDomainSocketEndPoint(SocketPath(path));
         var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
         try

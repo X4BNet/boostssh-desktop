@@ -202,6 +202,31 @@ public sealed partial class SshShellTests
     }
 
     [Fact]
+    public async Task LinuxPeerLossRevokesPendingAgentRequestWithoutATerminalReader()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        using var fixture = await LoopbackServer.StartAsync("agent");
+        var pending = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var agent = new DelegateAgent(async (packet, token) =>
+        {
+            Assert.Equal([11], packet);
+            pending.SetResult(token);
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            return [5];
+        });
+        await using var shell = await SshShell.ConnectAsync(WithAgents(fixture, forward: agent), new Prompts());
+        await ExpectAsync(shell, "xterm-256color 80x24\n"u8.ToArray());
+        await shell.WriteAsync("agent-query"u8.ToArray());
+        var authorization = await pending.Task.WaitAsync(TimeSpan.FromSeconds(6));
+        Assert.False(authorization.IsCancellationRequested);
+        // No SSH channel EOF, terminal read, or explicit StopAgentForwarding.
+        // The Linux socket watch alone must revoke the outstanding broker request.
+        fixture.Disconnect();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            Task.Delay(Timeout.InfiniteTimeSpan, authorization).WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    [Fact]
     public void LoginAgentRequiresAnExclusiveKeyAndChecksEveryField()
     {
         var signer = new DelegateAgent((_, _) => Task.FromResult<byte[]>([5]));

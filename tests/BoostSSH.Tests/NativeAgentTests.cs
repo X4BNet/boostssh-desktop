@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.IO.Pipes;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -123,6 +124,34 @@ public sealed class NativeAgentTests
         {
             File.Delete(socket);
             directory.Delete();
+        }
+    }
+
+    [Fact]
+    public async Task MissingLinuxSocketExplainsHowToStartWithAnAgent()
+    {
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => NativeAgent.LinuxAgent(null, Ct));
+        Assert.Contains("SSH_AUTH_SOCK", failure.Message);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => NativeAgent.LinuxAgent("relative.sock", Ct));
+    }
+
+    [Fact]
+    public async Task LinuxRejectsAnAgentConnectionBackToItsOwnProcess()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        var folder = Directory.CreateTempSubdirectory("native-self-");
+        string path = Path.Combine(folder.FullName, "self.sock");
+        try
+        {
+            using var listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+            listener.Bind(new UnixDomainSocketEndPoint(path));
+            listener.Listen(1);
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => NativeAgent.LinuxAgent(path, Ct));
+        }
+        finally
+        {
+            File.Delete(path);
+            folder.Delete();
         }
     }
 
@@ -270,6 +299,126 @@ public sealed class NativeAgentTests
     }
 
     [Fact]
+    public async Task IgnoresMalformedKeysWithoutHidingAnAdjacentSupportedIdentity()
+    {
+        static byte[] Rsa(byte[] exponent, byte[] modulus) =>
+            [..Text("ssh-rsa"), ..Field(exponent), ..Field(modulus)];
+        static byte[] Ec(string type, string curve, int bytes) =>
+            [..Text("ecdsa-sha2-" + type), ..Text(curve), ..Field(new byte[bytes])];
+        var valid = Ed(9);
+        var identities = List(
+            (Rsa([], [1]), "Missing exponent"), (Rsa([3], []), "Missing modulus"),
+            (Ec("nistp256", "nistp384", 65), "Mismatched curve"),
+            (Ec("nistp384", "nistp521", 97), "Mismatched curve"),
+            (Ec("nistp521", "nistp256", 133), "Mismatched curve"),
+            (valid, "Expected"),
+            (Ec("nistp256", "nistp256", 64), "Short point"),
+            (Ec("nistp384", "nistp384", 96), "Short point"),
+            (Ec("nistp521", "nistp521", 132), "Short point"),
+            ([..Text("ssh-ed25519"), ..Field(new byte[31])], "Short key"),
+            ([..valid, 1], "Trailing data"));
+        using var input = Frames(identities, identities);
+        using var output = new MemoryStream();
+        using var agent = await NativeAgent.Attach(input, output, Ct);
+        var shown = Assert.Single(agent.Keys);
+        Assert.Equal(List((valid, "Expected")), await agent.Reply([11], Ct));
+        Assert.Throws<InvalidOperationException>(() => agent.Select([shown.Id, shown.Id]));
+        Assert.Empty(agent.Keys);
+    }
+
+    [Fact]
+    public async Task TruncatedTransportAndInvalidNestedSignatureFieldsAreNeverReturned()
+    {
+        var key = Ed(4);
+        var request = AgentCodecTests.Request(key, 0);
+        byte[] malformed = [14, ..Field([..Text("ssh-ed25519"), ..Field([])])];
+        byte[] extra = [14, ..Field([..Text("ssh-ed25519"), ..Field([1]), 0])];
+        using var replies = Frames(List((key, "Fixture")), malformed, extra, Signature("ssh-ed25519"));
+        using var input = new MemoryStream(replies.ToArray()[..^1]);
+        using var sent = new MemoryStream();
+        using var agent = await NativeAgent.Attach(input, sent, Ct);
+        Assert.Equal(new byte[] { 5 }, await agent.Reply(request, Ct));
+        Assert.Equal(new byte[] { 5 }, await agent.Reply(request, Ct));
+        Assert.Single(agent.Keys);
+        Assert.Equal(new byte[] { 5 }, await agent.Reply(request, Ct));
+        Assert.False(input.CanRead);
+        Assert.Empty(agent.Keys);
+    }
+
+    [Fact]
+    public async Task SanitizedAgentCommentsCannotExpandAReplyBeyondTheFrameLimit()
+    {
+        // Each invalid UTF-8 comment byte becomes a three-byte replacement
+        // character. The incoming list fits, but the sanitized list does not.
+        var comment = Field(Enumerable.Repeat((byte)0xff, 256).ToArray());
+        byte[] entries = [12, 0, 0, 0, 128, ..Enumerable.Range(0, 128).SelectMany(i =>
+            Field([..Text("ssh-rsa"), ..Field([1, 0, 1]), ..Field([1, (byte)i, ..new byte[1534]])]).Concat(comment))];
+        Assert.True(entries.Length < AgentCodec.Limit);
+        using var input = Frames(entries, entries);
+        using var sent = new MemoryStream();
+        using var agent = await NativeAgent.Attach(input, sent, Ct);
+        Assert.Equal(128, agent.Keys.Count);
+        Assert.Equal(new byte[] { 5 }, await agent.Reply([11], Ct));
+    }
+
+    private sealed class CompletingRead(byte[] bytes) : MemoryStream(bytes)
+    {
+        internal Action? OnLastRead;
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            int read = await base.ReadAsync(buffer, cancellationToken);
+            if (Position == Length) OnLastRead?.Invoke();
+            return read;
+        }
+    }
+
+    [Fact]
+    public async Task ClosingTheAgentWhileAListIsInFlightSuppressesTheReply()
+    {
+        var response = List((Ed(5), "Unavailable"));
+        using var frames = Frames(response, response);
+        using var input = new CompletingRead(frames.ToArray());
+        using var sent = new MemoryStream();
+        using var agent = await NativeAgent.Attach(input, sent, Ct);
+        input.OnLastRead = agent.Dispose;
+        Assert.Equal(new byte[] { 5 }, await agent.Reply([11], Ct));
+        Assert.Empty(agent.Keys);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DisposingAnAgentReapsItsPrivateRelayWhetherRunningOrAlreadyStopped(bool stopFirst)
+    {
+        // Only this private child is associated with the synthetic streams.
+        // A separate handle lets the test observe exit after the agent closes.
+        using var child = Process.Start(new ProcessStartInfo(OperatingSystem.IsWindows() ? "python" : "/usr/bin/python3")
+        {
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true,
+            ArgumentList = { "-I", "-B", "-c", "import sys; sys.stdin.buffer.read(1)" }
+        })!;
+        try
+        {
+            using var relay = Process.GetProcessById(child.Id);
+            using var input = Frames(List());
+            using var sent = new MemoryStream();
+            using var agent = await NativeAgent.Attach(input, sent, Ct, relay);
+            if (stopFirst)
+            {
+                child.StandardInput.Close();
+                await child.WaitForExitAsync(Ct).WaitAsync(TimeSpan.FromSeconds(10), Ct);
+            }
+            else Assert.False(child.HasExited);
+            agent.Dispose();
+            await child.WaitForExitAsync(Ct).WaitAsync(TimeSpan.FromSeconds(10), Ct);
+            Assert.True(child.HasExited);
+            Assert.False(input.CanRead);
+            Assert.False(sent.CanWrite);
+        }
+        finally { if (!child.HasExited) child.Kill(); }
+    }
+
+    [Fact]
     public async Task MalformedAndOversizeListsCloseTheTransport()
     {
         foreach (byte[] response in new byte[][] { [5], [11, 0, 0, 0, 0], [12, 0, 0, 0, 129],
@@ -293,6 +442,12 @@ public sealed class NativeAgentTests
             NativeAgent.Connect(new(AgentSource.System), cancel.Token));
         await Assert.ThrowsAsync<InvalidOperationException>(() => NativeAgent.Connect(new(), Ct));
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            NativeAgent.Connect(new(AgentSource.System, Distro: "Invalid"), Ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            NativeAgent.Connect(new(AgentSource.Wsl, "-invalid", "/tmp/invalid"), Ct));
+        Assert.Throws<InvalidOperationException>(() =>
+            NativeAgent.WslCommand(new(AgentSource.System, "Ubuntu", "/tmp/invalid")));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
             NativeAgent.Connect(new(AgentSource.System, Socket: "/tmp/other"), Ct));
         foreach (var path in new string?[] { null, "", "relative", "//remote/path", "/a/../agent", "/./agent",
             "/tmp/boostssh-fixture/agent.sock", "/bad\npath", "/" + new string('a', 107) })
@@ -301,11 +456,11 @@ public sealed class NativeAgentTests
             Assert.Throws<InvalidOperationException>(() =>
                 NativeAgent.WslCommand(new(AgentSource.Wsl, distro, "/tmp/test.sock")));
         const string socket = "/tmp/agent $(literal) 'space'";
-        var command = NativeAgent.WslCommand(new(AgentSource.Wsl, "Ubuntu-24.04", socket));
+        var command = NativeAgent.WslCommand(new(AgentSource.Wsl, "Dev_Box Ubuntu-24.04", socket));
         Assert.False(command.UseShellExecute);
         Assert.True(command.RedirectStandardInput && command.RedirectStandardOutput);
         Assert.Equal("wsl.exe", Path.GetFileName(command.FileName));
-        Assert.Equal(new[] { "--distribution", "Ubuntu-24.04", "--exec", "/usr/bin/python3", "-I", "-B", "-c" },
+        Assert.Equal(new[] { "--distribution", "Dev_Box Ubuntu-24.04", "--exec", "/usr/bin/python3", "-I", "-B", "-c" },
             command.ArgumentList.Take(7));
         Assert.Contains("SO_PEERCRED", command.ArgumentList[7]);
         Assert.DoesNotContain(socket, command.ArgumentList[7]);

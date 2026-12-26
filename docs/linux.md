@@ -65,4 +65,4 @@ bash scripts/Test-Keyring.sh pwsh -NoProfile -File scripts/Test.ps1 -NativeWorke
 bash scripts/Test-Keyring.sh xvfb-run -a bash scripts/Smoke-Linux.sh artifacts/BoostSSH-linux-x64.tar.gz
 ```
 
-The [Linux job](../.github/workflows/linux.yml) uses an isolated home directory, session bus and disposable keyring. The packaged test opens the launcher and local terminal on a private virtual display, verifies second-instance activation, interrupts the test desktop and checks that the shell retains its PID and state. The [joint coverage check](../CONTRIBUTING.md#cross-platform-coverage) also requires the Windows reports.
+The [Linux job](../.github/workflows/linux.yml) uses an isolated home directory, session bus and disposable keyring. The packaged test checks cancellation of the broker’s keyring prompt on a disposable locked profile, opens the launcher and local terminal on a private virtual display, verifies second-instance activation, interrupts the test desktop and checks that the shell retains its PID and state. The [joint coverage check](../CONTRIBUTING.md#cross-platform-coverage) also requires the Windows reports.

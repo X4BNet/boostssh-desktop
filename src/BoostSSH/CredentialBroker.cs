@@ -172,6 +172,9 @@ internal sealed partial class CredentialBroker : IDisposable
         if (method == "issue") return Issue(Read<LoginRequest>());
         if (method == "agent.get") return settings;
         if (method == "view") return View();
+        // A slow WSL preview must never hold the profile write lock. The picker
+        // returns public data only. Saving reopens the agent and checks the grant.
+        if (method == "forward.get") return await PickAgent(Read<RequestForwarding>(), source?.Closed ?? default);
         if (!await serial.WaitAsync(0)) throw new InvalidOperationException("Sync in progress. Please try again when it completes.");
         try
         {
@@ -220,7 +223,6 @@ internal sealed partial class CredentialBroker : IDisposable
                         return CollectionView.From(loaded);
                     }
                 case "transcript": return await Transfer(Read<TransferRequest>());
-                case "forward.get": return await PickAgent(Read<RequestForwarding>(), source?.Closed ?? default);
                 case "forward.save":
                     await SetForwarding(Read<ForwardGrant>(), source?.Closed ?? default);
                     return true;

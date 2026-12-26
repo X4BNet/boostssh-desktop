@@ -28,6 +28,10 @@ internal static class AgentWindows
         bool windows = OperatingSystem.IsWindows();
         if (!windows && current.Origin?.Source == AgentSource.Wsl) current = ForwardChoice.Off;
         var hosted = new AgentOrigin();
+        // The broker uses the fingerprint field to explain unavailable saved keys.
+        // Native agents supply their own public-key list and fingerprint format.
+        var eligible = picker.Keys.Where(k => k.Fingerprint.StartsWith("SHA256:", StringComparison.Ordinal)
+            && k.Fingerprint.Length > "SHA256:".Length).ToArray();
         var previous = current.Origin ?? hosted;
         var selections = new Dictionary<AgentOrigin, string[]> { [previous] = current.Keys };
         var window = Dialog("Forward SSH keys", out var body, 550);
@@ -87,7 +91,7 @@ internal static class AgentWindows
         {
             if (mode.SelectedIndex == 0) { window.Close(ForwardChoice.Off); return; }
             var origin = Origin();
-            if (reviewed != origin) return;
+            if (reviewed != origin || checks.Length == 0) return;
             string[] selected = mode.SelectedIndex == 1 ? Selected(checks) : [];
             if (mode.SelectedIndex == 1 && selected.Length == 0) { await Warn(window, "Select at least one key."); return; }
             window.Close(new ForwardChoice((AgentMode)mode.SelectedIndex, selected, origin == hosted ? null : origin));
@@ -96,8 +100,12 @@ internal static class AgentWindows
         {
             reviewed = origin;
             checks = Keys(keys, list, selections.GetValueOrDefault(origin) ?? [], "ForwardKey");
-            if (origin != hosted)
-                foreach (var key in keys) fingerprints.Children.Add(Label(key.Fingerprint, 12));
+            foreach (var key in keys)
+            {
+                var value = Label(key.Fingerprint, 12);
+                value.Classes.Add("muted");
+                fingerprints.Children.Add(new StackPanel { Children = { Label(key.Label), value } });
+            }
         }
         void Clear()
         {
@@ -113,7 +121,7 @@ internal static class AgentWindows
         void ChangeSource()
         {
             Clear();
-            if (Origin() == hosted) Populate(hosted, picker.Keys);
+            if (Origin() == hosted) Populate(hosted, eligible);
             Refresh();
         }
         async Task Load()
@@ -143,21 +151,23 @@ internal static class AgentWindows
             bool enabled = mode.SelectedIndex > 0;
             bool external = origin != hosted;
             bool selected = mode.SelectedIndex == 1;
-            sourceRow.IsVisible = warning.IsVisible = enabled;
+            sourceRow.IsVisible = previewRow.IsVisible = enabled;
+            preview.IsVisible = external;
+            warning.IsVisible = enabled && (external || eligible.Length > 0);
             wsl.IsVisible = enabled && origin.Source == AgentSource.Wsl;
-            previewRow.IsVisible = enabled && external;
             bool incomplete = wsl.IsVisible && (string.IsNullOrWhiteSpace(origin.Distro) ||
                 origin.Socket is not { Length: > 1 } path || path[0] != '/');
             preview.IsEnabled = loading == null && !incomplete;
-            status.Classes.Set("danger", error != null);
-            status.Text = error ?? (loading != null ? "Loading public keys…" :
+            status.Classes.Set("danger", error != null || !external && eligible.Length == 0);
+            status.Text = !external ? HostedStatus(eligible.Length, picker.Keys.Length) :
+                error ?? (loading != null ? "Loading public keys…" :
                 incomplete ? "Enter a distribution and a path starting with /." :
                 reviewed != null ? checks.Length == 1 ? "1 public key found." : $"{checks.Length} public keys found." :
                 wsl.IsVisible ? "Loading keys starts this WSL distribution." : "Review the agent’s public keys before saving.");
             scroll.MaxHeight = wsl.IsVisible ? 124 : external ? 208 : 260;
             scroll.Content = selected ? list : fingerprints;
-            scroll.IsVisible = enabled && reviewed == origin && (selected || external);
-            done.IsEnabled = !enabled || reviewed == origin;
+            scroll.IsVisible = enabled && reviewed == origin && checks.Length > 0;
+            done.IsEnabled = !enabled || scroll.IsVisible;
             warning.Text = (selected ? "This server can use the selected keys to sign in elsewhere while connected. " :
                 "This server can sign in elsewhere with all available keys, including keys added before future connections. ") + (external
                     ? "The external agent controls signing and may ask for approval. BoostSSH application rules do not apply."
@@ -171,6 +181,14 @@ internal static class AgentWindows
         window.Closed += (_, _) => Clear();
         ChangeSource();
         return await window.ShowDialog<ForwardChoice?>(owner);
+    }
+
+    private static string HostedStatus(int count, int total)
+    {
+        if (total == 0) return "No BoostSSH keys available. Import a private key in Manage → Identities or choose a different source.";
+        if (count == 0) return "No usable BoostSSH keys. Check key formats and saved passphrases in Manage → Identities or choose a different source.";
+        string message = count == 1 ? "1 eligible key." : $"{count} eligible keys.";
+        return count == total ? message : message + $" {total - count} unavailable. Check key formats and saved passphrases in Identities.";
     }
 
     private static CheckBox[] Keys(AgentIdentity[] keys, StackPanel list, string[] active, string prefix)

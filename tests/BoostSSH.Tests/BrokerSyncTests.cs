@@ -233,7 +233,7 @@ public sealed class BrokerSyncTests
     public async Task SharingRequiresConfirmationAndLosingAccessInvalidatesTheCachedTeam()
     {
         using var d = new Desktop();
-        var login = Login("Shared");
+        var login = Login("Shared") with { PrivateKey = AgentCodecTests.Identity.PrivateKey };
         var target = d.Save(login);
         var secret = Code();
         await Assert.ThrowsAsync<InvalidOperationException>(() => d.Account.Team(new("create", "root", "Team", secret)));
@@ -266,19 +266,29 @@ public sealed class BrokerSyncTests
 
         var session = Guid.NewGuid();
         var request = new LoginRequest(session, selected, d.Account.Revision, Collection: collection.Id);
+        var query = new RequestForwarding(selected.Id, collection.Id);
+        var keys = d.Client.Call<AgentPicker>("forward.get", query);
+        Assert.Equal(AgentMode.Off, keys.Choice.Mode);
+        Assert.Contains(keys.Keys, k => k.Id == redacted.Id && k.Fingerprint.StartsWith("SHA256:", StringComparison.Ordinal));
+        ClearOfSecrets(JsonSerializer.Serialize(keys), login);
+        var permission = ForwardGrant.Bind(selected, new(AgentMode.Selected, [redacted.Id]), collection.Id);
+        Assert.True(d.Client.Call<bool>("forward.save", permission));
         var active = new CredentialBroker.BrokerLogin(d.Broker, request);
-        active.Prepare();
+        Assert.True(active.Prepare().ForwardAgent);
         var challenge = new Packet(Op.AskHost, session, selected.Host, JsonSerializer.SerializeToUtf8Bytes(
             new[] { "ssh-ed25519", "fixture", "test" }), A: selected.Port, Request: Guid.NewGuid());
         Assert.True(active.ObserveHost(challenge));
         Assert.True(active.Approve(new(Op.Answer, session, "once", Request: challenge.Request)));
         await d.Account.Team(new("read", collection.Id));
         Assert.Equal(login.Password, active.Password(0));
+        var list = new Packet(Op.AgentForward, session, Data: [11]);
+        Assert.Equal(12, (await active.Reply(list))[0]);
         request = request with { Revision = d.Account.Revision };
         var grant = d.Client.Call<string>("issue", request);
         d.Drive.DeniedFolder = collection.FolderId;
         await Assert.ThrowsAsync<InvalidOperationException>(() => d.Account.Team(new("read", collection.Id)));
         Assert.Throws<InvalidOperationException>(() => d.Broker.Redeem(new(Op.Open, session, grant)));
+        Assert.Equal(5, (await active.Reply(list))[0]);
         d.Drive.DeniedFolder = null;
         d.Account.Edit(s => s.LeaveCollection(collection.Id));
         Assert.Empty(d.Stored.Collections);
@@ -286,6 +296,7 @@ public sealed class BrokerSyncTests
         await d.Account.Team(new("join", collection.FolderId, Code: secret));
         var reopened = await d.Account.Team(new("read", collection.Id));
         Assert.Equal(redacted, Assert.Single(reopened!.Identities));
+        Assert.Equal(AgentMode.Off, d.Client.Call<AgentPicker>("forward.get", query).Choice.Mode);
         ClearOfSecrets(JsonSerializer.Serialize(reopened), login);
         d.CheckWindow(login);
     }

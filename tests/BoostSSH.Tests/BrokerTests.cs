@@ -431,6 +431,56 @@ public sealed class BrokerTests
     }
 
     [Fact]
+    public async Task AnUnresponsivePreviewCannotBlockRevocationOrAChangeOfSource()
+    {
+        var arrived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var key = Identity();
+        var signer = AgentCodec.Create([key], _ => key);
+        using var f = new Fixture(async (_, ct) =>
+        {
+            arrived.TrySetResult();
+            await finish.Task.WaitAsync(ct);
+            return await new FixtureAgent(signer).Connect(ct);
+        });
+        var host = f.Save(key);
+        var read = new RequestForwarding(host.Id, Origin: new(AgentSource.System));
+        var preview = f.Client.Request<AgentPicker>("forward.get", read, Ct);
+        await arrived.Task.WaitAsync(TimeSpan.FromSeconds(5), Ct);
+        try
+        {
+            var hosted = ForwardGrant.Bind(host, new(AgentMode.Selected, [key.Id]));
+            Assert.True(f.Client.Call<bool>("forward.save", hosted));
+            Assert.True(f.Client.Call<bool>("forward.save", hosted with { Choice = ForwardChoice.Off }));
+            Assert.False(f.Broker.Redeem(f.Ticket(host)).Start!.ForwardAgent);
+            Assert.True(f.Client.Call<bool>("lock"));
+        }
+        finally { finish.TrySetResult(); }
+        await Assert.ThrowsAsync<InvalidOperationException>(() => preview);
+    }
+
+    [Fact]
+    public void HostedAgentRequiresUsableKeysAndBindsTheRoute()
+    {
+        using var f = new Fixture();
+        var blank = f.Save(Identity() with { PrivateKey = "" });
+        var all = ForwardGrant.Bind(blank, new(AgentMode.All, []));
+        Assert.Throws<InvalidOperationException>(() => f.Client.Call<bool>("forward.save", all));
+        var key = Identity();
+        var jump = f.Save(key);
+        var destination = f.Save(Identity(), jump.Id);
+        var grant = ForwardGrant.Bind(destination, new(AgentMode.Selected, [key.Id, destination.IdentityId!]));
+        Assert.Throws<InvalidOperationException>(() => f.Client.Call<bool>("forward.save", grant with { Via = null }));
+        Assert.Throws<InvalidOperationException>(() => f.Client.Call<bool>("forward.save",
+            grant with { Choice = new((AgentMode)77, []) }));
+        Assert.True(f.Client.Call<bool>("forward.save", grant));
+        Assert.True(f.Broker.Redeem(f.Ticket(destination)).Start!.ForwardAgent);
+        var direct = destination with { ViaId = null };
+        f.Account.Edit(s => s.Upsert(direct));
+        Assert.False(f.Broker.Redeem(f.Ticket(direct)).Start!.ForwardAgent);
+    }
+
+    [Fact]
     public void AgentWithNoSupportedKeysCannotBeEnabled()
     {
         var empty = AgentCodec.Create([], _ => null, all: true);

@@ -56,6 +56,7 @@ public sealed class AgentCodecTests
                 new PbeParameters(PbeEncryptionAlgorithm.Aes256Cbc, HashAlgorithmName.SHA256, 4096))
         };
         Assert.Throws<InvalidOperationException>(() => AgentCodec.Create([protectedKey], _ => protectedKey, true));
+        Assert.Equal(id.Id, Assert.Single(AgentCodec.Create([protectedKey with { Id = "bad" }, id], _ => id, true).Keys).Id);
         VerifyKey(protectedKey with { Passphrase = "correct" }, 4, "rsa-sha2-512");
     }
 

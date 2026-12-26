@@ -223,19 +223,81 @@ public sealed class AgentWindowsTests
         var pending = AgentWindows.Forward(f.Owner, f.Api, null, "team", new ForwardChoice(AgentMode.Selected, ["removed"]));
         var window = await Child(f.Owner);
         Assert.Equal(new RequestForwarding("", "team"), f.Asked);
-        Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), label => label.Text?.Contains("unavailable") == true);
-        Click(window, "ForwardSave");
-        Click(await Child(window), "OK");
+        var save = Find<Button>(window, "ForwardSave");
+        var status = Find<TextBlock>(window, "ForwardStatus");
+        Assert.Contains("Import a private key", status.Text);
+        Assert.Contains("danger", status.Classes);
+        Assert.False(save.IsEnabled);
         var mode = Find<ComboBox>(window, "ForwardMode");
         mode.SelectedIndex = 2;
+        Assert.False(save.IsEnabled);
         Assert.False(Find<ScrollViewer>(window, "ForwardKeyList").IsVisible);
+        mode.SelectedIndex = 0;
         Click(window, "ForwardSave");
         await Finish(pending);
-        Assert.Equal(AgentMode.All, (await pending)!.Mode);
+        Assert.Equal(AgentMode.Off, (await pending)!.Mode);
         pending = AgentWindows.Forward(f.Owner, f.Api, "test");
         window = await Child(f.Owner);
         Click(window, "Cancel");
         Assert.Null(await pending);
+    }
+
+    [AvaloniaFact]
+    public async Task HostedAllShowsEligibleFingerprintsAndExcludesUnavailableIdentities()
+    {
+        using var f = new Fixture();
+        f.Keys[1] = f.Keys[1] with { Fingerprint = "Key unavailable · check the saved passphrase" };
+        f.SavedForward = new(AgentMode.Selected, [f.Keys[1].Id]);
+        var pending = AgentWindows.Forward(f.Owner, f.Api, "test");
+        var win = await Child(f.Owner);
+        var status = Find<TextBlock>(win, "ForwardStatus");
+        Assert.Contains("1 eligible key.", status.Text);
+        Assert.Contains("1 unavailable", status.Text);
+        Assert.False(Find<Button>(win, "ForwardPreview").IsEffectivelyVisible);
+        var only = Assert.Single(win.GetVisualDescendants().OfType<CheckBox>());
+        Assert.Equal(f.Keys[0].Id, only.Tag);
+        Assert.False(only.IsChecked);
+        Click(win, "ForwardSave");
+        Click(await Child(win), "OK");
+        Find<ComboBox>(win, "ForwardMode").SelectedIndex = 2;
+        Pump();
+        var rows = Find<ScrollViewer>(win, "ForwardKeyList");
+        Assert.True(rows.IsEffectivelyVisible);
+        var text = rows.GetVisualDescendants().OfType<TextBlock>().Select(x => x.Text).ToArray();
+        Assert.Contains(f.Keys[0].Label, text);
+        Assert.Contains(f.Keys[0].Fingerprint, text);
+        Assert.DoesNotContain(f.Keys[1].Label, text);
+        Click(win, "ForwardSave");
+        await Finish(pending);
+        Assert.Equal(AgentMode.All, (await pending)!.Mode);
+        Assert.Null((await pending)!.Origin);
+    }
+
+    [AvaloniaFact]
+    public async Task UnusableHostedKeysDoNotPreventReviewingAnExternalAgent()
+    {
+        using var f = new Fixture();
+        f.Keys = [f.Keys[0] with { Fingerprint = "SHA256:" }, f.Keys[1] with { Fingerprint = "Unavailable" }];
+        f.External = [new("agent-id", "External key", "agent-fingerprint")];
+        f.SavedForward = new(AgentMode.All, []);
+        var pending = AgentWindows.Forward(f.Owner, f.Api, "test");
+        var win = await Child(f.Owner);
+        var status = Find<TextBlock>(win, "ForwardStatus");
+        var save = Find<Button>(win, "ForwardSave");
+        Assert.Contains("No usable", status.Text);
+        Assert.Contains("passphrases", status.Text);
+        Assert.False(save.IsEnabled);
+        Find<ComboBox>(win, "ForwardMode").SelectedIndex = 1;
+        Assert.False(save.IsEnabled);
+        Find<ComboBox>(win, "ForwardSource").SelectedIndex = 1;
+        Pump();
+        Assert.DoesNotContain("danger", status.Classes);
+        Click(win, "ForwardPreview");
+        await Until(() => save.IsEnabled);
+        Check(win, "ForwardKeyagent-id");
+        Click(win, "ForwardSave");
+        await Finish(pending);
+        Assert.Equal("agent-id", Assert.Single((await pending)!.Keys));
     }
 
     [AvaloniaFact]

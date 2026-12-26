@@ -46,13 +46,16 @@ internal sealed class AgentCodec
                 var label = string.Concat(identity.Name.Take(256).Where(c => !char.IsControl(c)));
                 codec.entries.Add(new Entry(new(identity.Id, label, blob, Fingerprint(blob)), codec.Revision(identity)));
             }
-            catch (NotSupportedException) when (all) { }
             catch (Exception)
             {
+                // All means all usable keys. Explicit selections fail as a unit.
+                if (all) continue;
                 // Do not propagate provider messages, key contents or passphrases to a window.
                 throw new InvalidOperationException("Cannot unlock an agent key. Check its format and saved passphrase.");
             }
         }
+        if (keys.Length != 0 && codec.entries.Count == 0)
+            throw new InvalidOperationException("No keys could be unlocked. Check the saved formats and passphrases.");
         return codec;
     }
 

@@ -80,6 +80,24 @@ openbox --sm-disable &
 wm=$!
 wm_ready() { xprop -root _NET_SUPPORTING_WM_CHECK | grep -q 'window id'; }
 wait_for wm_ready
+
+# A store without its original key must be handled by a separate prompt
+# process before any desktop is allowed to open. Use a second disposable
+# profile so that the functional test below starts completely fresh.
+mkdir "$work/locked"
+printf 'fixture' > "$work/locked/profiles.db"
+BOOSTSSH_DATA_DIR="$work/locked" setsid "$app" &
+supervisor=$!
+activate 'Unlock saved data$'
+wait_for child --confirm ''
+if child --desktop ''; then echo 'Desktop started with a locked store' >&2; exit 1; fi
+xdotool key Escape
+wait_for test ! -d "/proc/$supervisor"
+result=0
+wait "$supervisor" || result=$?
+[[ $result == 1 && $(<"$work/locked/profiles.db") == fixture && ! -e "$work/locked/keyring.id" ]]
+echo "PASS broker prompt and cancellation preserve locked profile"
+
 setsid "$app" &
 supervisor=$!
 activate '^BoostSSH$'
