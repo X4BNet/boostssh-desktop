@@ -9,7 +9,7 @@ using Microsoft.Data.Sqlite;
 namespace BoostSSH.Transcripts;
 
 internal sealed record Settings(bool Enabled = false, int RetentionDays = 30, bool Encrypted = false,
-    string? Epoch = null, string? Wrapped = null, long StopVersion = 0, long StoppedAt = 0);
+    string? Epoch = null, string? Wrapped = null);
 internal sealed record Recording(Guid Id, string Destination, long Started, string State, bool Encrypted, bool Unreadable = false)
 {
     public override string ToString() =>
@@ -24,8 +24,7 @@ internal sealed class TranscriptStore : IDisposable
     private readonly ProfileProtection protection;
     private readonly string root;
     private SqliteTransaction? transaction;
-    private byte[]? savedPreferences;
-    private Settings? cachedPreferences;
+    private IDisposable? writerLease;
     internal const long StorageLimit = 128L * 1024 * 1024;
 
     internal TranscriptStore(string rootFolder)
@@ -44,6 +43,7 @@ internal sealed class TranscriptStore : IDisposable
             Execute("""
                 PRAGMA journal_mode=WAL;
                 CREATE TABLE IF NOT EXISTS secrets (id TEXT PRIMARY KEY, value BLOB NOT NULL);
+                CREATE TABLE IF NOT EXISTS recorders (session TEXT PRIMARY KEY, stopped INTEGER);
                 CREATE TABLE IF NOT EXISTS parts (
                    session TEXT NOT NULL, number INTEGER NOT NULL, id TEXT UNIQUE NOT NULL, packet BLOB NOT NULL,
                    digest TEXT NOT NULL, epoch TEXT NOT NULL, modified INTEGER NOT NULL, state TEXT NOT NULL,
@@ -100,14 +100,9 @@ internal sealed class TranscriptStore : IDisposable
 
     internal Settings Preferences()
     {
-        // Active recorders check for changes at each burst of output. Avoid
-        // another platform protection call while the stored bytes are unchanged.
-        if (Scalar("SELECT value FROM secrets WHERE id='preferences'") is not byte[] saved) return new();
-        if (cachedPreferences != null && saved.AsSpan().SequenceEqual(savedPreferences)) return cachedPreferences;
-        var bytes = Protect("preferences", saved, true);
-        cachedPreferences = JsonSerializer.Deserialize(bytes, TranscriptCodec.RecordingJson.Settings) ?? throw TranscriptCodec.Invalid();
-        savedPreferences = saved;
-        return cachedPreferences;
+        byte[]? bytes = Key("preferences");
+        if (bytes is null) return new();
+        return JsonSerializer.Deserialize(bytes, TranscriptCodec.RecordingJson.Settings) ?? throw TranscriptCodec.Invalid();
     }
 
     internal void Configure(bool enabled, int days, bool encrypted, string password)
@@ -134,7 +129,7 @@ internal sealed class TranscriptStore : IDisposable
                 }
                 if (encrypted && next.Epoch == null) throw new ArgumentException("Enter a transcript passphrase.");
                 if (previous.Enabled && !enabled)
-                    next = next with { StopVersion = previous.StopVersion + 1, StoppedAt = Stopwatch.GetTimestamp() };
+                    Execute("UPDATE recorders SET stopped=$p0 WHERE stopped IS NULL", Stopwatch.GetTimestamp());
                 Remember("preferences", JsonSerializer.SerializeToUtf8Bytes(next, TranscriptCodec.RecordingJson.Settings));
                 Prune(days);
             });
@@ -150,6 +145,7 @@ internal sealed class TranscriptStore : IDisposable
         using (var query = Command("""
             SELECT session FROM parts WHERE state='RECORDING' AND
               (session,number) IN (SELECT session,MAX(number) FROM parts GROUP BY session)
+            UNION SELECT session FROM recorders
             """))
         using (var rows = query.ExecuteReader())
         {
@@ -160,10 +156,13 @@ internal sealed class TranscriptStore : IDisposable
             }
         }
         foreach (var session in orphaned)
+        {
+            Execute("DELETE FROM recorders WHERE session=$p0", session.ToString());
             Execute("""
                 UPDATE parts SET state='INTERRUPTED' WHERE session=$p0 AND state='RECORDING'
                  AND number=(SELECT MAX(number) FROM parts WHERE session=$p0)
                 """, session.ToString());
+        }
         long cutoff = DateTimeOffset.UtcNow.AddDays(-days).ToUnixTimeMilliseconds();
         Execute("""
             DELETE FROM parts WHERE session IN
@@ -176,8 +175,24 @@ internal sealed class TranscriptStore : IDisposable
     // lease after a crash can be reacquired and removed on both Windows and Linux.
     private string LeasePath(Guid session) => Path.Combine(root, $"transcript-{session:N}.lock");
 
-    internal IDisposable Lease(Guid session) => File.OpenHandle(LeasePath(session), FileMode.CreateNew,
-        FileAccess.Write, FileShare.None, FileOptions.DeleteOnClose);
+    // Register before accepting any bytes, even if the background recorder
+    // cannot start immediately. Keep one cutoff per active writer, not a log.
+    internal Settings? RegisterWriter(Guid session)
+    {
+        Settings? settings = null;
+        Atomic(() =>
+        {
+            if (Preferences() is not { Enabled: true } current) return;
+            writerLease = File.OpenHandle(LeasePath(session), FileMode.CreateNew,
+                FileAccess.Write, FileShare.None, FileOptions.DeleteOnClose);
+            Execute("INSERT INTO recorders(session) VALUES($p0)", session.ToString());
+            settings = current;
+        });
+        return settings;
+    }
+
+    internal long? FirstStop(Guid session) =>
+        Scalar("SELECT stopped FROM recorders WHERE session=$p0", session.ToString()) as long?;
 
     private bool HasWriter(Guid session)
     {
@@ -217,6 +232,8 @@ internal sealed class TranscriptStore : IDisposable
                 VALUES($p0,$p1,$p2,$p3,$p4,$p5,$p6,$p7)
                 """, session, id.Sequence, id.Part.ToString(), content, TranscriptCodec.Digest(bytes),
                 packet.Epoch ?? "", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), state);
+            if (writerLease != null && state != "RECORDING")
+                Execute("DELETE FROM recorders WHERE session=$p0", session);
         });
     }
 
@@ -343,5 +360,5 @@ internal sealed class TranscriptStore : IDisposable
           (SELECT state FROM parts WHERE session=$p0 ORDER BY number DESC LIMIT 1) != 'RECORDING'
         """, session.ToString());
 
-    public void Dispose() { protection.Dispose(); database.Dispose(); }
+    public void Dispose() { writerLease?.Dispose(); protection.Dispose(); database.Dispose(); }
 }

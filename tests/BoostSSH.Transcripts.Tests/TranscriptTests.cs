@@ -231,6 +231,57 @@ public sealed class TranscriptTests
     }
 
     [Fact]
+    public void DelayedRecorderDrainsOnlyOutputBeforeItsFirstStop()
+    {
+        using var folder = new Folder();
+        using var db = folder.Open();
+        db.Configure(true, 30, false, "");
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var writer = TranscriptWriter.Open(folder.Root, "slow", "", async record =>
+        {
+            await start.Task.ConfigureAwait(false);
+            record();
+        })!;
+        try
+        {
+            writer.Append("before\n"u8);
+            writer.Append("first stop"u8);
+            for (int i = 0; i < 3; i++)
+            {
+                db.Configure(false, 30, false, "");
+                writer.Append("disabled\n"u8);
+                db.Configure(true, 30, false, "");
+                writer.Append("restarted\n"u8);
+            }
+        }
+        finally { start.SetResult(); }
+        writer.Dispose();
+        Assert.False(writer.Failed);
+        var stopped = Assert.Single(db.List());
+        Assert.Equal("STOPPED", stopped.State);
+        Assert.Equal(["before", "first stop"], db.Read(stopped.Id).Where(e => e.Kind == "OUTPUT").Select(e => e.Text));
+        Assert.Null(db.FirstStop(stopped.Id));
+    }
+
+    [Fact]
+    public void PruningReclaimsAnAbandonedRecorderEvenBeforeItsFirstPacket()
+    {
+        using var folder = new Folder();
+        using var db = folder.Open();
+        db.Configure(true, 30, false, "");
+        var session = Guid.NewGuid();
+        using (var pending = folder.Open())
+        {
+            Assert.NotNull(pending.RegisterWriter(session));
+            db.Configure(false, 30, false, "");
+            Assert.NotNull(db.FirstStop(session));
+        }
+        db.Prune(30);
+        Assert.Null(db.FirstStop(session));
+        Assert.Empty(db.List());
+    }
+
+    [Fact]
     public async Task StoppingRecordingOnlyAffectsExistingWritersEvenIfQuicklyReenabled()
     {
         using var folder = new Folder();
