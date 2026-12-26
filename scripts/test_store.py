@@ -25,6 +25,8 @@ class StoreTests(unittest.TestCase):
             self.assertEqual(("", False), store.plan(event, ref, ""))
 
     def test_version_reserves_revision_and_rejects_invalid_input(self):
+        for tag in ("v0.5.0", "2.65536", "1.2.3.4"):
+            self.assertEqual(("", False), store.plan("push", "refs/tags/" + tag, ""))
         self.assertEqual("1.2.3.0", store.package_version("v1.2.3"))
         self.assertEqual("1.0.0.0", store.package_version("1"))
         self.assertEqual("65535.1.2.0", store.package_version("65535.1.2-rc.4+ci"))
@@ -32,6 +34,13 @@ class StoreTests(unittest.TestCase):
                         "1.0\nsubmit=true", "1; echo", "1.2.3/../test"):
             with self.assertRaises(ValueError):
                 store.package_version(version)
+
+    def test_extracted_source_does_not_use_an_unrelated_parent_repository(self):
+        commit = "ab" * 20
+        self.assertEqual(commit, store.source_commit(self.root, commit))
+        for revision in (None, "main", "123abc"):
+            with self.assertRaises(ValueError):
+                store.source_commit(self.root, revision)
 
     def test_validation_identity_and_full_trust_only(self):
         self.assertFalse(store.manifest(self.manifest, "1.2.3", {}))

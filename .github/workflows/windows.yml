@@ -52,6 +52,8 @@ jobs:
         run: python -B scripts/store.py plan
       - name: Check the Windows icon against the shared artwork
         run: pwsh -NoProfile -STA -File scripts/Generate-Icon.ps1 -Check
+      - name: Check Microsoft Store logos
+        run: pwsh -NoProfile -STA -File scripts/Generate-Icon.ps1 -Check -StoreDirectory store/Assets
 
   desktop:
     strategy:
@@ -231,6 +233,7 @@ jobs:
           name: Store-listing
           path: |
             store/listing/
+            store/Assets/Logo300.png
             artifacts/store-listing/*.png
           if-no-files-found: error
 

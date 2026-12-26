@@ -1,6 +1,7 @@
 """Build the x64 Store package independently of the portable EXE."""
 import argparse
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -44,9 +45,26 @@ def plan(event, ref, manual):
         tag = ref.removeprefix("refs/tags/")
         match = VERSION.fullmatch(tag)
         if match:
-            package_version(tag)
-            return tag, event == "push" and not match["pre"]
+            try:
+                package_version(tag)
+            except ValueError:
+                # Keep portable releases independent of the Store's narrower version rules.
+                print("::warning::This tag cannot be expressed as an MSIX version. Skipping Store build.")
+            else:
+                return tag, event == "push" and not match["pre"]
     return "", False
+
+
+def source_commit(root, archive_commit):
+    if (root / ".git").exists():
+        commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+        if archive_commit and archive_commit != commit:
+            raise ValueError("Source revision differs from Git HEAD")
+    else:
+        commit = archive_commit
+    if not commit or not re.fullmatch("[0-9a-f]{40}", commit):
+        raise ValueError("For an extracted source ZIP pass --source-commit with its full Git revision")
+    return commit
 
 
 def manifest(output, version, settings):
@@ -104,7 +122,6 @@ def notices(folder, commit):
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / name, dst)
     # Resolve the actual package directories used by this native worker build.
-    import json
     assets = json.loads((ROOT / "native/worker/obj/project.assets.json").read_text(encoding="utf-8-sig"))
     for package in ("microsoft.netcore.app.runtime.win-x64", "microsoft.netcore.app.runtime.nativeaot.win-x64"):
         target = folder / "dotnet" / package
@@ -133,11 +150,11 @@ def publish(project, output, *args):
         "-p:RuntimeFrameworkVersion=" + RUNTIME, "-p:LibsshRid=" + RID, "-o", output, *args)
 
 
-def build(version, require_production):
+def build(version, require_production, archive_commit=None):
     normalized = package_version(version)
     config = os.environ.pop("BOOSTSSH_GOOGLE_CLIENT_JSON", "")
     client = client_resource(config) if config else None
-    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    commit = source_commit(ROOT, archive_commit)
     tool = sdk_tool()
     output = ROOT / "artifacts/store"
     output.mkdir(parents=True, exist_ok=True)
@@ -150,19 +167,29 @@ def build(version, require_production):
             raise ValueError("Partner Center identity is required for submission")
         if production and not client:
             raise ValueError("A Store submission requires the approved BoostSSH desktop client")
+        if not production and os.getenv("GITHUB_ACTIONS") == "true":
+            # Never include the live client in a publicly downloadable test package.
+            client = None
         publish("native/worker/BoostSSH.Worker.csproj", worker)
         resource = work / "desktop-client.json"
-        if client:
-            resource.write_bytes(client)
-        publish("src/BoostSSH/BoostSSH.csproj", app, "-p:WorkerImage=" + str(worker / "BoostSSH.Worker.exe"),
-                "-p:BoostSshDesktopClientResource=" + (str(resource) if client else ""),
-                "-p:PublishSingleFile=false", "-p:IncludeNativeLibrariesForSelfExtract=false",
-                "-p:IncludeAllContentForSelfExtract=false", "-p:PublishTrimmed=false", "-p:DebugType=embedded",
-                "-p:Version=" + normalized)
+        try:
+            if client:
+                resource.write_bytes(client)
+            publish("src/BoostSSH/BoostSSH.csproj", app, "-p:WorkerImage=" + str(worker / "BoostSSH.Worker.exe"),
+                    "-p:BoostSshDesktopClientResource=" + (str(resource) if client else ""),
+                    "-p:PublishSingleFile=false", "-p:IncludeNativeLibrariesForSelfExtract=false",
+                    "-p:IncludeAllContentForSelfExtract=false", "-p:PublishTrimmed=false", "-p:DebugType=embedded",
+                    "-p:Version=" + normalized)
+        finally:
+            resource.unlink(missing_ok=True)
         shutil.copytree(app, staged, ignore=shutil.ignore_patterns("*.pdb"))
         check_payload(staged, worker, client)
         shutil.copyfile(manifest_file, staged / manifest_file.name)
-        run("pwsh", "-NoProfile", "-STA", "-File", "scripts/Generate-Icon.ps1", "-StoreDirectory", staged / "Assets")
+        logos = staged / "Assets"
+        logos.mkdir()
+        for size in (44, 50, 150, 300):
+            name = f"Logo{size}.png"
+            shutil.copyfile(ROOT / "store/Assets" / name, logos / name)
         notices(staged / "Notices", commit)
         pkg = work / ("BoostSSH-" + normalized + ("-x64.msix" if production else "-x64-TEST.msix"))
         run(tool, "pack", "/d", staged, "/p", pkg, quiet=True)
@@ -197,11 +224,12 @@ if __name__ == "__main__":
     pack = tasks.add_parser("build")
     pack.add_argument("version")
     pack.add_argument("--require-production", action="store_true")
+    pack.add_argument("--source-commit", help="Full Git revision when building a downloaded source ZIP")
     args = cli.parse_args()
     if args.task == "plan":
         tag, submit = plan(os.environ["GITHUB_EVENT_NAME"], os.environ["GITHUB_REF"], os.getenv("STORE_VERSION"))
         outputs(version=tag, submit=str(submit).lower())
     else:
-        production, sha, file = build(args.version, args.require_production)
+        production, sha, file = build(args.version, args.require_production, args.source_commit)
         if os.getenv("GITHUB_OUTPUT"):
             outputs(production=str(production).lower(), sha256=sha, filename=file)

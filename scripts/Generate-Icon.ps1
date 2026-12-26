@@ -35,7 +35,25 @@ $images = foreach ($size in $sizes) {
     $image = [IO.MemoryStream]::new()
     $png.Save($image)
     if ($StoreDirectory) {
-        [IO.File]::WriteAllBytes((Join-Path $StoreDirectory "Logo$size.png"), $image.ToArray())
+        $file = Join-Path $StoreDirectory "Logo$size.png"
+        if ($Check) {
+            function Get-LogoHash([byte[]] $bytes) {
+                $stream = [IO.MemoryStream]::new($bytes)
+                try {
+                    $decoder = [PngBitmapDecoder]::new($stream, [BitmapCreateOptions]::PreservePixelFormat, [BitmapCacheOption]::OnLoad)
+                    $frame = $decoder.Frames[0]
+                    if ($frame.PixelWidth -ne $size -or $frame.PixelHeight -ne $size) { throw "Incorrect dimensions for $file" }
+                    $pixels = [byte[]]::new($size * $size * 4)
+                    $frame.CopyPixels($pixels, $size * 4, 0)
+                    return [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($pixels))
+                } finally { $stream.Dispose() }
+            }
+            if ((Get-LogoHash $image.ToArray()) -ne (Get-LogoHash ([IO.File]::ReadAllBytes($file)))) {
+                throw "Regenerate $file with -StoreDirectory store/Assets"
+            }
+        } else {
+            [IO.File]::WriteAllBytes($file, $image.ToArray())
+        }
         $image.Dispose()
         continue
     }

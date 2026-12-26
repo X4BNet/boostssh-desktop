@@ -22,7 +22,7 @@ Read the [Windows prerequisites](../README.md#build-on-windows). In PowerShell 7
 ./scripts/Publish.ps1 -RuntimeIdentifier win-x64
 ```
 
-For the dedicated [Store build](Store.md), run `python -B scripts/store.py build 1.0.0` after the native build, substituting your release version. For Linux, follow the [Linux build and test instructions](linux.md#build-and-test). Signing credentials and Google OAuth configuration are separate from the source. Ordinary builds can run without Google sign-in.
+For the dedicated [Store build](Store.md), run `python -B scripts/store.py build 1.0.0 --source-commit COMMIT` after the native build. Substitute your release version and its full 40-character revision. Git checkouts detect the commit automatically. For Linux, follow the [Linux build and test instructions](linux.md#build-and-test). Signing credentials and Google OAuth configuration are separate from the source. Ordinary builds can run without Google sign-in.
 
 The source ZIP contains BoostSSH’s code, tests and build recipes. The build also uses external dependencies. See the [third-party source and license inventory](../THIRD_PARTY_NOTICES.md) in the matching revision. The [native build](../native/README.md) uses [libssh 0.12.2](https://www.libssh.org/files/0.12/libssh-0.12.2.tar.xz), the [client patch](../native/patches/libssh-client-agent.patch), pinned vcpkg ports for libssh, OpenSSL and zlib, and the unmodified [Mosh client](https://github.com/Arunjay4213/mosh-rs/tree/v0.2.0).
 

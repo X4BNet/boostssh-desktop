@@ -14,6 +14,8 @@ Choose a version or a `git-<commit>` preview from [Releases](https://github.com/
 
 These builds are unsigned. Compare the SHA-256 hash of your download with `SHA256SUMS`. Keep `BoostSSH-notices.zip` with the Windows executable. The Linux archive includes its notices.
 
+For the dedicated Windows x64 MSIX, see [Store packaging and validation](docs/Store.md). Read the [Windows privacy policy](https://x4bnet.github.io/boostssh/privacy-windows.html) and [get the source for your version](docs/Source.md).
+
 ## Connect
 
 1. Start the downloaded EXE on Windows or `./BoostSSH` on Linux. Enter an SSH destination such as `sam@build.example:2222` and press Enter. Choose **Save…** to keep it for later.
