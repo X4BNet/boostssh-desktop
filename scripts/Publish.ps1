@@ -104,6 +104,18 @@ public static class BoostSshBundleCheck
         Move-Item -LiteralPath $pdb.FullName -Destination $symbols.FullName -Force
     }
     if ((Get-ChildItem -LiteralPath $dir -File -Recurse).Count -ne 1) { throw 'Unexpected sidecar files' }
+    # Keep the executable standalone. Ship the matching managed and AOT
+    # redistribution notices alongside the release archive, outside the app.
+    $assets = Get-Content "$root/native/worker/obj/project.assets.json" -Raw | ConvertFrom-Json -AsHashtable
+    foreach ($pack in "microsoft.netcore.app.runtime.$RuntimeIdentifier", "microsoft.netcore.app.runtime.nativeaot.$RuntimeIdentifier") {
+        $source = $assets.packageFolders.Keys | ForEach-Object { Join-Path $_ "$pack/$runtime" } |
+            Where-Object { Test-Path -LiteralPath $_ -PathType Container } | Select-Object -First 1
+        if (!$source) { throw "Missing runtime notices for $pack $runtime" }
+        $notices = New-Item -ItemType Directory -Force -Path "$root/artifacts/notices/$RuntimeIdentifier/$pack"
+        foreach ($file in 'LICENSE.TXT', 'THIRD-PARTY-NOTICES.TXT') {
+            Copy-Item -LiteralPath (Join-Path $source $file) -Destination $notices.FullName -Force
+        }
+    }
     Get-FileHash -Algorithm SHA256 -LiteralPath $exe
     if ($RuntimeIdentifier -eq 'win-arm64') { Write-Warning 'ARM64 is build-only and untested.' }
 }

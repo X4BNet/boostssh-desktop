@@ -28,7 +28,7 @@ The Windows toolchain also uses Microsoft Visual C++ runtime components. See [na
 
 ## .NET and NuGet
 
-The Windows publish script selects [.NET](https://github.com/dotnet/runtime) 10.0.16. Self-contained builds include runtime code. Preserve the runtime pack’s `LICENSE.TXT` and `THIRD-PARTY-NOTICES.TXT` for the published target, including the matching NativeAOT components.
+The Windows publish script selects [.NET](https://github.com/dotnet/runtime) 10.0.16. Self-contained builds include runtime code. Preserve the runtime pack’s `LICENSE.TXT` and `THIRD-PARTY-NOTICES.TXT` for the published target, including the matching NativeAOT components. The Windows publish script reads the worker’s resolved NuGet package folders and copies these texts to `artifacts/notices/<rid>/`. The Windows CI archive includes that directory alongside the standalone executable and `native/out/<rid>/NOTICES.txt`.
 
 These entries identify the main runtime dependencies from the [desktop](src/BoostSSH/BoostSSH.csproj), [terminal](src/BoostSSH.Terminal/BoostSSH.Terminal.csproj), [sync](src/BoostSSH.Sync/BoostSSH.Sync.csproj), [Kubernetes](src/BoostSSH.Kubernetes/BoostSSH.Kubernetes.csproj) and [transcript](src/BoostSSH.Transcripts/BoostSSH.Transcripts.csproj) projects.
 

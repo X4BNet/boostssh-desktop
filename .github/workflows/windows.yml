@@ -84,6 +84,7 @@ jobs:
           path: |
             artifacts/${{ matrix.rid }}/BoostSSH.exe
             native/out/${{ matrix.rid }}/NOTICES.txt
+            artifacts/notices/${{ matrix.rid }}/**/*.TXT
             LICENSE
             THIRD_PARTY_NOTICES.md
             assets/license_unicode_cldr.txt
