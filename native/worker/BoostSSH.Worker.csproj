@@ -12,7 +12,8 @@
        by the managed BoostSSH project. No UI or supervisor code enters the worker. -->
   <ItemGroup>
     <Compile Include="../../src/BoostSSH/Worker*.cs" Exclude="../../src/BoostSSH/WorkerImage.cs" />
-    <Compile Include="../../src/BoostSSH/Paths.cs;../../src/BoostSSH/Link.cs;../../src/BoostSSH/LocalPty.cs;../../src/BoostSSH/Telnet.cs" />
+    <Compile Include="../../src/BoostSSH/Paths.cs;../../src/BoostSSH/Link.cs;../../src/BoostSSH/LocalPty*.cs;../../src/BoostSSH/Telnet.cs" />
+    <Compile Include="../../src/BoostSSH/ProcessPlatform.cs" />
     <ProjectReference Include="../../src/BoostSSH.Transport/BoostSSH.Transport.csproj" />
     <ProjectReference Include="../../src/BoostSSH.Terminal/BoostSSH.Terminal.csproj" />
     <ProjectReference Include="../../src/BoostSSH.Transcripts/BoostSSH.Transcripts.csproj" />

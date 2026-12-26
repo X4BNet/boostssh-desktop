@@ -1,0 +1,19 @@
+<Project>
+  <PropertyGroup>
+    <_PtySource>$(MSBuildThisFileDirectory)boostssh-pty.c</_PtySource>
+    <_PtyLibrary>$(IntermediateOutputPath)libboostssh-pty.so</_PtyLibrary>
+  </PropertyGroup>
+  <!-- Content travels through project references into the test runner as well. -->
+  <ItemGroup>
+    <Content Include="$(_PtyLibrary)" Link="libboostssh-pty.so" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="CompileLinuxPty" BeforeTargets="AssignTargetPaths"
+          Inputs="$(_PtySource);$(MSBuildThisFileFullPath)" Outputs="$(_PtyLibrary)">
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <Exec Command="cc -std=c11 -Wall -Wextra -Werror -O2 -fPIC -shared -Wl,-z,relro,-z,now -o &quot;$(_PtyLibrary)&quot; &quot;$(_PtySource)&quot;" />
+    <ItemGroup>
+      <FileWrites Include="$(_PtyLibrary)" />
+    </ItemGroup>
+  </Target>
+</Project>

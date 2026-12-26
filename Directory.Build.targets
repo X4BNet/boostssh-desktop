@@ -1,0 +1,4 @@
+<Project>
+  <Import Project="native/pty/Pty.targets"
+          Condition="$([MSBuild]::IsOSPlatform('Linux')) and ('$(MSBuildProjectName)' == 'BoostSSH' or '$(MSBuildProjectName)' == 'BoostSSH.Worker')" />
+</Project>
