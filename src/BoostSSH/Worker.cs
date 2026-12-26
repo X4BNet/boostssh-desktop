@@ -142,13 +142,23 @@ internal sealed class Worker(Link parent, string? profileRoot = null) : ISshProm
             if (!string.IsNullOrEmpty(spec.Startup))
                 await shell.WriteAsync(Encoding.UTF8.GetBytes(spec.Startup + "\r"), ct);
 
-            var tasks = new[] { reader, Consume(shell, ct), SendInput(shell, ct), Draw(ct), work.Execute(shell, ct) };
+            var output = Consume(shell, ct);
+            var drawing = Draw(ct);
+            var tasks = new[] { reader, output, SendInput(shell, ct), drawing, work.Execute(shell, ct) };
             if (spec.Forwards is { Length: > 0 } forwards)
                 foreach (var f in forwards)
                     await work.Requests.Writer.WriteAsync(new(Op.Forward, Text: f.Host, A: f.LocalPort, B: f.RemotePort), ct);
             var completed = await Task.WhenAny(tasks);
+            if (completed == output && !ct.IsCancellationRequested)
+            {
+                // The desktop keeps disconnected terminals visible. Drain any
+                // in-flight paint before sending the last, possibly hidden frame.
+                updates.Writer.TryComplete();
+                await drawing;
+            }
             stop.Cancel();
             await completed;
+            if (completed == output) await parent.Finish();
         }
         finally
         {
@@ -288,18 +298,27 @@ internal sealed class Worker(Link parent, string? profileRoot = null) : ISshProm
     {
         await foreach (var _ in updates.Reader.ReadAllAsync(ct))
         {
-            TerminalSnapshot frame;
-            lock (gate)
-            {
-                if (hidden || painting || !dirty) continue;
-                frame = engine.Snapshot(offset);
-                dirty = false;
-                painting = true;
-            }
-            await parent.Send(new(Op.Frame, Data: JsonSerializer.SerializeToUtf8Bytes(frame, WorkerJson.Default.TerminalSnapshot)), ct);
+            if (TakeFrame(final: false) is not { } frame) continue;
+            await SendFrame(frame, ct);
             await Task.Delay(12, ct); // No timer remains scheduled while idle.
         }
+        // EOF has no future Drawn/Layout message to trigger a deferred paint.
+        if (TakeFrame(final: true) is { } last) await SendFrame(last, ct);
     }
+
+    private TerminalSnapshot? TakeFrame(bool final)
+    {
+        lock (gate)
+        {
+            if (!dirty || (!final && (hidden || painting))) return null;
+            dirty = false;
+            painting = true;
+            return engine.Snapshot(offset);
+        }
+    }
+
+    private ValueTask SendFrame(TerminalSnapshot frame, CancellationToken ct) =>
+        parent.Send(new(Op.Frame, Data: JsonSerializer.SerializeToUtf8Bytes(frame, WorkerJson.Default.TerminalSnapshot)), ct);
 
     private async Task<string?> Ask(Packet request, CancellationToken ct)
     {

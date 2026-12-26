@@ -82,6 +82,46 @@ public class ProcessTests
         Assert.Equal(0, await worker.WaitAsync(TimeSpan.FromSeconds(5),ct));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RemoteEofDeliversLastOutputWithoutWaitingForAnotherPaint(bool hidden)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        var token = deadline.Token;
+        using var peer = new TcpListener(IPAddress.Loopback, 0);
+        peer.Start();
+        using var pipe = new PipePair();
+        var worker = Worker.Run(pipe.B);
+        await pipe.A.Send(new(Op.Open, Start: new("127.0.0.1", ((IPEndPoint)peer.LocalEndpoint).Port, "", "telnet")), token);
+        using var client = await peer.AcceptTcpClientAsync(token);
+        await Until(pipe.A, Op.Ready);
+        var output = client.GetStream();
+        await output.WriteAsync("first message\r\n"u8.ToArray(), token);
+        var first = await pipe.A.Read(token);
+        Assert.Equal(Op.Frame, first.Kind);
+        Assert.Contains("first message", JsonSerializer.Deserialize<TerminalSnapshot>(first.Data!)!.VisibleText());
+
+        // Keep one paint outstanding. A hidden tab also stops normal repainting.
+        if (hidden)
+        {
+            await pipe.A.Send(new(Op.Layout, Place: new(Guid.NewGuid(), Hidden: true)), token);
+            await pipe.A.Send(new(Op.Drawn), token);
+            await pipe.A.Send(new(Op.Files), token);
+            Assert.Equal(Op.Result, (await pipe.A.Read(token)).Kind);
+        }
+        await output.WriteAsync("last message"u8.ToArray(), token);
+        client.Client.Shutdown(SocketShutdown.Send);
+        // The supervisor drains the pipe concurrently and only closes its
+        // worker end once Run returns. It never acknowledges the first frame here.
+        var finalRead = pipe.A.Read(token);
+        Assert.Equal(0, await worker.WaitAsync(token));
+        pipe.B.Dispose();
+        var tail = await finalRead;
+        Assert.Equal(Op.Frame, tail.Kind);
+        Assert.Contains("last message", JsonSerializer.Deserialize<TerminalSnapshot>(tail.Data!)!.VisibleText());
+    }
+
     [Fact]
     public void TelnetAcrossSplits()
     {
