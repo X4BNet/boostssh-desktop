@@ -127,6 +127,33 @@ public class MappingTests
     }
 
     [Fact]
+    public void EditingAnUpstreamJumpCannotPushADependentPastEightHops()
+    {
+        var state = SyncState.CreateLocal();
+        var extra = Connection("New entry");
+        var first = Connection("Existing entry");
+        state.Upsert(extra);
+        state.Upsert(first);
+        var tail = first;
+        for (int i = 0; i < 7; i++)
+        {
+            tail = Connection() with { ViaId = tail.Id };
+            state.Upsert(tail);
+        }
+        var target = Connection("Destination") with { Protocol = "mosh", ViaId = tail.Id };
+        state.Upsert(target);
+        var before = state.Export();
+        Assert.Throws<ArgumentException>(() => state.Upsert(first with { ViaId = extra.Id }));
+        Assert.Equal(before, state.Export());
+        Assert.Empty(state.Conflicts);
+
+        state.DeleteConnection(target.Id);
+        state.Upsert(first with { ViaId = extra.Id });
+        Assert.Empty(state.Conflicts);
+        Assert.Contains(first with { ViaId = extra.Id }, state.Connections);
+    }
+
+    [Fact]
     public void UnsafeForwardAndHostChangesStayUnavailableUntilReviewed()
     {
         var local = SyncState.CreateLocal();
