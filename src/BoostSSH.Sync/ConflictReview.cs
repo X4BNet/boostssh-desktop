@@ -54,12 +54,16 @@ public sealed partial class SyncState
             }
             if (MissingLink(key, selected))
                 throw new InvalidOperationException("Restore the required parent first or discard this version.");
-            if (type != "DriveIdentityBinding" && versions.Any(v => v.Deleted))
+            // Team records use the referenced team's or connection's ID.
+            // Preferences derive both IDs from the setting name.
+            if (type is not ("DriveIdentityBinding" or "CollectionLink" or "ConfigField" or "ConfigValue")
+                && versions.Any(v => v.Deleted))
             {
                 RestoreDeleted(key, selected);
                 Data.Dirty = true;
                 return;
             }
+            if (type is "ConfigField" or "ConfigValue") Data.DeviceRows.Remove("DeletedItem:" + selected.Id);
         }
         Snapshot.Write(key, selected, Data.Device);
         Data.Dirty = true;

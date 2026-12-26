@@ -71,6 +71,41 @@ public class ConflictTests
     }
 
     [Fact]
+    public void RestoringACollectionLinkKeepsItsTeamId()
+    {
+        var state = SyncState.CreateLocal();
+        var link = new CollectionLink(Id(), "Shared", "folder", 1, "synthetic");
+        state.AddLink(link);
+        Concurrent(state, "CollectionLink:" + link.Id, null);
+        var review = Assert.Single(state.ReviewConflicts());
+        state.Resolve(review, review.Choices.Single(c => !c.Deleted).Dot);
+
+        Assert.Equal(link.Id, Assert.Single(state.Copy().Collections).Id);
+        Assert.Empty(state.Conflicts);
+    }
+
+    [Fact]
+    public void RestoringADeletedPreferenceKeepsItsFieldAndValueAddressable()
+    {
+        var state = SyncState.CreateLocal();
+        string profile = Id(), name = SyncState.ConnectionIconKey(profile);
+        state.SetPreference(name, "server|⭐");
+        var field = Assert.Single(state.Snapshot.Rows("ConfigField"));
+        var value = Assert.Single(state.Snapshot.Rows("ConfigValue"));
+        state.RemoveConnectionIcon(profile);
+        Concurrent(state, "ConfigField:" + field.Id, field);
+        Concurrent(state, "ConfigValue:" + value.Id, value);
+
+        var reviews = state.ReviewConflicts();
+        Assert.Equal(2, reviews.Count);
+        foreach (var review in reviews)
+            state.Resolve(review, review.Choices.Single(c => !c.Deleted).Dot);
+        Assert.Equal("server|⭐", state.Copy().GetPreference(name));
+        Assert.Empty(state.Data.DeviceRows);
+        Assert.Empty(state.Conflicts);
+    }
+
+    [Fact]
     public void RestoredPrivateLoginStaysBoundToOriginalTeamConnection()
     {
         var state = SyncState.CreateLocal();
