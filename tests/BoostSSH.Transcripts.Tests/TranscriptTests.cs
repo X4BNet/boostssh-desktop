@@ -218,6 +218,28 @@ public sealed class TranscriptTests
     }
 
     [Fact]
+    public async Task StoppingRecordingOnlyAffectsExistingWritersEvenIfQuicklyReenabled()
+    {
+        using var folder = new Folder();
+        using var db = folder.Open();
+        db.Configure(true, 30, false, "");
+        using var writer = TranscriptWriter.Open(folder.Root, "first", "")!;
+        writer.Append("before stop\n"u8);
+        for (int i = 0; db.List().Count == 0 && i < 100; ++i) await Task.Delay(20, TestContext.Current.CancellationToken);
+        Assert.Equal("RECORDING", Assert.Single(db.List()).State);
+        db.Configure(false, 30, false, "");
+        writer.Append("while disabled\n"u8);
+        db.Configure(true, 30, false, "");
+        writer.Append("after restart\n"u8);
+        writer.Dispose();
+        var stopped = Assert.Single(db.List());
+        Assert.Equal("STOPPED", stopped.State);
+        Assert.Equal(["before stop"], db.Read(stopped.Id).Where(e => e.Kind == "OUTPUT").Select(e => e.Text));
+        using (var next = TranscriptWriter.Open(folder.Root, "second", "")!) next.Append("new recording"u8);
+        Assert.Equal("COMPLETE", Assert.Single(db.List("new recording")).State);
+    }
+
+    [Fact]
     public async Task PeriodicFlushIsDurableAndDisablingSettingsStopsAnActiveWriter()
     {
         using var folder = new Folder();
