@@ -51,8 +51,21 @@ internal sealed record Endpoint(string User, string Host, int Port)
         return new(user, host, defaultPort);
     }
 
-    private static bool IsV6(string host) => IPAddress.TryParse(host.Split('%')[0], out var ip)
-        && ip.AddressFamily == AddressFamily.InterNetworkV6 && !host.EndsWith('%');
+    private static bool IsV6(string host)
+    {
+        var address = host.AsSpan();
+        int marker = address.IndexOf('%');
+        if (marker >= 0)
+        {
+            // A zone may be a numeric interface index or a name. A port must
+            // follow the closing bracket, never become part of the zone.
+            var zone = address[(marker + 1)..];
+            if (zone.IsEmpty || zone.IndexOfAny('%', ':') >= 0) return false;
+            address = address[..marker];
+        }
+        return IPAddress.TryParse(address, out var ip) && ip.AddressFamily == AddressFamily.InterNetworkV6;
+    }
+
     public override string ToString() => (User.Length == 0 ? "" : User + "@")
         + (Host.Contains(':') ? $"[{Host}]" : Host) + ":" + Port;
 }
