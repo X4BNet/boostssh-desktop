@@ -45,6 +45,10 @@ public sealed partial class SshShell
 
         protected virtual void Arm() { }
 
+        // Called under Owner.gate. Some native operations can deliver packets
+        // to a sibling channel without returning any bytes to the current one.
+        internal virtual bool DispatchBufferedPackets() => false;
+
         internal void Wake()
         {
             awaitingInput?.TrySetResult();
@@ -103,13 +107,35 @@ public sealed partial class SshShell
         private static unsafe partial int WSAEnumNetworkEvents(nint socket, SafeWaitHandle handle, int* events);
     }
 
-    private sealed partial class LinuxReadiness(SshShell owner) : SocketReadiness(owner)
+    private sealed partial class LinuxReadiness : SocketReadiness
     {
         // libssh retains ownership and is the only consumer. A single MSG_PEEK
         // uses .NET's epoll dispatcher, without polling or a thread per session.
-        private readonly Socket socket = new(new SafeSocketHandle(LinuxSocket(owner.session), ownsHandle: false));
+        private readonly Socket socket;
         private readonly byte[] probe = new byte[1];
         private bool watching;
+
+        // ssh_counter_struct is four uint64_t fields: bytes in/out, packets
+        // in/out. libssh holds this address until we detach it in Dispose.
+        private readonly ulong[] packets = GC.AllocateArray<ulong>(4, pinned: true);
+        private ulong received;
+
+        internal unsafe LinuxReadiness(SshShell owner) : base(owner)
+        {
+            socket = new(new SafeSocketHandle(LinuxSocket(owner.session), ownsHandle: false));
+            fixed (ulong* counter = packets) ssh_set_counters(owner.session, 0, counter);
+        }
+
+        internal override bool DispatchBufferedPackets()
+        {
+            // libssh may drain a packet before the pending MSG_PEEK sees it.
+            // Signal once per batch. Waking after every empty read would make
+            // two idle channels wake each other indefinitely.
+            if (packets[2] == received) return false;
+            received = packets[2];
+            Wake();
+            return true;
+        }
 
         protected override void Arm()
         {
@@ -129,8 +155,10 @@ public sealed partial class SshShell
             }
         }
 
-        public override void Dispose()
+        public override unsafe void Dispose()
         {
+            ssh_set_counters(Owner.session, 0, null);
+            GC.KeepAlive(packets);
             socket.Dispose();
             Wake();
         }

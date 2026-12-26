@@ -186,7 +186,9 @@ public sealed partial class SshShell : IAsyncDisposable
             lock (gate)
             {
                 ObjectDisposedException.ThrowIf(session == 0, this);
-                int result = operation();
+                int result;
+                try { result = operation(); }
+                finally { input?.DispatchBufferedPackets(); }
                 if (result != again)
                 {
                     Check(result, label);

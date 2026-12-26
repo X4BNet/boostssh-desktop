@@ -38,6 +38,8 @@ internal static unsafe partial class LibSsh
     [LibraryImport(Library)]
     internal static partial void ssh_set_blocking(nint session, int blocking);
     [LibraryImport(Library)]
+    internal static partial void ssh_set_counters(nint session, nint socketCounters, ulong* packetCounters);
+    [LibraryImport(Library)]
     internal static partial int ssh_connect(nint session);
     // socket_t is a pointer-sized SOCKET on Windows and a signed int on Unix.
     [LibraryImport(Library, EntryPoint = "ssh_get_fd")]

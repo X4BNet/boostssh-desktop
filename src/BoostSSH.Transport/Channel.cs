@@ -43,10 +43,16 @@ public sealed partial class SshShell
                 lock (owner.gate)
                 {
                     ObjectDisposedException.ThrowIf(owner.session == 0, owner);
-                    int count = ReadFromChannel(buffer.Span);
+                    var readiness = owner.input!;
+                    int count;
+                    bool progressed;
+                    try { count = ReadFromChannel(buffer.Span); }
+                    finally { progressed = readiness.DispatchBufferedPackets(); }
                     if (count == Eof) return 0;
                     if (count > 0) return count;
-                    pending = owner.input!.Next;
+                    // Reading stderr may have queued stdout after we checked it.
+                    if (progressed) continue;
+                    pending = readiness.Next;
                 }
                 await pending.WaitAsync(token).ConfigureAwait(false);
             }
