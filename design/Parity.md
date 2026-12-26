@@ -39,7 +39,7 @@ After the live Drive check, prioritize honoring imported terminal preferences, r
 
 - **Awaiting platform validation.** [Worker tests](../tests/BoostSSH.Tests/ProcessTests.cs) cover local PTY, Telnet and SSH. [Mosh tests](../tests/BoostSSH.Transport.Tests/SshShellTests.cs) exercise bootstrap. Verify Mosh across a network change.
 - Run [packaged FlaUI checks](../tests/BoostSSH.UiTests/Program.cs) on clean Windows 10 and 11 x64 systems. Measure 100 authenticated sessions in separate windows and tabs, restart the desktop and verify worker continuity. Record package hash, memory, CPU and response time under mixed traffic. Package ARM64 without executing it.
-- Review changes in Android’s main development branch against this map. If a shared format changes, update the [shared fixtures and checks](../docs/contracts.md), run the [interoperability script](../scripts/Verify-Android.ps1) and check both clients. For Windows, enforce [90% global branch coverage](../scripts/Test.ps1). Record the tested revision and remaining differences in the change description.
+- Review changes in Android’s main development branch against this map. If a shared format changes, update the [shared fixtures and checks](../docs/contracts.md), run the [interoperability script](../scripts/Verify-Android.ps1) and check both clients. Enforce [90% global branch coverage](../CONTRIBUTING.md#cross-platform-coverage) across both desktop platforms. Record the tested revision and remaining differences in the change description.
 
 ### Optional Android source review
 

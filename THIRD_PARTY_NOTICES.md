@@ -26,9 +26,15 @@ The [Windows native build](native/Build-Libssh.ps1) pins the vcpkg archive, depe
 
 The Windows toolchain also uses Microsoft Visual C++ runtime components. See [native builds and integration tests](native/README.md) for build prerequisites and architecture information.
 
+## Linux native components
+
+The Linux archive includes BoostSSH’s [POSIX PTY helper](native/pty/boostssh-pty.c) and a copy of SQLite from the same SQLitePCLRaw runtime pack used by the app. The worker uses it to record SSH transcripts. Both .NET runtime notice sets are included under `dotnet/`.
+
+Linux uses system-provided [libssh](https://www.libssh.org/), [libsecret](https://gitlab.gnome.org/GNOME/libsecret), GLib, [Mosh](https://mosh.org/), glibc and X11 libraries. Install these through your distribution. The [Linux guide](docs/linux.md) lists runtime and test dependencies.
+
 ## .NET and NuGet
 
-The Windows publish script selects [.NET](https://github.com/dotnet/runtime) 10.0.16. Self-contained builds include runtime code. Preserve the runtime pack’s `LICENSE.TXT` and `THIRD-PARTY-NOTICES.TXT` for the published target, including the matching NativeAOT components. The Windows publish script reads the worker’s resolved NuGet package folders and copies these texts to `artifacts/notices/<rid>/`. The Windows CI archive includes that directory alongside the standalone executable and `native/out/<rid>/NOTICES.txt`.
+Both publish scripts select [.NET](https://github.com/dotnet/runtime) 10.0.16. Self-contained builds include runtime code. Preserve the runtime pack’s `LICENSE.TXT` and `THIRD-PARTY-NOTICES.TXT` for the published target, including the matching NativeAOT components. The Windows publish script reads the worker’s resolved NuGet package folders and copies these texts to `artifacts/notices/<rid>/`. The Windows CI archive includes that directory alongside the standalone executable and `native/out/<rid>/NOTICES.txt`.
 
 These entries identify the main runtime dependencies from the [desktop](src/BoostSSH/BoostSSH.csproj), [terminal](src/BoostSSH.Terminal/BoostSSH.Terminal.csproj), [sync](src/BoostSSH.Sync/BoostSSH.Sync.csproj), [Kubernetes](src/BoostSSH.Kubernetes/BoostSSH.Kubernetes.csproj) and [transcript](src/BoostSSH.Transcripts/BoostSSH.Transcripts.csproj) projects.
 
@@ -52,7 +58,7 @@ Inspect `obj/project.assets.json` after restoring the target. Use `dotnet list s
 
 ## Optional external tools
 
-The Windows client downloads [kubectl](https://github.com/kubernetes/kubernetes) and [Helm](https://github.com/helm/helm) from their projects on demand. Both projects use Apache-2.0. The [tool catalog](src/BoostSSH.Kubernetes/ToolCatalog.cs) records the download sources and digests. The standard Windows EXE excludes these tools.
+Both clients download [kubectl](https://github.com/kubernetes/kubernetes) and [Helm](https://github.com/helm/helm) from their projects on demand. Both projects use Apache-2.0. The [tool catalog](src/BoostSSH.Kubernetes/ToolCatalog.cs) records the download sources and digests. Both desktop packages exclude these tools. Linux uses the upstream kubectl binaries and Helm tarballs for amd64 and arm64.
 
 ## Before distributing binaries
 

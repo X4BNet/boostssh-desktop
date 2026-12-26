@@ -9,7 +9,7 @@ Start with a small example that shows the problem. For a UI issue include the pl
 3. Run the relevant checks below. For UI changes consult the [design guide](design/README.md), retain automation IDs and test both themes at narrow widths and common display scales.
 4. Open a pull request with the reason, behavior before and after, affected targets, test commands, results and anything unverified. Update documentation when changing user-visible behavior. Include the upstream source and license for new dependencies or artwork.
 
-The Avalonia client, launcher and supervisor live in [src/BoostSSH](src/BoostSSH/). Windows publishes the worker using [native/worker](native/worker/). Keep the terminal parser, transport and sync codecs independent of desktop controls. Session windows can move or disappear while a connection remains active. Changes to window lifetime should exercise [reattachment](tests/BoostSSH.Tests/SupervisorTests.cs) and avoid replaying startup commands.
+The Avalonia client, launcher and supervisor live in [src/BoostSSH](src/BoostSSH/). Both platforms publish the worker using [native/worker](native/worker/). Keep the terminal parser, transport and sync codecs independent of desktop controls. Session windows can move or disappear while a connection remains active. Changes to window lifetime should exercise [reattachment](tests/BoostSSH.Tests/SupervisorTests.cs) and avoid replaying startup commands.
 
 ## Test on Windows x64
 
@@ -21,14 +21,24 @@ pwsh -NoProfile -STA -File scripts/Generate-Icon.ps1 -Check
 python -B -m unittest discover -s scripts
 python -B contracts/check.py --pinned
 ./scripts/Verify-Android.ps1
-./scripts/Test.ps1 -NativeWorker
+./scripts/Test.ps1 -NativeWorker -CollectOnly
 ```
 
-The native test signs into a disposable loopback SSH server and checks terminal output and SFTP. [Test.ps1](scripts/Test.ps1) builds Release assemblies, verifies matching production binary hashes, and merges Coverlet branch results from the test suites. The gate applies to **90% of branches across production modules**, before rounding. See `artifacts/coverage/totals.json`, `uncovered.txt`, raw JSON and TRX results. Omitting `-NativeWorker` skips the packaged worker check.
+The native test signs into a disposable loopback SSH server and checks terminal output and SFTP. [Test.ps1](scripts/Test.ps1) builds Release assemblies, verifies matching production binary hashes, and merges Coverlet branch results from the test suites. Run the [Linux checks](docs/linux.md#build-and-test) on the same commit. Each platform uses `-CollectOnly` to verify the binaries, modules and test outputs before combining them. Omitting `-NativeWorker` skips the packaged worker check.
+
+### Cross-platform coverage
+
+Download and extract the two test evidence artifacts from the **same** desktop workflow run. From the repository root, supply their extracted directories in this order.
+
+```sh
+python -B scripts/coverage.py --combine Windows-test-evidence Linux-test-evidence
+```
+
+The [coverage gate](scripts/coverage.py) requires every test suite, rejects inconsistent branch inventories, and counts each production branch once across the two platforms. Its threshold is **90% before rounding**. See `artifacts/coverage/totals.json` and `uncovered.txt`. A single-platform percentage includes branches belonging to the other OS and is useful for diagnosis.
 
 ### Shared formats
 
-Read [the contract update instructions](docs/contracts.md) before changing vaults, backups, connection icons or the Kubernetes release matrix. Preserve existing fixtures and test older data against new readers. Default checks use synthetic inputs from this checkout. Contributors with a matching Android checkout can also run [fresh two-way checks](src/BoostSSH.Sync/README.md#verification). Avoid personal keys or account dumps even in private test runs.
+Read [the contract update instructions](docs/contracts.md) before changing vaults, backups, portable transcripts, connection icons or the Kubernetes release matrix. Preserve existing fixtures and test older data against new readers. Default checks use synthetic inputs from this checkout. Contributors with a matching Android checkout can also run [fresh two-way checks](src/BoostSSH.Sync/README.md#verification). Avoid personal keys or account dumps even in private test runs.
 
 ### Packaged interface and recovery
 

@@ -1,39 +1,65 @@
-# Linux x64 preview
+# BoostSSH for Linux x64
 
-The Linux build opens local UTF-8 terminal captures in a read-only Avalonia window. It uses BoostSSH’s terminal engine, scrollback and selection controls. Choose **Open capture…**, select a raw ANSI capture up to 2 MiB, then scroll through the output. Select text and press **Ctrl+Shift+C** to copy it. Capture bytes go directly to the terminal parser. For a line break that also returns to the first column, use CRLF.
+The Linux build uses the same Avalonia launcher, saved connections, tabs, worker protocol and sync codecs as Windows. It runs on an x86-64 Linux desktop with X11 or XWayland. CI targets Ubuntu 24.04. Use a regular graphical login with an unlocked Secret Service keyring.
 
-The preview never opens a connection or runs a command from the capture. It does not load saved profiles, Google Drive credentials or encrypted BoostSSH transcripts. Live sessions still depend on Windows profile protection, worker supervision, libssh socket integration and ConPTY. Windows and Linux currently have different capabilities.
+## Install and connect
 
-## Run the CI artifact
-
-On an x86-64 Linux desktop with X11 or XWayland, download the **BoostSSH-linux-x64-preview** artifact from a successful **Linux desktop preview** run. Unzip the GitHub artifact first. The inner archive retains executable permissions and includes the .NET 10.0.16 runtime and its license notices.
+On Ubuntu 24.04, install the native runtime dependencies. Use your desktop’s existing Secret Service provider if it already has one.
 
 ```bash
-mkdir -p boostssh-preview
-tar -xzf BoostSSH-linux-x64-preview.tar.gz -C boostssh-preview
-./boostssh-preview/BoostSSH
+sudo apt-get install libssh-4 libsecret-1-0 gnome-keyring mosh \
+  fonts-dejavu-core libfontconfig1 libice6 libsm6 libx11-6 libx11-xcb1 \
+  libxext6 libxi6 libxrandr2 libxrender1 libxcursor1
 ```
 
-To try it without a personal log, create a short sample and open it from the viewer.
+Download **BoostSSH-linux-x64** from a successful [desktop workflow](../.github/workflows/windows.yml) and unzip the GitHub artifact. Extract the tarball into a new directory, keeping the launcher, worker and libraries together. It includes the .NET runtime.
 
 ```bash
-printf '\033[1;33mBuild complete\033[0m\r\nAll checks passed.\r\n' > example.ansi
+mkdir boostssh
+tar -xzf BoostSSH-linux-x64.tar.gz -C boostssh
+./boostssh/BoostSSH
 ```
 
-## Build and verify
+1. Enter `sam@build.example:2222` with your own account and server. Press Enter and check the server fingerprint with its administrator before trusting it.
+2. Right-click the terminal for **Files**, **Ports** and **Move to window**. Turn on tabs in **Settings** or keep each connection in a separate window.
+3. For a local terminal, choose **Local** and enter `bash` or `sh`. Blank selects Bash. A synced local profile that names a Windows shell needs editing before use on Linux. Arbitrary commands and paths are rejected as shell names.
 
-Use the .NET 10 SDK, Python 3, Bash, tar and gzip from the repository root. The workflow targets Ubuntu 24.04 x64. The following packages provide the fonts, windowing libraries and virtual display for tests.
+Mosh uses the system `/usr/bin/mosh-client` and requires a compatible server. The host’s libssh version determines available SSH algorithms. If a required algorithm is unavailable, the connection fails. Kubernetes tools are fetched on demand from the upstream Kubernetes and Helm release sites with pinned digests. See [tool selection](../src/BoostSSH.Kubernetes/ToolCatalog.cs).
+
+Use `./BoostSSH --viewer` to open a local UTF-8 ANSI capture of up to 2 MiB in a read-only terminal. This mode requires no profile or keyring.
+
+## Saved data and sync
+
+By default the profile is under `$XDG_DATA_HOME/BoostSSH`, normally `~/.local/share/BoostSSH`. Set `BOOSTSSH_DATA_DIR` to an absolute, private directory for an isolated profile. A fresh profile gets an opaque `keyring.id` and a random data protection key stored in the desktop’s Secret Service. The key is required to reopen protected data. If the keyring is locked, unlock it and choose **Try again**. If the service is missing, install or enable it and sign in to your desktop again. Removing the keyring entry or ID can make saved data inaccessible.
+
+To move between systems, use an [encrypted backup](Windows.md#transfer-an-encrypted-file) or [Google Drive sync](Windows.md#sharing-configuration-with-android). The on-disk profile is tied to the user’s keyring. CI packages contain no OAuth client. For a developer build, set `BOOSTSSH_GOOGLE_CLIENT` to the absolute path of the matching Google **Desktop** client file before launching the supervisor. Keep the file outside the checkout.
+
+## Platform adapters
+
+| Boundary | Linux implementation |
+| --- | --- |
+| Worker identity and activation | [ProcessPlatform](../src/BoostSSH/ProcessPlatform.cs) checks Unix socket credentials, parent PID and the executable path. The shared [supervisor](../src/BoostSSH/Supervisor.cs) can reattach after a desktop process crash. |
+| SSH and SFTP | [SocketReadiness](../src/BoostSSH.Transport/SocketReadiness.cs) watches the file descriptor owned by libssh. Authentication, host trust and file operations use the shared transport. |
+| Local shell and Mosh | [LocalPty](../src/BoostSSH/LocalPty.cs) selects the [Linux implementation](../src/BoostSSH/LocalPty.Linux.cs). A [native helper](../native/pty/boostssh-pty.c) creates a controlling terminal using `posix_spawn`. |
+| Profiles, Kubernetes and transcripts | [ProfileProtection](../src/BoostSSH.Protection/ProfileProtection.cs) selects [Secret Service](../src/BoostSSH.Protection/SecretService.cs) on Linux and current-user DPAPI on Windows. The [interchange formats](contracts.md) stay independent of both. |
+
+Linux currently relies on the desktop environment for the touch keyboard and window-manager behavior. Use the terminal’s **Move to window** command where native title-bar drag merging is unavailable. Logging out or terminating the supervisor ends its sessions.
+
+## Build and test
+
+Use the .NET 10 SDK, Bash, Python 3.11 or newer and an x64 Linux host with glibc 2.34 or newer. PowerShell 7 runs the shared test script. Install the runtime dependencies above, then use a dedicated Python environment.
 
 ```bash
-sudo apt-get update
-sudo apt-get install -y --no-install-recommends \
-  xvfb xauth fonts-dejavu-core libfontconfig1 libice6 libsm6 \
-  libx11-6 libx11-xcb1 libxext6 libxi6 libxrandr2 libxrender1 libxcursor1
-python3 -B contracts/check.py --pinned
-dotnet test tests/BoostSSH.Terminal.Tests -c Release
-dotnet test tests/BoostSSH.Sync.Tests -c Release
+sudo apt-get install build-essential clang zlib1g-dev libsecret-tools dbus \
+  xvfb xauth xdotool openbox x11-utils procps python3-venv
+venv="$(mktemp -d)"
+python3 -m venv "$venv"
+source "$venv/bin/activate"
+python -m pip install paramiko==5.0.0
+python -B contracts/check.py --pinned
 bash scripts/Publish-Linux.sh
-timeout 60s xvfb-run -a ./artifacts/linux-x64/BoostSSH --smoke-test
+bash scripts/Test-Keyring.sh pwsh -NoProfile -File scripts/Test.ps1 -NativeWorker -CollectOnly
+bash scripts/Test-Keyring.sh xvfb-run -a bash scripts/Smoke-Linux.sh artifacts/BoostSSH-linux-x64.tar.gz
 ```
 
-The [workflow](../.github/workflows/linux.yml) runs the smoke test on the extracted archive. It opens the actual Avalonia window, renders the terminal, checks the welcome text and verifies that no profile directory was created. The terminal and sync tests run separately with synthetic data. The archive is written to `artifacts/BoostSSH-linux-x64-preview.tar.gz`.
+The [Linux job](../.github/workflows/linux.yml) uses an isolated home directory, session bus and disposable keyring. The packaged test opens the launcher and local terminal on a private virtual display, verifies second-instance activation, interrupts the test desktop and checks that the shell retains its PID and state. The [joint coverage check](../CONTRIBUTING.md#cross-platform-coverage) also requires the Windows reports.

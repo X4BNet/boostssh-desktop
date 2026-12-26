@@ -1,18 +1,18 @@
 # BoostSSH Desktop
 
-BoostSSH is a desktop SSH client with a quick-connect field, a saved address book and detachable terminals. It uses C#, .NET 10, Avalonia and libssh. On Windows each connection runs in a separate worker so that a restarted desktop can reattach to active sessions.
+BoostSSH is a desktop SSH client with a quick-connect field, a saved address book and detachable terminals. It uses C#, .NET 10, Avalonia and libssh. On Windows and Linux each connection runs in a separate worker so that a restarted desktop can reattach to active sessions.
 
 | Target | Status | Build |
 | --- | --- | --- |
 | Windows 10 (1809+) and 11, x64 | Unsigned preview. Standalone EXE. | [Windows CI](.github/workflows/windows.yml) |
 | Windows ARM64 | Cross-compiled only. Untested. | [Windows CI](.github/workflows/windows.yml) |
-| Linux x64 | Read-only terminal capture viewer. Live SSH is unavailable. See [Linux build and limitations](docs/linux.md). | [Linux CI](.github/workflows/linux.yml) |
+| Linux x64 | Desktop preview with SSH, SFTP, local shells and recovery. [Installation and requirements](docs/linux.md). | [Linux CI](.github/workflows/linux.yml) |
 
-## Connect on Windows
+## Connect
 
-1. Start `BoostSSH.exe`. Enter an SSH destination such as `sam@build.example:2222` and press Enter. Choose **Save…** to keep it for later.
+1. Start `BoostSSH.exe` on Windows or `./BoostSSH` on Linux. Enter an SSH destination such as `sam@build.example:2222` and press Enter. Choose **Save…** to keep it for later.
 2. Check the server fingerprint against a trusted source before accepting a new host key.
-3. Right-click the terminal or press **Shift+F10** for files, local port forwarding, snippets and session controls. Connections open in separate windows by default. Drag one title bar onto another to combine them, or turn on tabs in **Settings**.
+3. Right-click the terminal or press **Shift+F10** for files, local port forwarding, snippets and session controls. Connections open in separate windows by default. Use **Move to window** to combine terminals, or turn on tabs in **Settings**.
 
 See the [Windows guide](docs/Windows.md) for keyboard shortcuts, icons, groups, connection logs and settings. The [feature map](design/Parity.md) lists known differences from Android.
 
@@ -39,10 +39,10 @@ After publishing x64, install Python 3.11 or newer and use a disposable Python e
 
 ```powershell
 python -m pip install paramiko==5.0.0
-./scripts/Test.ps1 -NativeWorker
+./scripts/Test.ps1 -NativeWorker -CollectOnly
 ```
 
-The Windows suite enforces at least **90% global branch coverage**. [Contributing](CONTRIBUTING.md) covers cross-client checks, packaged UI tests and the release checklist. Follow the [design guide](design/README.md) for interface work.
+CI enforces at least **90% global branch coverage** using the Windows and Linux x64 suites. [Contributing](CONTRIBUTING.md) covers cross-client checks, packaged UI tests and the release checklist. Follow the [design guide](design/README.md) for interface work.
 
 Use the [security reporting instructions](SECURITY.md) for sensitive issues. See [third-party notices](THIRD_PARTY_NOTICES.md) for dependencies and bundled assets.
 
