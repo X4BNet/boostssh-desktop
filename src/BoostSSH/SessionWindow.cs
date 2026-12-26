@@ -187,9 +187,11 @@ internal sealed partial class SessionWindow : Window
 
     private void Select(Session s)
     {
+        // A menu click may arrive after the worker closed or the tab moved.
+        if (!headers.TryGetValue(s.Id, out var header)) return;
         if (active != s) ContextMenu?.Close();
         active = s;
-        ApplyWindowIcon(headers[s.Id].Artwork);
+        ApplyWindowIcon(header.Artwork);
         surface.Content = s.View;
         FitTabs();
         UpdateTitle();
@@ -245,6 +247,7 @@ internal sealed partial class SessionWindow : Window
     {
         int index = tabs.IndexOf(s);
         if (index < 0) return;
+        tabList.ContextMenu?.Close();
         tabs.RemoveAt(index);
         headers.Remove(s.Id);
         strip.Items.RemoveAt(index);
@@ -261,7 +264,7 @@ internal sealed partial class SessionWindow : Window
     public void Resume(Session? session = null)
     {
         if (!IsVisible) Show();
-        WindowState = WindowState.Normal;
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Activate();
         if ((session ?? active) is { } target) Select(target);
     }

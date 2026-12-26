@@ -20,7 +20,10 @@ internal sealed partial class App : Application
     internal Preferences Options { get; private set; } = new();
     internal readonly Dictionary<Guid, SessionWindow> Windows = [];
     private readonly Dictionary<(Guid Id, int Hop), (string Password, string Phrase)> logins = [];
+    // The supervisor may queue a launch before it creates the worker and sends Attached.
+    private readonly Dictionary<Guid, Guid> pendingGroups = [];
     private readonly Dictionary<Guid, Session> live = [];
+    internal bool HasConnections => pendingGroups.Count != 0 || Windows.Values.Any(w => w.HasRunning);
     private IClassicDesktopStyleApplicationLifetime lifetime = null!;
     private Launcher? launcher;
     internal Launcher? Launcher => launcher;
@@ -149,7 +152,7 @@ internal sealed partial class App : Application
     public void CheckExit()
     {
         if (quitting) return;
-        if (launcher == null && Windows.Count == 0 && live.Count == 0) Exit();
+        if (launcher == null && Windows.Count == 0 && live.Count == 0 && pendingGroups.Count == 0) Exit();
         else if (launcher == null && Windows.Values.All(w => !w.IsVisible) && live.Count != 0) ShowLauncher();
     }
 
@@ -193,6 +196,7 @@ internal sealed partial class App : Application
         {
             case Op.Launch: ShowLauncher(); break;
             case Op.Attached:
+                pendingGroups.Remove(msg.Id);
                 var s = new Session(this, msg.Id, msg.Text ?? "Terminal", msg.Address);
                 live.Add(msg.Id, s);
                 var placement = msg.Place ?? new Placement(Guid.NewGuid());
@@ -201,7 +205,16 @@ internal sealed partial class App : Application
                 break;
             case Op.Fail:
                 if (live.TryGetValue(msg.Id, out var failed)) failed.ConnectionFailed(msg);
-                else if (launcher != null) _ = Ui.Warn(launcher, msg.Text ?? "Connection failed");
+                else
+                {
+                    // A rejected launch has no worker to send Ended.
+                    if (pendingGroups.Remove(msg.Id))
+                    {
+                        ClearLogin(msg.Id);
+                        if (launcher == null) ShowLauncher();
+                    }
+                    if (launcher != null) _ = Ui.Warn(launcher, msg.Text ?? "Connection failed");
+                }
                 break;
             default:
                 if (live.TryGetValue(msg.Id, out var session)) Handle(session, msg);
@@ -225,11 +238,7 @@ internal sealed partial class App : Application
                 session.Alive = false;
                 session.FailPending();
                 if (session.Closing) session.Window.Remove(session);
-                else
-                {
-                    session.ConnectionEnded();
-                    session.Window.Resume();
-                }
+                else session.ConnectionEnded();
                 launcher?.UpdateTarget();
                 CheckExit();
                 break;
@@ -289,7 +298,11 @@ internal sealed partial class App : Application
         var route = Route(p, available ?? Account.State.Connections);
         identities ??= Account.State.Identities;
         Guid id = Guid.NewGuid();
-        group ??= Options.Tabs ? Windows.Values.FirstOrDefault(x => x.IsVisible)?.Group : null;
+        if (group == null && Options.Tabs)
+        {
+            group = Windows.Values.FirstOrDefault(x => x.IsVisible)?.Group;
+            if (group == null && pendingGroups.Count != 0) group = pendingGroups.Values.First();
+        }
         var jumps = route.Select((hop,index) =>
         {
             var entry = identities.FirstOrDefault(x => x.Id == hop.IdentityId);
@@ -303,7 +316,9 @@ internal sealed partial class App : Application
         // A recovered desktop resolves artwork from its own vault. Do not put
         // images, credentials or a copy of the profile in the session header.
         var address = Guid.TryParse(p.Id, out var profile) ? new SessionAddress("", "", profile) : null;
-        Send(new(Op.Open, id, p.DisplayName(), Start: spec, Place: new Placement(group ?? Guid.NewGuid(), Active: true), Address: address));
+        var place = new Placement(group ?? Guid.NewGuid(), Active: true);
+        pendingGroups.Add(id, place.Group);
+        Send(new(Op.Open, id, p.DisplayName(), Start: spec, Place: place, Address: address));
     }
 
     internal static string Canonical(string host, int port)
@@ -312,13 +327,14 @@ internal sealed partial class App : Application
         return port == 22 ? address : address + ":" + port;
     }
 
-    private async Task<string?> CheckTrust(Window window, Packet msg)
+    private async Task<string?> CheckTrust(Session session, Packet msg)
     {
         var key = JsonSerializer.Deserialize<string[]>(msg.Data!)!;
         string endpoint = Canonical(msg.Text!, msg.A);
         var known = Account.State.Hosts.Where(h => string.Equals(h.Hostname, endpoint, StringComparison.OrdinalIgnoreCase)).ToList();
         if (known.Any(h => h.Type == key[0] && h.Key == key[1])) return "once";
-        string? action = await Ui.ReviewHost(window, msg.Text!, msg.A, key[0], key[2], known.Count != 0);
+        session.Window.Resume(session);
+        string? action = await Ui.ReviewHost(session.Window, msg.Text!, msg.A, key[0], key[2], known.Count != 0);
         if (known.Count != 0) return null;
         if (action == "Once") return "once";
         if (action != "Save") return null;
@@ -336,10 +352,8 @@ internal sealed partial class App : Application
         string? value = null;
         try
         {
-            var window = session.Window;
-            window.Resume(session);
             var saved = logins.GetValueOrDefault((session.Id, msg.B));
-            if (msg.Kind == Op.AskHost) value = await CheckTrust(window, msg);
+            if (msg.Kind == Op.AskHost) value = await CheckTrust(session, msg);
             else if (msg.Kind == Op.Password && !string.IsNullOrEmpty(saved.Password))
             {
                 value = saved.Password;
@@ -350,11 +364,15 @@ internal sealed partial class App : Application
                 value = saved.Phrase;
                 logins[(session.Id, msg.B)] = (saved.Password, "");
             }
-            else value = await Ui.Ask(window, session.Name, msg.Kind switch
+            else
             {
-                Op.Password => "Password", Op.Passphrase => "Private key passphrase",
-                _ => msg.Text ?? "Authentication"
-            }, msg.A == 0);
+                session.Window.Resume(session);
+                value = await Ui.Ask(session.Window, session.Name, msg.Kind switch
+                {
+                    Op.Password => "Password", Op.Passphrase => "Private key passphrase",
+                    _ => msg.Text ?? "Authentication"
+                }, msg.A == 0);
+            }
         }
         catch (Exception e) { await Ui.Warn(session.Window, e.Message); }
         finally { Send(new(Op.Answer, msg.Id, value, Request: msg.Request)); }

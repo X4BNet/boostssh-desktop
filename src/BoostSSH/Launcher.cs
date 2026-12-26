@@ -429,7 +429,7 @@ internal sealed partial class Launcher : Window
 
     private async void ExitAll()
     {
-        if (app.Windows.Values.Any(w => w.HasRunning) && app.Options.Ask &&
+        if (app.HasConnections && app.Options.Ask &&
             await Choose(this, "Exit BoostSSH", "Disconnect all sessions and exit?", "Disconnect", "Cancel") != "Disconnect") return;
         app.Exit();
     }
