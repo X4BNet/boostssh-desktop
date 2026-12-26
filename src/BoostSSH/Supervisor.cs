@@ -157,7 +157,7 @@ internal sealed class Supervisor(string instance)
         var launching = StartWorkers();
         var restarts = new Queue<DateTime>();
 
-        async Task<bool> RestoreDesktop(bool manual)
+        async Task RestoreDesktop(bool manual)
         {
             if (manual) restarts.Clear();
             while (restarts.TryPeek(out var first) && DateTime.UtcNow - first > TimeSpan.FromMinutes(1))
@@ -169,7 +169,7 @@ internal sealed class Supervisor(string instance)
                 try
                 {
                     await StartDesktop();
-                    return true;
+                    return;
                 }
                 catch (Exception ex) when (desktop == null && !stop.IsCancellationRequested)
                 {
@@ -178,8 +178,6 @@ internal sealed class Supervisor(string instance)
                     Paths.Log(ex);
                 }
             }
-            // A manual launch can attach again after automatic retries run out.
-            return sessions.Count != 0 || starting.Count != 0;
         }
 
         try
@@ -202,14 +200,14 @@ internal sealed class Supervisor(string instance)
                 else if (source == null)
                 {
                     if (desktop != null) await Deliver(desktop, msg);
-                    else if (!await RestoreDesktop(manual: true)) return 1;
+                    else await RestoreDesktop(manual: true);
                 }
                 else if (source == desktop)
                 {
                     if (msg.Kind == Op.Ended)
                     {
                         desktop = null;
-                        if (!await RestoreDesktop(manual: false)) return 1;
+                        await RestoreDesktop(manual: false);
                     }
                     else if (!await FromDesktop(msg)) break;
                 }
@@ -218,6 +216,9 @@ internal sealed class Supervisor(string instance)
                     if (msg.Kind == Op.Ended) sessions.Remove(msg.Id);
                     await Deliver(desktop, msg);
                 }
+                // After automatic retries run out, stay available for a manual
+                // launch only while a worker is running or still starting.
+                if (desktop == null && sessions.Count == 0 && starting.Count == 0) return 1;
             }
             return 0;
         }

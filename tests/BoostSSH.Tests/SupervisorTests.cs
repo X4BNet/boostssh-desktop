@@ -69,9 +69,10 @@ public class SupervisorTests
     }
 
     [Theory]
-    [InlineData(1)]
-    [InlineData(3)]
-    public async Task FailedRelaunchKeepsTheWorkerAndRestoresTheNextDesktop(int failures)
+    [InlineData(1, true)]
+    [InlineData(3, true)]
+    [InlineData(3, false)]
+    public async Task FailedRelaunchKeepsTheSupervisorOnlyWhileWorkersRemain(int failures, bool relaunch)
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(12));
         var token = deadline.Token;
@@ -101,8 +102,15 @@ public class SupervisorTests
 
         if (failures == 3)
         {
-            // Automatic attempts are exhausted. A launch must still find the original worker.
             await failed.Task.WaitAsync(token);
+            if (!relaunch)
+            {
+                // No desktop can send Exit once the remote side closes the last session.
+                worker.Dispose();
+                Assert.Equal(1, await running.WaitAsync(token));
+                return;
+            }
+            // A manual launch must still find the original worker.
             using var launch = new NamedPipeClientStream(".", instance, PipeDirection.Out);
             await launch.ConnectAsync(2000, token);
         }

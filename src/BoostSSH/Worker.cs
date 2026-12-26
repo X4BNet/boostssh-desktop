@@ -42,9 +42,9 @@ internal sealed class Worker(Link parent, string? profileRoot = null) : ISshProm
 
     public static async Task<int> Run(Link parent, string? profileRoot = null)
     {
-        var worker = new Worker(parent, profileRoot);
         var first = await parent.Read();
         if (first is not { Kind: Op.Open, Start: { } spec }) return 1;
+        var worker = new Worker(parent, profileRoot);
         try
         {
             await worker.RunSession(spec);
