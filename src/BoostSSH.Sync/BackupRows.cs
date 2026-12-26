@@ -84,7 +84,7 @@ internal static class BackupRows
     {
         if (!RequiredParents.TryGetValue(kind, out var fields)) return false;
         foreach (string field in fields)
-            if (row.Get(field) is { } id && Existing(state, References[field], id) == null) return true;
+            if (row.Get(field) is not { } id || Existing(state, References[field], id) == null) return true;
         return false;
     }
 
