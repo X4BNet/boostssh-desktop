@@ -30,7 +30,7 @@ See the [Windows guide](docs/Windows.md) for keyboard shortcuts, icons, groups, 
 
 ## Share configuration with Android
 
-Use [encrypted backup files](docs/Windows.md#transfer-an-encrypted-file) for a one-time transfer. [Google Drive sync](docs/Windows.md#sharing-configuration-with-android) requires a build configured for the same Google project as the mobile app. The standard CI artifacts ship without a Google client. SSH and encrypted backup files work without a Google account.
+Official Windows and Linux [downloads](https://github.com/X4BNet/boostssh-desktop/releases), including new `git-<commit>` previews, have [Google Drive sync](docs/Windows.md#sharing-configuration-with-android) built in. Choose **Sync** and sign in with the same Google account as on Android. SSH and [encrypted backup files](docs/Windows.md#transfer-an-encrypted-file) work without a Google account.
 
 The [shared format tests](docs/contracts.md) use a pinned set of synthetic files checked into this repository. Building and running these tests requires neither a Google account nor access to the Android repository.
 

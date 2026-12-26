@@ -64,10 +64,13 @@ def check_target(tag, sha):
 
 
 def notes(tag, sha, repo):
+    drive = (f"Choose **Sync** to [connect Google Drive]({repo}/blob/{sha}/docs/Windows.md#sharing-configuration-with-android)."
+             if repo.lower() == "https://github.com/x4bnet/boostssh-desktop" else "Google Drive requires a configured client.")
     return f"""BoostSSH Desktop **{tag}** · [source]({repo}/tree/{sha})
 
 - Windows x64 and Linux x64 have passed CI. Windows ARM64 is **untested**.
-- These unsigned builds omit the Google OAuth client. [Linux setup]({repo}/blob/{sha}/docs/linux.md)
+- {drive}
+- These builds are unsigned. [Linux setup]({repo}/blob/{sha}/docs/linux.md)
 - Check downloads against `SHA256SUMS`. Keep `BoostSSH-notices.zip` with the Windows executables.
 
 [Build instructions and patches]({repo}/tree/{sha}/native) · [Third-party notices]({repo}/blob/{sha}/THIRD_PARTY_NOTICES.md) · [libssh 0.12.2 source](https://www.libssh.org/files/0.12/libssh-0.12.2.tar.xz) · [mosh-rs source](https://github.com/Arunjay4213/mosh-rs/tree/v0.2.0)
