@@ -200,12 +200,14 @@ internal sealed partial class App : Application
         {
             case Op.Launch: ShowLauncher(); break;
             case Op.Attached:
-                pendingGroups.Remove(msg.Id);
+                bool requested = pendingGroups.Remove(msg.Id);
                 var s = new Session(this, msg.Id, msg.Text ?? "Terminal", msg.Address);
                 live.Add(msg.Id, s);
                 var placement = msg.Place ?? new Placement(Guid.NewGuid());
-                GetWindow(placement).Add(s, placement.Active);
-                launcher?.UpdateTarget();
+                var destination = GetWindow(placement);
+                destination.Add(s, placement.Active);
+                if (requested && placement.Active && destination.WindowState == WindowState.Minimized)
+                    destination.Resume(s);
                 break;
             case Op.Fail:
                 if (live.TryGetValue(msg.Id, out var failed)) failed.ConnectionFailed(msg);
@@ -304,7 +306,9 @@ internal sealed partial class App : Application
         Guid id = Guid.NewGuid();
         if (group == null && Options.Tabs)
         {
-            group = Windows.Values.FirstOrDefault(x => x.IsVisible)?.Group;
+            var visible = Windows.Values.Where(x => x.IsVisible);
+            group = (visible.FirstOrDefault(x => x.WindowState != WindowState.Minimized)
+                ?? visible.FirstOrDefault())?.Group;
             if (group == null && pendingGroups.Count != 0) group = pendingGroups.Values.First();
         }
         var jumps = route.Select((hop,index) =>

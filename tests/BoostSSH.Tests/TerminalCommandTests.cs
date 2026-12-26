@@ -263,6 +263,65 @@ public sealed class TerminalCommandTests
     }
 
     [AvaloniaFact]
+    public async Task RequestedTabPrefersANormalWindowAndRestoresAnExplicitDestination()
+    {
+        using var d = new WindowTests.Desktop();
+        d.App.Configure(d.App.Options with { Tabs = true });
+        var minimized = d.Add("First").Window;
+        minimized.WindowState = WindowState.Minimized;
+        var visible = d.Add("Second").Window;
+        var profile = new SyncedConnection(Guid.NewGuid().ToString(), "Target", "example.invalid");
+        d.App.Open(profile, null, null, null);
+        var implicitTab = await d.Read(Op.Open);
+        Assert.Equal(visible.Group, implicitTab.Place!.Group);
+        d.Attach(implicitTab.Id, implicitTab.Place);
+        Assert.Equal(WindowState.Minimized, minimized.WindowState);
+
+        d.App.Open(profile, null, null, null, minimized.Group);
+        var explicitTab = await d.Read(Op.Open);
+        var shown = d.Attach(explicitTab.Id, explicitTab.Place);
+        Assert.Same(minimized, shown.Window);
+        Assert.Equal(WindowState.Normal, minimized.WindowState);
+    }
+
+    [AvaloniaFact]
+    public async Task RequestedTabRestoresTheOnlyMinimizedWindow()
+    {
+        using var d = new WindowTests.Desktop();
+        d.App.Configure(d.App.Options with { Tabs = true });
+        var first = d.Add().Window;
+        first.WindowState = WindowState.Minimized;
+        d.App.Open(new SyncedConnection("id", "New", "example.invalid"), null, null, null);
+        var packet = await d.Read(Op.Open);
+        var session = d.Attach(packet.Id, packet.Place);
+        Assert.Same(first, session.Window);
+        Assert.Equal(WindowState.Normal, first.WindowState);
+    }
+
+    [AvaloniaFact]
+    public void RecoveryDoesNotRestoreAMinimizedWindowForABackgroundTab()
+    {
+        using var d = new WindowTests.Desktop();
+        var first = d.Add().Window;
+        first.WindowState = WindowState.Minimized;
+        d.Attach(Guid.NewGuid(), new(first.Group));
+        Assert.Equal(WindowState.Minimized, first.WindowState);
+    }
+
+    [AvaloniaFact]
+    public void NewTabTargetCaptionFollowsSelectionInTheSameWindow()
+    {
+        using var d = new WindowTests.Desktop();
+        var a = d.Add("One");
+        d.Add("Two", a.Window);
+        Click(a.Window, "NewTab");
+        var hint = d.Main.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "New tab in Two");
+        a.Window.Resume(a);
+        Pump();
+        Assert.Equal("New tab in One", hint.Text);
+    }
+
+    [AvaloniaFact]
     public async Task NewTabTargetsThatWindowOnlyForTheNextSuccessfulOpen()
     {
         using var d = new WindowTests.Desktop();
