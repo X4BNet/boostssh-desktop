@@ -39,6 +39,7 @@ public sealed class TranscriptWindow : Window
     private readonly Grid layout = new() { RowDefinitions = new("*,Auto") };
     private Button? confirming;
     private string selectionStatus = "";
+    private bool selectionError;
     private string query = "";
     private int offset;
     private bool busy;
@@ -324,6 +325,7 @@ public sealed class TranscriptWindow : Window
     private async Task ShowPage(int index)
     {
         CancelConfirmation();
+        selectionError = false;
         output.Text = "";
         delete.IsEnabled = upload.IsEnabled = earlier.IsEnabled = later.IsEnabled = false;
         panes.IsVisible = sessions.ItemCount != 0;
@@ -340,8 +342,23 @@ public sealed class TranscriptWindow : Window
         }
         offset = Math.Max(0, index);
         string filter = selected.Destination.Contains(query, StringComparison.OrdinalIgnoreCase) ? "" : query;
-        var events = await Read(store => store.Read(selected.Id, filter).Skip(offset).Take(PageSize + 1).ToList());
+        var events = await Read(store =>
+        {
+            if (selected.Unreadable) return null;
+            try { return store.Read(selected.Id, filter).Skip(offset).Take(PageSize + 1).ToList(); }
+            catch (Exception error) when (TranscriptStore.IsUnreadable(error)) { return null; }
+        });
         if (closing.IsCancellationRequested) return;
+        if (events == null)
+        {
+            delete.IsEnabled = selected.State != "RECORDING";
+            earlier.IsEnabled = offset > 0;
+            selectionError = true;
+            selectionStatus = "This transcript could not be read." +
+                (drive == null ? "" : " If you uploaded a copy, try Restore from Drive.");
+            Message(selectionStatus, true);
+            return;
+        }
         var text = new StringBuilder();
         foreach (var item in events.Take(PageSize))
             text.AppendLine(item.Kind == "OUTPUT" ? item.Text : $"[{item.Kind} {item.Text}]");
@@ -361,7 +378,7 @@ public sealed class TranscriptWindow : Window
         AutomationProperties.SetName(confirming, (string)confirming.Content);
         confirming = null;
         cancel.IsVisible = false;
-        Message(selectionStatus);
+        Message(selectionStatus, selectionError);
     }
 
     private Task Confirm(Button button, Func<Task> operation)
