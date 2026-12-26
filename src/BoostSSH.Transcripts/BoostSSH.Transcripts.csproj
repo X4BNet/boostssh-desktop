@@ -4,6 +4,6 @@
     <ProjectReference Include="../BoostSSH.Sync/BoostSSH.Sync.csproj" />
     <PackageReference Include="Avalonia" Version="12.2.2" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
-    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.16" />
+    <ProjectReference Include="../BoostSSH.Protection/BoostSSH.Protection.csproj" />
   </ItemGroup>
 </Project>

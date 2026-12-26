@@ -2,7 +2,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="BoostSSH.Kubernetes.Tests" />
     <PackageReference Include="Avalonia" Version="12.2.2" />
-    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.16" />
+    <ProjectReference Include="../BoostSSH.Protection/BoostSSH.Protection.csproj" />
     <PackageReference Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 </Project>

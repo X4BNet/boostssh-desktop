@@ -28,7 +28,7 @@
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
     <PackageReference Include="Google.Apis.Auth" Version="1.80.0" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
-    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.16" />
+    <ProjectReference Include="../BoostSSH.Protection/BoostSSH.Protection.csproj" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\BoostSSH.TerminalView\BoostSSH.TerminalView.csproj" />
@@ -38,7 +38,7 @@
     <ProjectReference Include="..\BoostSSH.Kubernetes\BoostSSH.Kubernetes.csproj" />
     <ProjectReference Include="..\BoostSSH.Transcripts\BoostSSH.Transcripts.csproj" />
   </ItemGroup>
-  <ItemGroup Condition="'$(WorkerImage)' != ''">
+  <ItemGroup Condition="'$(WorkerImage)' != '' And '$(RuntimeIdentifier)' != 'linux-x64'">
     <Content Include="$(WorkerImage)" Link="BoostSSH.Worker.exe" CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
