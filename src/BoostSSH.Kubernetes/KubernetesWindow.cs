@@ -93,7 +93,7 @@ public sealed class KubernetesWindow : Window
         contexts.SelectionChanged += (_, _) =>
         {
             if (contexts.SelectedItem is not ClusterContext selected) return;
-            output.Text = "";
+            ClearResults();
             server.Text = selected.Server;
             ns.Text = selected.Namespace;
         };
@@ -242,8 +242,11 @@ public sealed class KubernetesWindow : Window
             Grid.SetColumnSpan(resourceField, logs ? 1 : 2);
             ArrangeInputs();
         }
+        foreach (var field in new[] { ns, resource, container })
+            field.TextChanging += (_, _) => ClearResults();
         operations.SelectionChanged += (_, _) =>
         {
+            ClearResults();
             if (operations.SelectedItem != null) UpdateOperation();
         };
         SizeChanged += (_, e) => { if (e.WidthChanged) ArrangeInputs(); };
@@ -289,6 +292,13 @@ public sealed class KubernetesWindow : Window
         runButton.Classes.Set("accent", !empty);
         ShowStatus(empty ? "Import a trusted kubeconfig to get started."
             : "BoostSSH downloads kubectl or Helm when you first run a query.");
+    }
+
+    private void ClearResults()
+    {
+        if (string.IsNullOrEmpty(output.Text)) return;
+        output.Text = "";
+        ShowStatus("Run the updated query to see results.");
     }
 
     private void ShowStatus(string text, bool error = false)
