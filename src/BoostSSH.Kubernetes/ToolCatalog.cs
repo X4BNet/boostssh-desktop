@@ -85,9 +85,15 @@ internal sealed record ToolPlatform(string System, string Suffix, string Archive
         };
         return helm
             ? new(new($"https://get.helm.sh/helm-v{version}-{System}-{arch}{ArchiveExtension}"), hash,
-                  $"{System}-{arch}/helm{Suffix}", this)
-            : new(new($"https://dl.k8s.io/release/v{version}/bin/{System}/{arch}/kubectl{Suffix}"), hash, null, this);
+                  $"{System}-{arch}/helm{Suffix}", this, version)
+            : new(new($"https://dl.k8s.io/release/v{version}/bin/{System}/{arch}/kubectl{Suffix}"), hash, null, this, version);
     }
 }
 
-internal sealed record ToolPackage(Uri Address, string Digest, string? Entry, ToolPlatform Platform);
+internal sealed record ToolPackage(Uri Address, string Digest, string? Entry, ToolPlatform Platform, string Version)
+{
+    internal ToolDownload Download => new(Entry == null ? "kubectl" : "Helm", Version, Address.Host);
+}
+
+// The desktop sees the public description only. The broker selects the URI and digest.
+internal sealed record ToolDownload(string Name, string Version, string Host);

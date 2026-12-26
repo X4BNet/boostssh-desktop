@@ -4,7 +4,9 @@
 import base64
 import concurrent.futures
 import contextlib
+import ntpath
 import os
+import re
 import socket
 import struct
 import subprocess
@@ -15,7 +17,50 @@ import threading
 # Set at the user's request. Public executable path and profile selector only.
 EXE = "__BOOSTSSH_EXECUTABLE__"
 PROFILE = "__BOOSTSSH_PROFILE__"
+PACKAGED = "__BOOSTSSH_MSIX__" == "1"
 MAX_FRAME = 256 * 1024
+
+
+def package_version(value):
+    if not re.fullmatch(r"[0-9]{1,5}(?:\.[0-9]{1,5}){3}", value):
+        raise ValueError("Invalid package version")
+    parts = tuple(map(int, value.split(".")))
+    if max(parts) > 65535 or ".".join(map(str, parts)) != value:
+        raise ValueError("Invalid package version")
+    return parts
+
+
+class Relay:
+    def __init__(self, path, marker):
+        self.path = path
+        self.marker = marker
+        if marker:
+            self.lock = threading.Lock()
+            package, self.binary = ntpath.split(path)
+            self.parent, name = ntpath.split(package)
+            self.fields = name.split("_")
+            self.minimum = package_version(self.fields[1])
+
+    def target(self):
+        if not self.marker:
+            return self.path
+        # Re-read on each client, even for a shell that predates an update.
+        # Only four canonical decimal numbers may change. The install parent,
+        # package name, architecture, publisher and binary stay pinned.
+        with self.lock, open(self.marker, "rb") as source:
+            version = source.read(24).decode("ascii")
+            current = package_version(version)
+            if current < self.minimum:
+                raise ValueError("Older relay package")
+            self.minimum = current
+            self.fields[1] = version
+            return ntpath.join(self.parent, "_".join(self.fields), self.binary)
+
+    def executable(self):
+        path = subprocess.check_output(["/usr/bin/wslpath", "-u", self.target()], text=True).rstrip("\n")
+        if not path.startswith("/") or not os.access(path, os.X_OK):
+            raise OSError("Windows BoostSSH executable unavailable")
+        return path
 
 
 def send(stream, data):
@@ -35,7 +80,7 @@ def receive(stream):
     return data
 
 
-def serve(client, executable, slots):
+def serve(client, target, slots):
     # The Windows broker treats this information as an advisory description.
     # Linux enforces UID membership locally. Windows authorizes WSL separately.
     try:
@@ -48,7 +93,7 @@ def serve(client, executable, slots):
             client.settimeout(300)
             with client.makefile("rwb") as conn:
                 first = receive(conn)
-                relay = subprocess.Popen([executable, "--wsl-agent"], stdin=subprocess.PIPE,
+                relay = subprocess.Popen([target.executable(), "--wsl-agent"], stdin=subprocess.PIPE,
                                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
                 try:
                     send(relay.stdin, PROFILE.encode("ascii"))
@@ -69,7 +114,7 @@ def serve(client, executable, slots):
                         relay.kill()
                         with contextlib.suppress(subprocess.TimeoutExpired):
                             relay.wait(timeout=2)
-    except (OSError, EOFError, ValueError, struct.error):
+    except (OSError, EOFError, ValueError, struct.error, subprocess.CalledProcessError):
         # Refused, disconnected and declined clients must not stop the listener.
         pass
     finally:
@@ -82,7 +127,7 @@ def shell_started(pid):
         return stat.read().rsplit(b")", 1)[1].split()[19]
 
 
-def start(executable, shell):
+def start(target, shell):
     born = shell_started(shell)
     # Each activation uses an unpredictable directory on the Linux filesystem.
     with tempfile.TemporaryDirectory(prefix="boostssh-", dir="/tmp") as root:
@@ -107,18 +152,21 @@ def start(executable, shell):
                     except OSError:
                         return
                     if slots.acquire(blocking=False):
-                        pool.submit(serve, client, executable, slots)
+                        pool.submit(serve, client, target, slots)
                     else:
                         client.close()
 
 
 def main():
-    executable = subprocess.check_output(
-        ["/usr/bin/wslpath", "-u", base64.b64decode(EXE).decode("utf-8")], text=True).rstrip("\n")
-    if not os.access(executable, os.X_OK):
-        raise SystemExit("Windows BoostSSH executable unavailable. Check WSL interop and reinstall the helper.")
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    marker = os.path.join(root, "wsl-version") if PACKAGED else None
+    target = Relay(base64.b64decode(EXE).decode("utf-8"), marker)
+    try:
+        target.executable()
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        raise SystemExit("Windows BoostSSH executable unavailable. Open BoostSSH, check WSL interop and reinstall the helper.")
     if len(sys.argv) == 3 and sys.argv[1] == "--listen":
-        start(executable, int(sys.argv[2]))
+        start(target, int(sys.argv[2]))
     else:
         shell = int(sys.argv[1]) if len(sys.argv) > 1 else os.getppid()
         proc = subprocess.Popen([sys.executable, "-I", "-B", os.path.abspath(__file__), "--listen", str(shell)],

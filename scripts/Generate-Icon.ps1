@@ -3,7 +3,7 @@
 using namespace System.Windows.Media
 using namespace System.Windows.Media.Imaging
 [CmdletBinding()]
-param([switch] $Check)
+param([switch] $Check, [string] $StoreDirectory)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationCore,WindowsBase
 $source = "$PSScriptRoot/../assets/drawable/ic_launcher.xml"
@@ -15,6 +15,10 @@ $background = [SolidColorBrush]::new([ColorConverter]::ConvertFromString($tile.f
 $foreground = [SolidColorBrush]::new([ColorConverter]::ConvertFromString($symbol.fillColor))
 # The Windows style guide uses the tile bounds as its view box and a radius of 18.
 $sizes = 16,20,24,32,40,48,64,128,256
+if ($StoreDirectory) {
+    $sizes = 44,50,150,300
+    $null = New-Item -ItemType Directory -Force -Path $StoreDirectory
+}
 $images = foreach ($size in $sizes) {
     $visual = [DrawingVisual]::new()
     $drawing = $visual.RenderOpen()
@@ -30,8 +34,14 @@ $images = foreach ($size in $sizes) {
     $png.Frames.Add([BitmapFrame]::Create($bitmap))
     $image = [IO.MemoryStream]::new()
     $png.Save($image)
+    if ($StoreDirectory) {
+        [IO.File]::WriteAllBytes((Join-Path $StoreDirectory "Logo$size.png"), $image.ToArray())
+        $image.Dispose()
+        continue
+    }
     $image
 }
+if ($StoreDirectory) { return }
 
 # ICO directory followed by nine individually rendered, transparent 32-bit PNGs.
 $output = [IO.MemoryStream]::new()

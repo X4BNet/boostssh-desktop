@@ -21,7 +21,9 @@ internal sealed partial class Launcher : Window
     private readonly ListBox list = new ListBox { MinHeight = 94 }.Id("Connections");
     private readonly TextBlock status = Label("", 13).Id("Status");
     private readonly TextBlock quickError = Label("", 13).Id("QuickError");
-    private const string EmptyAddressBook = "Save a connection or sync your address book.";
+    private static string EmptyAddressBook => Paths.IsPackaged
+        ? "The Store app has its own address book.\nAdd a connection, import a backup in Settings or choose Sync."
+        : "Save a connection or sync your address book.";
     private readonly TextBlock empty = Label(EmptyAddressBook, 13);
     private readonly Button sync, cancelSignIn, edit, more, connect;
     private readonly Dictionary<string, Button> rowButtons = [];
@@ -130,6 +132,7 @@ internal sealed partial class Launcher : Window
         AutomationProperties.SetName(list, "Saved connections");
         center.Children.Add(list);
         empty.HorizontalAlignment = HorizontalAlignment.Center;
+        empty.TextAlignment = TextAlignment.Center;
         empty.Classes.Add("muted");
         empty.IsHitTestVisible = false;
         center.Children.Add(empty);

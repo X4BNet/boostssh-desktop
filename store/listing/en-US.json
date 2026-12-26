@@ -1,0 +1,50 @@
+{
+  "language": "en-US",
+  "title": "BoostSSH",
+  "category": "Developer tools",
+  "subcategory": "Networking",
+  "basePrice": "Free",
+  "shortDescription": "Open an SSH session, transfer files and keep your servers organized. Work in separate windows or combine them in detachable tabs.",
+  "description": "Connect to servers you have access to from your Windows PC. Enter user@host in Quick connect and press Enter. You can check the server fingerprint before you sign in. No BoostSSH account is required.\n\nSave frequently used hosts in groups, give each one an icon and search by name, group or host. Open two terminals side by side, then drag them into one window when you want tabs. Right-click a terminal to transfer files over SFTP, run a saved snippet or manage local port forwarding.\n\nUse encrypted files to back up or transfer your settings. Optional SSH agent controls let you choose which keys to share and ask before allowing an unfamiliar application to use them.\n\nYou can also view Kubernetes pods, logs and Helm releases. These read-only queries require a cluster you can access. BoostSSH asks before downloading kubectl or Helm from the official project sites. Device restrictions may prevent these tools or local shells from running.\n\nBoostSSH Desktop is free software under GPL-3.0-or-later. Get the source for your version from https://github.com/X4BNet/boostssh-desktop/releases.",
+  "features": [
+    "Quick SSH connections and saved server groups",
+    "Separate windows and detachable tabs",
+    "SFTP uploads and downloads",
+    "SSH jump hosts and local port forwarding",
+    "SSH agent controls for Windows and WSL",
+    "Encrypted backups",
+    "Read-only Kubernetes and Helm queries",
+    "Light and dark themes"
+  ],
+  "keywords": [
+    "SSH client",
+    "terminal",
+    "SFTP",
+    "port forwarding",
+    "SSH agent",
+    "Kubernetes",
+    "Mosh"
+  ],
+  "websiteUrl": "https://github.com/X4BNet/boostssh-desktop",
+  "supportUrl": "https://github.com/X4BNet/boostssh-desktop/issues",
+  "privacyPolicyUrl": "https://x4bnet.github.io/boostssh/privacy-windows.html",
+  "additionalLicenseTerms": "BoostSSH Desktop is distributed under the GNU General Public License, version 3 or any later version, without warranty to the extent permitted by law. Read the license at https://github.com/X4BNet/boostssh-desktop/blob/main/LICENSE and download the source for the corresponding release at https://github.com/X4BNet/boostssh-desktop/releases. Third-party components retain their own licenses. See https://github.com/X4BNet/boostssh-desktop/blob/main/THIRD_PARTY_NOTICES.md.",
+  "screenshots": [
+    {
+      "file": "01-saved-connections.png",
+      "caption": "Find a saved server by name, group or host."
+    },
+    {
+      "file": "03-tabbed-terminal.png",
+      "caption": "Switch between SSH sessions in a single window."
+    },
+    {
+      "file": "04-kubernetes.png",
+      "caption": "View pods in the selected Kubernetes namespace."
+    },
+    {
+      "file": "02-dark-theme.png",
+      "caption": "Use dark mode for the address book and terminals."
+    }
+  ]
+}

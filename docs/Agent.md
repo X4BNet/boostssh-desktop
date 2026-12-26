@@ -73,6 +73,12 @@ Choose **Aliases…** for Windows or **WSL aliases…** for WSL. Select direct S
 
 Each export creates a separate OpenSSH config and public key files. It sets `IdentitiesOnly yes` and `ForwardAgent no`. OpenSSH maintains its own host key checks. Existing SSH configuration stays untouched. The exported files contain usernames and hosts. Delete old copies and export again after changes. Jump routes are excluded.
 
+### Store updates and exports
+
+The Microsoft Store edition keeps its OpenSSH configuration exports and WSL helpers in its own profile under `LocalState\BoostSSH\agent`. They are separate from portable exports. After a Store update, start BoostSSH and unlock it. Existing WSL shells can use the same socket for new requests. Each request from a new client resolves the updated package version, with the same installation location and publisher. There is no fallback to another copy of BoostSSH.
+
+If you move the app to another drive or switch between the portable and Store editions, export the aliases again and run the new WSL setup command. Save any needed configuration before uninstalling the Store edition.
+
 ## Forward keys to one remote terminal
 
 Use this when the remote server needs a key to sign in somewhere else. Save a username on the SSH connection first. Your login identity still handles the initial sign-in. Forwarding stays off until you approve it on this device.

@@ -14,18 +14,25 @@ internal sealed record KubeProfileView(Guid Id, string Name, KubeContextView[] C
 }
 internal sealed record KubeEdit(Guid Id, string Name, string Context, string Namespace, string Pin);
 
+internal sealed class QueryProgress(Action<string> report, Func<ToolDownload, CancellationToken, Task<bool>> confirmDownload)
+    : IProgress<string>
+{
+    public void Report(string value) => report(value);
+    internal Func<ToolDownload, CancellationToken, Task<bool>> ConfirmDownload { get; } = confirmDownload;
+}
+
 internal interface IKubeProfiles
 {
     KubeProfileView[] List();
     KubeProfileView Import(byte[] data);
     KubeProfileView[] Save(KubeEdit edit);
     KubeProfileView[] Remove(Guid id);
-    Task<string> RunAsync(KubeEdit edit, Query query, IProgress<string> progress, CancellationToken token);
+    Task<string> RunAsync(KubeEdit edit, Query query, QueryProgress progress, CancellationToken token);
     void Close();
 }
 
 internal delegate Task<string> RunQuery(string root, LocalProfile profile, Query query,
-                                       IProgress<string> progress, CancellationToken token);
+                                       QueryProgress progress, CancellationToken token);
 
 /// <summary>Owned by the headless broker. Imports are temporary until explicitly saved.</summary>
 internal sealed class KubeProfiles : IKubeProfiles
@@ -94,7 +101,7 @@ internal sealed class KubeProfiles : IKubeProfiles
         return items.Select(View).ToArray();
     }
 
-    public async Task<string> RunAsync(KubeEdit edit, Query query, IProgress<string> progress, CancellationToken token)
+    public async Task<string> RunAsync(KubeEdit edit, Query query, QueryProgress progress, CancellationToken token)
     {
         var profile = Resolve(edit, store.Load());
         if (query.Namespace != profile.Namespace) throw new InvalidDataException("Review the selected namespace.");

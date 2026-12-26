@@ -10,7 +10,13 @@ using Button = FlaUI.Core.AutomationElements.Button;
 // desktop. Only processes parented by this test's supervisor can be controlled or stopped.
 if (args.Length == 0) throw new ArgumentException("Pass the path to the x64 BoostSSH.exe.");
 string path = Path.GetFullPath(args[0]);
-string root = Path.Combine(Path.GetTempPath(), "boostssh-test-" + Guid.NewGuid().ToString("N"));
+StoreActivation? installed = args switch
+{
+    [_, "--store-disposable", var aumid, var package] => new(path, aumid, package),
+    _ when args.Contains("--store-disposable") => throw new ArgumentException("Expected Store AUMID and package full name."),
+    _ => null
+};
+string root = installed?.Root ?? Path.Combine(Path.GetTempPath(), "boostssh-test-" + Guid.NewGuid().ToString("N"));
 var start = new ProcessStartInfo(path) { UseShellExecute = false };
 start.Environment["BOOSTSSH_DATA_DIR"] = root;
 bool testTabs = !args.Contains("--capacity") && !args.Contains("--ssh") && !args.Contains("--separate");
@@ -18,7 +24,7 @@ if (testTabs) start.Environment["PROMPT"] = "BoostSSH$G"; // Keep the local home
 // Never open an account chooser or request real credentials during an automated run.
 start.Environment["BOOSTSSH_GOOGLE_CLIENT"] = Path.Combine(root, "unconfigured.json");
 using var ssh = args.Contains("--ssh") ? new CapacityServer(root) : null;
-using var supervisor = Process.Start(start)!;
+using var supervisor = installed?.Start() ?? Process.Start(start)!;
 using var automation = new UIA3Automation();
 var desktop = automation.GetDesktop();
 
@@ -78,9 +84,13 @@ Window ReopenLauncher(int uiPid)
     // A second invocation with this exact temporary profile forwards Launch to
     // its supervisor. No keyboard shortcut or foreground window is required.
     if (supervisor.HasExited || !Children().Contains(uiPid)) throw new InvalidOperationException("Test desktop exited.");
-    using var request = Process.Start(start)!;
-    if (!request.WaitForExit(15000) || request.ExitCode != 0)
-        throw new InvalidOperationException("Failed to reopen the isolated launcher.");
+    if (installed != null) installed.Activate();
+    else
+    {
+        using var request = Process.Start(start)!;
+        if (!request.WaitForExit(15000) || request.ExitCode != 0)
+            throw new InvalidOperationException("Failed to reopen the isolated launcher.");
+    }
     return Wait(() => desktop.FindAllChildren().FirstOrDefault(w =>
         w.Properties.ProcessId.TryGetValue(out var pid) && pid == uiPid &&
         w.FindFirstDescendant("Connections") != null && w.FindFirstDescendant("Exit") != null)?.AsWindow(),
@@ -275,6 +285,8 @@ static void CaptureTerminal(Window terminal, nint hwnd, int uiPid)
 try
 {
     var main = Find("BoostSSH");
+    if (installed != null && !File.Exists(Path.Combine(root, "profiles.db")))
+        throw new InvalidOperationException("Package activation did not use its default LocalState profile.");
     Console.WriteLine("PASS launcher");
     int uiPid = main.Properties.ProcessId;
     var host = Get(main, "Host").AsTextBox();
@@ -333,7 +345,7 @@ try
         Console.WriteLine("PASS offline emoji search, saved icon and connection menu");
     }
     Console.WriteLine("PASS profile");
-    if (ssh == null)
+    if (ssh == null && installed == null)
     {
         Click(main, "Sync");
         Click(main, "OK");
@@ -520,7 +532,7 @@ try
 catch
 {
     string log = Path.Combine(root, "startup.log");
-    if (File.Exists(log)) Console.Error.WriteLine(File.ReadAllText(log));
+    if (installed == null && File.Exists(log)) Console.Error.WriteLine(File.ReadAllText(log));
     Console.Error.WriteLine("Profile " + root);
     throw;
 }

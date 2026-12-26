@@ -6,7 +6,8 @@ using System.Security.Cryptography;
 namespace BoostSSH.Kubernetes;
 
 /// <summary>Retain the verified file handle until the child exits.</summary>
-internal sealed class VerifiedTools(string folder, HttpClient client)
+internal sealed class VerifiedTools(string folder, HttpClient client,
+    Func<ToolDownload, CancellationToken, Task<bool>> confirmDownload)
 {
     internal static readonly HttpClient Official = new(new HttpClientHandler
     {
@@ -29,6 +30,8 @@ internal sealed class VerifiedTools(string folder, HttpClient client)
             var file = await Verified(target, digest, token);
             if (file == null)
             {
+                if (!await confirmDownload(package.Download, token)) throw new OperationCanceledException(token);
+                token.ThrowIfCancellationRequested();
                 using var response = await Download(package.Address, token);
                 await using var content = await response.Content.ReadAsStreamAsync(token);
                 file = await Install(content, target, digest, token);

@@ -70,6 +70,36 @@ public sealed class AgentWslTests
     }
 
     [Fact]
+    public void StoreRelayOnlyPublishesTheVerifiedVersion()
+    {
+        string family = "Example.BoostSSH_abcdefghijklm";
+        string package = "Example.BoostSSH_1.2.3.0_x64__abcdefghijklm";
+        var root = Directory.CreateTempSubdirectory("BoostSSH-package-");
+        try
+        {
+            string exe = Path.Combine(root.FullName, package, "BoostSSH.exe");
+            var version = AgentWsl.PackageVersion(exe, family, package);
+            Assert.Equal(new Version(1, 2, 3, 0), version);
+            Assert.Throws<IOException>(() => AgentWsl.PackageVersion(exe, family, "unknown"));
+            Assert.Throws<IOException>(() => AgentWsl.PackageVersion(exe, family + "a", package));
+            Assert.Throws<IOException>(() => AgentWsl.PackageVersion(exe, family, package.Replace("1.2.3.0", "unknown")));
+            Assert.Throws<IOException>(() => AgentWsl.PackageVersion(exe, family, package.Replace("1.2.3.0", "1.2")));
+            Assert.Throws<IOException>(() => AgentWsl.PackageVersion(exe, family, package.Replace("1.2.3.0", "01.2.3.0")));
+            Assert.Throws<IOException>(() => AgentWsl.PackageVersion(exe, family, package.Replace("1.2.3.0", "1.2.4.0")));
+            Assert.Throws<IOException>(() => AgentWsl.PackageVersion(exe + ".bak", family, package));
+            AgentWsl.PublishVersion(root.FullName, null);
+            Assert.Empty(root.GetFiles());
+            AgentWsl.PublishVersion(root.FullName, version);
+            string marker = Path.Combine(root.FullName, "wsl-version");
+            Assert.Equal("1.2.3.0", File.ReadAllText(marker));
+            AgentWsl.PublishVersion(root.FullName, new Version(1, 3, 0, 0));
+            Assert.Equal("1.3.0.0", File.ReadAllText(marker));
+            Assert.Single(root.GetFiles());
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
     public void WslHelperUsesOwnerOnlySocketAndNoStartupFile()
     {
         var root = Directory.CreateTempSubdirectory("BoostSSH wsl ' ");
@@ -82,6 +112,7 @@ public sealed class AgentWslTests
             var script = Assert.Single(Directory.GetFiles(root.FullName, "*", SearchOption.AllDirectories));
             string contents = File.ReadAllText(script);
             Assert.DoesNotContain("__BOOSTSSH_EXECUTABLE__", contents);
+            Assert.DoesNotContain("__BOOSTSSH_MSIX__", contents);
             Assert.Contains(Paths.ProfileId, contents);
             Assert.DoesNotContain("\r", contents);
             Assert.Contains("socket.SO_PEERCRED", contents);
