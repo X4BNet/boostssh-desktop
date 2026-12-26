@@ -10,6 +10,12 @@ This guide covers Windows 10 from version 1809 and Windows 11 on x64. Start from
 4. Minimize a window to keep it running. Closing asks before disconnecting by default. Settings also offers immediate disconnection. **Exit** shuts down the client.
 5. Right-click a terminal or its tab to copy, paste, run a snippet, move the session or close it. For SSH, **Files** opens SFTP and **Ports…** manages local listeners. **Local forwards…** in the profile editor saves rules with the connection. Review the checked ports before connecting. Listeners bind to 127.0.0.1 and close with the SSH connection. Sync alone never opens ports.
 
+### SSH agent and saved credentials
+
+Open **Settings → SSH agent…** to choose keys for Windows OpenSSH or WSL, manage application rules and open a trusted PowerShell window. To forward a separate set of keys through a connection, edit it and choose **Forward SSH keys…**. All three permissions start off. See the [setup and approval guide](Agent.md).
+
+When editing a saved identity, leave a saved field alone to keep its value. Use the replacement or removal actions to change it. Windows keeps saved login secrets in a separate process. See [credential handling](Agent.md#how-windows-handles-a-login) for the boundaries.
+
 ### Saved connections
 
 Leave the name blank to use the hostname, even after you edit the host. Each row shows the destination, such as `ssh://dev@host` or `ssh://dev@host:2222`. Select **Connect** on that row to start a session. The window title uses the same destination. The window icon follows the active connection, including any emoji.

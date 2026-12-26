@@ -60,6 +60,7 @@ internal sealed partial class CredentialBroker
             internal string? Entered;
             internal AgentCodec? Signer;
             internal bool PasswordUsed;
+            internal int SignerPhase;
             internal Guid Challenge;
             internal volatile bool Approved;
             internal string? PublicKey, Algorithm;
@@ -72,7 +73,8 @@ internal sealed partial class CredentialBroker
         private AgentCodec? forwarded;
         internal bool Live => !revoked && !broker.locked;
         private SyncState State => broker.Account.State;
-        private IReadOnlyList<SyncedConnection> Available => shared?.Connections ?? State.Connections;
+        private TeamView? CurrentTeam => request.Collection == null ? null : broker.teams.GetValueOrDefault(request.Collection);
+        private IReadOnlyList<SyncedConnection> Available => CurrentTeam?.Connections ?? State.Connections;
 
         internal void Revoke()
         {
@@ -93,13 +95,13 @@ internal sealed partial class CredentialBroker
         }
 
         private SyncedIdentity? Lookup(string? id) => id == null ? null :
-            (shared?.Identities ?? State.Identities).SingleOrDefault(x => x.Id == id);
+            State.Identities.SingleOrDefault(x => x.Id == id) ?? CurrentTeam?.Identities.SingleOrDefault(x => x.Id == id);
 
         internal StartSpec Prepare()
         {
             if (request.Collection != null)
             {
-                shared = broker.team;
+                shared = CurrentTeam;
                 if (shared?.Collection.Id != request.Collection) throw new InvalidOperationException("Refresh this collection first.");
             }
             var p = request.Target;
@@ -116,7 +118,7 @@ internal sealed partial class CredentialBroker
             bool pq = broker.store.Get<Preferences>("options")?.PqOnly == true;
             var route = App.Route(p, Available);
             hops = new[] { p }.Concat(route).Select(c => new Hop(c, Lookup(c.IdentityId))).ToArray();
-            if (saved != null && p.Protocol == "ssh") forwarded = broker.Forwarding(saved, shared, ValidRoute);
+            if (saved != null && p.Protocol == "ssh" && p.Username == saved.Username) forwarded = broker.Forwarding(saved, shared, ValidRoute);
             StartSpec Spec(Hop hop) => new(hop.Target.Host, hop.Target.Port, hop.Target.Username, hop.Target.Protocol,
                 PqOnly: pq, LoginAgent: !string.IsNullOrWhiteSpace(hop.Identity?.PrivateKey));
             return Spec(hops[0]) with
@@ -128,7 +130,8 @@ internal sealed partial class CredentialBroker
 
         private bool ValidRoute()
         {
-            if (!Live || (shared != null && shared != broker.team)) return false;
+            var team = CurrentTeam;
+            if (!Live || shared?.Collection != team?.Collection) return false;
             var available = Available;
             foreach (var hop in hops)
             {
@@ -140,7 +143,7 @@ internal sealed partial class CredentialBroker
                 }
                 if (current != hop.Target && !(current.Username.Length == 0 && current with { Username = hop.Target.Username } == hop.Target))
                     return false;
-                if ((shared?.BlockedConnections ?? State.BlockedConnections).Contains(current.Id)) return false;
+                if ((team?.BlockedConnections ?? State.BlockedConnections).Contains(current.Id)) return false;
                 if (hop.PublicKey != null && !Trusted(hop)) return false;
             }
             return true;
@@ -205,6 +208,16 @@ internal sealed partial class CredentialBroker
             if (!CanAuthenticate(message.B, out var hop) || hop.Identity is not { } login) return [5];
             SyncedIdentity Current() => hop.Entered == null ? login : login with { Passphrase = hop.Entered };
             AgentCodec Create() => AgentCodec.Create([Current()], id => CanAuthenticate(message.B, out _) ? Current() : null);
+            if (input is not [11])
+            {
+                if (Interlocked.CompareExchange(ref hop.SignerPhase, 2, 1) != 1 || hop.Signer is not { } signer)
+                    return [5];
+                try { Transport.SshShell.ValidateLoginRequest(input, hop.Target.Username, signer.Keys.Single().Blob); }
+                catch (InvalidDataException) { return [5]; }
+                var signed = signer.Reply(input);
+                return CanAuthenticate(message.B, out _) ? signed : [5];
+            }
+            if (Interlocked.CompareExchange(ref hop.SignerPhase, -1, 0) != 0) return [5];
             if (hop.Signer == null)
             {
                 try { hop.Signer = Create(); }
@@ -215,7 +228,10 @@ internal sealed partial class CredentialBroker
                     hop.Signer = Create();
                 }
             }
-            return hop.Signer.Reply(input);
+            if (!CanAuthenticate(message.B, out _) || hop.Signer is not { } unlocked) return [5];
+            var keys = unlocked.Reply(input);
+            Interlocked.Exchange(ref hop.SignerPhase, 1);
+            return keys;
         }
     }
 }

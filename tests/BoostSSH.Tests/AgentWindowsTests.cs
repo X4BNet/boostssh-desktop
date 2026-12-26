@@ -44,7 +44,7 @@ public sealed class AgentWindowsTests
             try { pair = new PipePair(); }
             finally { SynchronizationContext.SetSynchronizationContext(context); }
             Keys = Enumerable.Range(1, count).Select(i =>
-                new AgentIdentity(Guid.NewGuid().ToString(), "Synthetic key " + i, "SHA256:fixture" + i)).ToArray();
+                new AgentIdentity(Guid.NewGuid().ToString(), "Synthetic key " + i, "SHA256:fixture" + i, "v" + i)).ToArray();
             foreach (var key in Keys) State.Upsert(new SyncedIdentity(key.Id, key.Label, "operator"));
             server = new(pair.A);
             Api = new(pair.B);
@@ -188,10 +188,11 @@ public sealed class AgentWindowsTests
             await Until(() => f.Shell);
             Check(win, "WindowsKey" + f.Keys[2].Id);
             Assert.False(Find<Button>(win, "WindowsAgentSetup").IsEffectivelyVisible);
+            Assert.Contains("Apply changes", Find<TextBlock>(win, "AgentStatus").Text);
             Check(win, "EnableWindowsAgent", false);
             Check(win, "EnableWslAgent", false);
             Click(win, "ApplyAgent");
-            await Until(() => f.Saves == 2);
+            await Until(() => f.Saves == 2 && Find<TextBlock>(win, "AgentStatus").Text == "Local agent disabled.");
             Assert.False(f.Config.Windows || f.Config.Wsl);
             Click(win, "Close");
             settings.Close();
@@ -284,11 +285,37 @@ public sealed class AgentWindowsTests
     }
 
     [AvaloniaFact]
+    public async Task ChangedKeysNeedReviewAndWindowsOnlyRulesPreventWslSetup()
+    {
+        using var f = new Fixture();
+        var id = f.Keys[0].Id;
+        f.Config = new(true, false, [id], [], new(), new() { [id] = "old" }, 47);
+        var pending = AgentWindows.Settings(f.Owner, f.Account);
+        var win = await Child(f.Owner);
+        Assert.Contains("fingerprints", Find<TextBlock>(win, "AgentStatus").Text);
+        Assert.False(Find<Button>(win, "TrustedShell").IsEffectivelyVisible);
+        Check(win, "EnableWslAgent");
+        Click(win, "AgentRulesEdit");
+        var rules = await Child(win);
+        Check(rules, "AgentBlockAi");
+        Click(rules, "AgentSave");
+        await Until(() => !Find<Button>(win, "ApplyAgent").IsEnabled);
+        Assert.Equal(AgentSettings.WslConflict, Find<TextBlock>(win, "AgentStatus").Text);
+        Check(win, "EnableWslAgent", false);
+        Click(win, "ApplyAgent");
+        await Until(() => Find<Button>(win, "TrustedShell").IsEffectivelyVisible);
+        Assert.Equal(47, f.Config.Revision);
+        Assert.Equal(f.Keys[0].Version, f.Config.Versions![id]);
+        Click(win, "Close");
+        await Finish(pending);
+    }
+
+    [AvaloniaFact]
     public async Task OpenSshSetupAndAliasExportNeverSelectJumpRoutes()
     {
         using var f = new Fixture();
         string[] selected = [f.Keys[0].Id];
-        f.Config = new(true, true, selected, selected, new());
+        f.Config = new(true, true, selected, selected, new(), new() { [selected[0]] = f.Keys[0].Version });
         var pending = AgentWindows.Settings(f.Owner, f.Account);
         var win = await Child(f.Owner);
         Click(win, "WindowsAliases");

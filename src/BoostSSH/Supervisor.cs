@@ -37,6 +37,9 @@ internal sealed class Supervisor(string instance, CredentialBroker? broker = nul
     internal Func<string, CancellationToken, Task<(Process? Process, Link Link)>> StartChild { get; init; }
         = async (role, ct) => await Link.Start(role, ct);
 
+    internal Func<Link, Process?, CancellationToken, Task<BrokerChannel>> StartControl { get; init; } =
+        (link, process, token) => BrokerChannel.Host(link, process!, token);
+
     private void Watch(Process? child, Link link, Guid id)
     {
         children.RemoveWhere(t => t.IsCompleted);
@@ -47,13 +50,20 @@ internal sealed class Supervisor(string instance, CredentialBroker? broker = nul
     {
         // Keep the listener bound across activation requests. Recreating a
         // Unix socket here can discard a second connection in the accept queue.
-        using var server = new NamedPipeServerStream(instance, PipeDirection.In, 1, PipeTransmissionMode.Byte,
+        using var server = new NamedPipeServerStream(instance, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
             PipeOptions.CurrentUserOnly | PipeOptions.Asynchronous);
         while (!stop.IsCancellationRequested)
         {
             await server.WaitForConnectionAsync(stop.Token);
-            server.Disconnect();
             await events.Writer.WriteAsync(new(null, new(Op.Launch)), stop.Token);
+            // Connect validates the server owner after the kernel accepts the
+            // client. Let it finish and close before recycling the handle.
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(2));
+            try { _ = await server.ReadAsync(new byte[1], timeout.Token); }
+            catch (OperationCanceledException) when (!stop.IsCancellationRequested) { }
+            catch (IOException) { }
+            server.Disconnect();
         }
     }
 
@@ -99,7 +109,7 @@ internal sealed class Supervisor(string instance, CredentialBroker? broker = nul
         var (child, link) = await StartChild("--desktop", stop.Token);
         if (broker != null)
         {
-            try { broker.Attach(await BrokerChannel.Host(link, child!, stop.Token)); }
+            try { broker.Attach(await StartControl(link, child, stop.Token)); }
             catch { link.Dispose(); child?.Dispose(); throw; }
         }
         desktop = link;

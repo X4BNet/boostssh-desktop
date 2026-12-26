@@ -130,6 +130,7 @@ internal static class AgentWindows
         var api = account.Broker!;
         var config = await api.Request<AgentSettings>("agent.get");
         var keys = await api.Request<AgentIdentity[]>("agent.keys");
+        var reviewed = keys.ToDictionary(k => k.Id, k => k.Version);
         var window = Dialog("SSH agent", out var body, 552);
         var enable = Check("Use the Windows agent", "EnableWindowsAgent", config.Windows);
         var wsl = Check("Allow requests from WSL", "EnableWslAgent", config.Wsl);
@@ -141,6 +142,8 @@ internal static class AgentWindows
         var windowsKeys = new ScrollViewer { Content = nativeList }.Id("WindowsAgentKeys");
         var wslKeys = new ScrollViewer { Content = linuxList }.Id("WslAgentKeys");
         var summary = Label("", 13);
+        var status = Label("", 13).Id("AgentStatus");
+        status.Classes.Add("muted");
         async void Filter()
         {
             policy = await AgentPrompt.Settings(window, policy) ?? policy;
@@ -161,17 +164,35 @@ internal static class AgentWindows
             await ShowCommand(window, "Set up WSL", "Run this in your WSL shell with Python 3 and Windows interop enabled.",
                 await api.Request<string>("wsl.install")))),
             Action("WSL aliases…", "WslAliases", () => _ = Run(() => Aliases(window, account, config, true))));
+        Button apply = null!;
+        apply = Action("Apply", "ApplyAgent", () => _ = Run(async () =>
+        {
+            var draft = new AgentSettings(enable.IsChecked == true, wsl.IsChecked == true,
+                Selected(native), Selected(linux), policy, reviewed, config.Revision);
+            config = await api.Request<AgentSettings>("agent.save", draft);
+            policy = config.Policy;
+            Refresh();
+        }), true);
         void Refresh()
         {
             windowsKeys.IsVisible = enable.IsChecked == true;
             wslKeys.IsVisible = wsl.IsChecked == true;
             windowsKeys.MaxHeight = wslKeys.MaxHeight = windowsKeys.IsVisible && wslKeys.IsVisible ? 110 : 245;
-            bool applied = policy == config.Policy && windowsKeys.IsVisible == config.Windows &&
+            bool conflict = wslKeys.IsVisible && !AgentSettings.AllowsWsl(policy);
+            apply.IsEnabled = !conflict;
+            var active = (config.Windows ? config.Keys : []).Concat(config.Wsl ? config.WslKeys : []);
+            bool changed = active.Any(id => !reviewed.TryGetValue(id, out var stamp) ||
+                stamp.Length == 0 || stamp != config.Versions?.GetValueOrDefault(id));
+            bool applied = !conflict && !changed && policy == config.Policy && windowsKeys.IsVisible == config.Windows &&
                 wslKeys.IsVisible == config.Wsl &&
                 Selected(native).ToHashSet().SetEquals(config.Keys) &&
                 Selected(linux).ToHashSet().SetEquals(config.WslKeys);
             tools.IsVisible = config.Windows && applied;
             linuxTools.IsVisible = config.Wsl && applied;
+            status.Text = conflict ? AgentSettings.WslConflict :
+                changed ? "Agent keys changed. Review the fingerprints before applying." :
+                !applied ? "Apply changes to enable setup and shell actions." :
+                config.Windows || config.Wsl ? "Agent settings saved on this PC. Keep BoostSSH open." : "Local agent disabled.";
             summary.Text = (policy.TrustedOnly ? "Trusted shells only · " : "") + (policy.Mode switch
             {
                 AgentCallerMode.Prompt => "Ask about unknown applications",
@@ -183,16 +204,6 @@ internal static class AgentWindows
         enable.IsCheckedChanged += (_,_) => Refresh();
         wsl.IsCheckedChanged += (_,_) => Refresh();
         foreach (var key in native.Concat(linux)) key.IsCheckedChanged += (_, _) => Refresh();
-        var status = Label("Apply changes to enable setup and shell actions. Keep BoostSSH open while using the agent.", 13);
-        status.Classes.Add("muted");
-        var apply = Action("Apply", "ApplyAgent", () => _ = Run(async () =>
-        {
-            var draft = new AgentSettings(enable.IsChecked == true, wsl.IsChecked == true, Selected(native), Selected(linux), policy);
-            config = await api.Request<AgentSettings>("agent.save", draft);
-            policy = config.Policy;
-            Refresh();
-            status.Text = config.Windows || config.Wsl ? "Agent settings saved on this PC. Keep BoostSSH open." : "Local agent disabled.";
-        }), true);
         body.Children.Add(Section("Access on this PC"));
         body.Children.Add(Across(summary, Action("Application rules…", "AgentRulesEdit", Filter)));
         body.Children.Add(enable);

@@ -33,7 +33,7 @@ public sealed class KubernetesWindowTests
         internal Fixture(RunQuery? run = null, bool seed = false)
         {
             if (seed) new LocalProfiles(Folder.Root).Save([KubeConfigTests.Profile()]);
-            Window = new(Folder.Root, run,
+            Window = new(new KubeProfiles(Folder.Root, run),
                 () => Task.FromResult<Stream?>(Config == null ? null : new MemoryStream(Encoding.UTF8.GetBytes(Config))));
             Window.Show();
             Pump();
@@ -296,7 +296,7 @@ public sealed class KubernetesWindowTests
         var profile = KubeConfigTests.Profile();
         new LocalProfiles(folder.Root).Save([profile]);
         Guid? selected = null;
-        var window = new KubernetesWindow(folder.Root, icon: id => new TextBlock { Text = id.ToString() },
+        var window = new KubernetesWindow(new KubeProfiles(folder.Root), icon: id => new TextBlock { Text = id.ToString() },
             editIcon: (_, id, title, server) =>
             {
                 selected = id;
@@ -339,7 +339,7 @@ public sealed class KubernetesWindowTests
         using var tmp = new TestFolder();
         var owner = new Window();
         owner.Show();
-        var pending = KubernetesWindow.OpenAsync(owner, tmp.Root);
+        var pending = KubernetesWindow.OpenAsync(owner, new KubeProfiles(tmp.Root));
         var dialog = Assert.Single(owner.OwnedWindows);
         Assert.IsType<KubernetesWindow>(dialog);
         dialog.Close();

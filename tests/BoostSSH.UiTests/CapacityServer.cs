@@ -29,7 +29,7 @@ internal sealed class CapacityServer : IDisposable
                 "SHA256:" + Convert.ToBase64String(SHA256.HashData(Convert.FromBase64String(hello[1]))),hello[1]));
             state.Upsert(new SyncedIdentity(identity, "Load", "load", "synthetic"));
             state.Upsert(new SyncedConnection(Id, "Load", "127.0.0.1", port, "load", IdentityId:identity));
-            using var store = new BoostSSH.Profiles(root);
+            using var store = new BoostSSH.LocalProfiles(root);
             store.Set("vault", state.Export());
             _ = Watch();
         }

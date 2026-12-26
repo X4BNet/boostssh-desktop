@@ -299,6 +299,9 @@ public sealed class BrokerTests
         Assert.False(await f.Broker.HandleWorker(worker.A, host));
         Assert.True(f.Broker.DesktopReply(Approve(host)));
         Assert.Equal(12, (await Request(Op.AgentLogin, [11]))[0]);
+        Assert.Equal(5, (await Request(Op.AgentLogin, [11]))[0]);
+        Assert.Equal(5, (await Request(Op.AgentLogin, [13]))[0]);
+        Assert.Equal(5, (await Request(Op.AgentLogin, [13]))[0]);
         Assert.Equal(5, (await Request(Op.AgentLogin, []))[0]);
         Assert.False(await f.Broker.HandleWorker(worker.A, new(Op.Ready, start.Id)));
         Assert.Equal(5, (await Request(Op.AgentLogin, [11]))[0]);
@@ -321,7 +324,8 @@ public sealed class BrokerTests
         f.Save(key);
         var next = new AgentSettings(true, false, [key.Id], [], new(AgentCallerMode.Off));
         Assert.False(f.Client.Call<AgentSettings>("agent.get").Windows);
-        Assert.Single(f.Client.Call<AgentIdentity[]>("agent.keys"));
+        var enrolled = Assert.Single(f.Client.Call<AgentIdentity[]>("agent.keys"));
+        next = next with { Versions = new() { [key.Id] = enrolled.Version } };
         Assert.Throws<InvalidOperationException>(() => f.Client.Call<bool>("shell"));
         Assert.Throws<InvalidOperationException>(() => f.Client.Call<bool>("wsl.install"));
         Assert.Throws<InvalidOperationException>(() => f.Client.Call<AgentSettings>("agent.save", next with { Wsl = true, Policy = new(TrustedOnly: true) }));
@@ -342,13 +346,13 @@ public sealed class BrokerTests
         }
         Assert.Equal(5, (await Send(17))[0]);
         Assert.Equal(12, (await Send(11))[0]);
-        f.Client.Call<AgentSettings>("agent.save", next with { Policy = new() });
+        var prompt = f.Client.Call<AgentSettings>("agent.save", enabled with { Policy = new() });
         f.Answer = new AgentCallerAnswer();
         Assert.Equal(5, (await Send(11))[0]);
         Assert.Equal(1, f.Asks);
-        f.Client.Call<AgentSettings>("agent.save", next);
+        var final = f.Client.Call<AgentSettings>("agent.save", next with { Revision = prompt.Revision });
         f.Account.Edit(s => s.Upsert(key with { Name = "Changed" }));
         Assert.Equal(new byte[] { 12, 0, 0, 0, 0 }, await Send(11));
-        Assert.False(f.Client.Call<AgentSettings>("agent.save", AgentSettings.Default).Windows);
+        Assert.False(f.Client.Call<AgentSettings>("agent.save", AgentSettings.Default with { Revision = final.Revision }).Windows);
     }
 }

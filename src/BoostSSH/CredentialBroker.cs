@@ -25,7 +25,7 @@ internal sealed partial class CredentialBroker : IDisposable
     private volatile bool locked;
     private long revision = 1;
     private SyncState last;
-    private TeamView? team;
+    private readonly ConcurrentDictionary<string, TeamView> teams = new();
     private readonly SemaphoreSlim serial = new(1, 1);
     private bool changePin;
     internal Func<string,bool> Confirm { get; init; } = message =>
@@ -53,7 +53,8 @@ internal sealed partial class CredentialBroker : IDisposable
             last = Account.State;
             revision++;
             tickets.Clear();
-            if (team != null && !last.Collections.Any(t => t.Id == team.Collection.Id)) team = null;
+            foreach (var (id, current) in teams)
+                if (!last.Collections.Contains(current.Collection)) teams.TryRemove(id, out _);
             ReconcilePermissions();
         }
     }
@@ -85,8 +86,9 @@ internal sealed partial class CredentialBroker : IDisposable
             locked = true;
             changePin = false;
             tickets.Clear();
-            team = null;
+            teams.Clear();
             PauseAgent();
+            ResetKubernetes();
             foreach (var session in connections.Values) session.Revoke();
         }
     }
@@ -153,6 +155,7 @@ internal sealed partial class CredentialBroker : IDisposable
     internal async Task<object?> Invoke(string method, JsonElement value, BrokerChannel? source = null)
     {
         T Read<T>() => value.Deserialize<T>()!;
+        if (method.StartsWith("kube.", StringComparison.Ordinal)) return await KubernetesCommand(method, value, source);
         if (method == "cancel") { Account.CancelSignIn(); return true; }
         if (method == "lock") { Lock(); return true; }
         if (method == "setting.read") return Setting(Read<string>());
@@ -178,7 +181,7 @@ internal sealed partial class CredentialBroker : IDisposable
                         throw new OperationCanceledException();
                     await Account.Backup(file.File, file.Password, file.Export);
                     break;
-                case "signout": Account.SignOut(); team = null; break;
+                case "signout": Account.SignOut(); teams.Clear(); break;
                 case "sync":
                     var options = Read<SyncRequest>();
                     await Account.Run(options.Interactive, !options.Choose ? null : async vaults =>
@@ -193,12 +196,17 @@ internal sealed partial class CredentialBroker : IDisposable
                     if (request.Action == "publish" && request.Include && !Confirm("Publish credentials to this shared collection?\n\n" +
                         Account.State.Collections.Single(x => x.Id == request.Id).Name))
                         throw new OperationCanceledException();
-                    team = null;
-                    var loaded = await Account.TeamOperation(request);
-                    RequireUnlocked();
-                    if (source != channel) throw new OperationCanceledException();
-                    team = loaded;
-                    return team == null ? null : CollectionView.From(team);
+                    TeamView? loaded;
+                    try { loaded = await Account.TeamOperation(request); }
+                    catch { teams.TryRemove(request.Id, out _); throw; }
+                    if (loaded == null) return null;
+                    lock (gate)
+                    {
+                        RequireUnlocked();
+                        if (source != channel) throw new OperationCanceledException();
+                        teams[loaded.Collection.Id] = loaded;
+                        return CollectionView.From(loaded);
+                    }
                 case "transcript": return await Transfer(Read<TransferRequest>());
                 default: return AgentCommand(method, value);
             }

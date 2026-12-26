@@ -44,9 +44,9 @@ internal static class Program
             using var instance = platform.ClaimInstance(name, out bool first);
             if (!first)
             {
-                using var open = new NamedPipeClientStream(".", name, PipeDirection.Out, PipeOptions.CurrentUserOnly);
-                // The supervisor treats connecting as the launch request. It
-                // may already have closed the pipe by the time Connect returns.
+                using var open = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.CurrentUserOnly);
+                // The supervisor treats connecting as the launch request. A duplex
+                // handle allows .NET to verify the server owner on Windows.
                 open.Connect(5000);
                 return 0;
             }

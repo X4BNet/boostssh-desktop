@@ -1,0 +1,153 @@
+using System.Text;
+using System.Text.Json;
+using BoostSSH.Kubernetes;
+
+namespace BoostSSH.Tests;
+
+public sealed class BrokerKubernetesTests
+{
+    private const string Yaml = """
+        clusters:
+        - name: cluster
+          cluster: {server: 'https://cluster.example.invalid', certificate-authority-data: Q0E=}
+        users:
+        - name: test
+          user: {token: fixture-token, client-key-data: S0VZ, client-certificate-data: Q0VSVA==}
+        contexts:
+        - name: dev
+          context: {cluster: cluster, user: test, namespace: testing}
+        """;
+
+    private sealed class Fixture : IDisposable
+    {
+        private readonly ProfileFixture profile = new();
+        private readonly PipePair pair = new();
+        private readonly CredentialBroker broker;
+        internal readonly BrokerChannel Channel;
+        internal readonly BrokerKubernetes Window;
+        internal Fixture(RunQuery execute)
+        {
+            broker = new(profile.Store) { OpenKubernetes = () => new(profile.Folder, execute) };
+            broker.Attach(new(pair.A));
+            Channel = new(pair.B);
+            Channel.Listen((_, _) => throw new InvalidOperationException());
+            Window = new(Channel);
+        }
+
+        internal KubeEdit Import()
+        {
+            var view = Window.Import(Encoding.UTF8.GetBytes(Yaml));
+            Assert.Equal("https://cluster.example.invalid", view.Selected.Server);
+            return new(view.Id, "Test", view.Context, view.Namespace, view.Pin);
+        }
+
+        public void Dispose()
+        {
+            Channel.Dispose();
+            broker.Dispose();
+            pair.Dispose();
+            profile.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task NamedPipeReturnsOnlyProfileMetadataAndRedactsEchoedSecrets()
+    {
+        using var f = new Fixture((_, profile, _, _, _) =>
+        {
+            Assert.Equal("fixture-token", profile.Selected.Token);
+            Assert.Equal("S0VZ", profile.Selected.Key);
+            return Task.FromResult("pod-1 fixture-token S0VZ KEY Q0VSVA== Q0E=");
+        });
+        var edit = f.Import();
+        Assert.Empty(f.Window.List());
+        Assert.Equal(edit.Id, Assert.Single(f.Window.Save(edit)).Id);
+        f.Window.Close();
+        var raw = JsonSerializer.Serialize(f.Channel.Call<JsonElement>("kube.list"));
+        Assert.Contains("cluster.example.invalid", raw);
+        foreach (string value in new[] { "fixture-token", "S0VZ", "Q0VSVA==", "Q0E=", "Config", "Key", "Token" })
+            Assert.DoesNotContain(value, raw);
+        var saved = Assert.Single(f.Window.Save(edit with { Name = "Renamed" }));
+        Assert.Equal("Renamed", saved.Name);
+        Assert.Throws<InvalidOperationException>(() => f.Window.Save(edit with { Context = "other" }));
+        var output = await f.Window.RunAsync(edit, new(Operation.Pods, "testing"), new Progress<string>(),
+            TestContext.Current.CancellationToken);
+        Assert.Equal("pod-1 [redacted] [redacted] [redacted] [redacted] [redacted]", output);
+        Assert.Empty(f.Window.Remove(edit.Id));
+        Assert.Throws<InvalidOperationException>(() => f.Window.Save(edit));
+        var draft = f.Import();
+        f.Window.Close();
+        Assert.Throws<InvalidOperationException>(() => f.Window.Save(draft));
+        Assert.Throws<InvalidOperationException>(() => f.Channel.Call<bool>("kube.unknown"));
+    }
+
+    [Fact]
+    public async Task CancellationAndProgressFollowOnlyTheActiveQuery()
+    {
+        using var f = new Fixture(async (_, _, _, progress, token) =>
+        {
+            progress.Report("working");
+            await Task.Delay(Timeout.Infinite, token);
+            return "";
+        });
+        var edit = f.Import();
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+        var status = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var running = f.Window.RunAsync(edit, new(Operation.Pods, "testing"),
+            new Progress<string>(message => status.TrySetResult(message)), stop.Token);
+        Assert.Equal("working", await status.Task.WaitAsync(stop.Token));
+        Assert.Throws<InvalidOperationException>(() => f.Window.Save(edit));
+        Assert.True(f.Channel.Call<bool>("kube.cancel", Guid.NewGuid()));
+        Assert.False(running.IsCompleted);
+        await stop.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            running.WaitAsync(TimeSpan.FromSeconds(3), TestContext.Current.CancellationToken));
+        Assert.Single(f.Window.Save(edit));
+    }
+
+    [Fact]
+    public async Task LosingTheWindowCancelsRequestsAndDropsTheDraft()
+    {
+        var started = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var f = new Fixture(async (_, _, _, _, token) =>
+        {
+            started.SetResult(token);
+            await Task.Delay(Timeout.Infinite, token);
+            return "";
+        });
+        var edit = f.Import();
+        var test = TestContext.Current.CancellationToken;
+        var running = f.Window.RunAsync(edit, new(Operation.Pods, "testing"), new Progress<string>(), test);
+        var stop = await started.Task.WaitAsync(TimeSpan.FromSeconds(3), test);
+        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var registration = stop.Register(() => cancelled.TrySetResult());
+        f.Channel.Dispose();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running.WaitAsync(TimeSpan.FromSeconds(3), test));
+        await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(3), test);
+    }
+
+    [Fact]
+    public async Task InvalidTargetsAndToolErrorsCannotRevealCredentials()
+    {
+        int runs = 0;
+        using var f = new Fixture((_, _, _, _, _) =>
+        {
+            runs++;
+            throw new InvalidOperationException("fixture-token");
+        });
+        var edit = f.Import();
+        var invalid = Assert.Throws<InvalidDataException>(() =>
+            f.Window.Import(Encoding.UTF8.GetBytes("fixture-token: [")));
+        Assert.DoesNotContain("fixture-token", invalid.Message);
+        Assert.Throws<InvalidOperationException>(() => f.Window.Save(edit with { Name = " " }));
+        Assert.Throws<InvalidOperationException>(() => f.Window.Save(edit with { Pin = "invalid" }));
+        Task<string> Run(Query command) => f.Window.RunAsync(edit, command, new Progress<string>(),
+            TestContext.Current.CancellationToken);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Run(new(Operation.Nodes, "wrong")));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Run(new(Operation.Logs, "testing", "--bad")));
+        Assert.Equal(0, runs);
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Run(new(Operation.Pods, "testing")));
+        Assert.Equal(1, runs);
+        Assert.DoesNotContain("fixture-token", error.Message);
+    }
+}

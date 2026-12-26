@@ -10,7 +10,7 @@
     <ProjectReference Include="../../src/BoostSSH.Protection/BoostSSH.Protection.csproj" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
 
-    <Compile Include="../../src/BoostSSH/Profiles.cs" Link="Profiles.cs" />
+    <Compile Include="../../src/BoostSSH/LocalProfiles.cs" Link="LocalProfiles.cs" />
     <None Update="ssh_capacity.py" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

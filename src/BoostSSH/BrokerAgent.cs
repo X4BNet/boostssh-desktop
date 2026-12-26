@@ -19,12 +19,16 @@ internal sealed record ForwardGrant(string Connection, string Host, int Port, st
 }
 
 internal sealed record AgentSettings(bool Windows, bool Wsl, string[] Keys, string[] WslKeys,
-    AgentCallerPolicy Policy, Dictionary<string, string>? Versions = null)
+    AgentCallerPolicy Policy, Dictionary<string, string>? Versions = null, long Revision = 0)
 {
     internal static AgentSettings Default { get; } = new(false, false, [], [], new());
+    internal const string WslConflict = "These application rules block WSL. Turn off WSL or choose Ask about unknown applications and clear the Windows restrictions.";
+    internal static bool AllowsWsl(AgentCallerPolicy policy) =>
+        policy.Mode is AgentCallerMode.Prompt or AgentCallerMode.Off &&
+        !policy.TrustedOnly && !policy.BlockAi && !policy.BlockCodex && !policy.BlockSandbox && !policy.BlockRestricted;
 }
 internal sealed record ExportAliases(bool Wsl, string[] Connections);
-internal sealed record AgentIdentity(string Id, string Label, string Fingerprint);
+internal sealed record AgentIdentity(string Id, string Label, string Fingerprint, string Version = "");
 internal sealed record RequestForwarding(string Id, string? Collection = null);
 internal sealed record AgentPicker(ForwardChoice Choice, AgentIdentity[] Keys);
 
@@ -38,9 +42,10 @@ internal sealed partial class CredentialBroker
     private readonly Dictionary<string, ForwardGrant> policies = [];
     private const string PolicyKey = "ssh-agent.forward.";
 
-    private string VersionOf(string id)
+    private string VersionOf(string id) => VersionOf(Account.State, id);
+
+    private static string VersionOf(SyncState state, string id)
     {
-        var state = Account.State;
         return state.Snapshot.Records.TryGetValue("Identity:" + id, out var values)
             && !state.Conflicts.Contains("Identity:" + id)
             ? state.VaultId + ":" + VaultSnapshot.Visible(values).Dot : "";
@@ -58,21 +63,34 @@ internal sealed partial class CredentialBroker
         return AgentCodec.Create(selected, Current);
     }
 
+    // A prompt can save a rule while the dialog or broker confirmation is open.
+    // Never replace that policy, or silently approve a key updated by sync.
+    private Dictionary<string, string> ReviewedVersions(AgentSettings next)
+    {
+        if (next.Wsl && !AgentSettings.AllowsWsl(next.Policy))
+            throw new InvalidOperationException(AgentSettings.WslConflict);
+        if (next.Revision != settings.Revision)
+            throw new InvalidOperationException("Application rules changed. Reopen SSH agent settings and review the latest rules.");
+        var keys = (next.Windows ? next.Keys : []).Concat(next.Wsl ? next.WslKeys : []).Distinct();
+        var versions = keys.ToDictionary(id => id, VersionOf);
+        if (versions.Any(pair => pair.Value.Length == 0 || next.Versions?.GetValueOrDefault(pair.Key) != pair.Value))
+            throw new InvalidOperationException("An agent key changed. Reopen SSH agent settings and review the fingerprints.");
+        return versions;
+    }
+
     private void ConfigureAgent(AgentSettings next, bool saving)
     {
         lock (gate)
         {
             RequireUnlocked();
-            if (next.Wsl && next.Policy.TrustedOnly) throw new InvalidOperationException("Trusted Windows shells cannot include WSL.");
-            var keys = (next.Windows ? next.Keys : []).Concat(next.Wsl ? next.WslKeys : []).Distinct();
-            var versions = saving ? keys.ToDictionary(id => id, VersionOf) : next.Versions ?? [];
+            var versions = ReviewedVersions(next);
             var native = next.Windows ? Local(next.Keys, versions) : null;
             var wsl = next.Wsl ? Local(next.WslKeys, versions) : null;
             if (next.Windows) windows ??= new(false, External);
             if (next.Wsl) linux ??= new(true, External);
             if (saving)
             {
-                next = next with { Versions = versions };
+                next = next with { Versions = versions, Revision = next.Revision + 1 };
                 store.Set("ssh-agent", next);
                 shells.Revoke();
             }
@@ -135,7 +153,7 @@ internal sealed partial class CredentialBroker
         lock (gate)
         {
             if (locked || expected != settings) return;
-            var next = settings with { Policy = settings.Policy.WithRule(rule) };
+            var next = settings with { Policy = settings.Policy.WithRule(rule), Revision = settings.Revision + 1 };
             store.Set("ssh-agent", next);
             settings = next;
         }
@@ -172,18 +190,23 @@ internal sealed partial class CredentialBroker
         }
     }
 
-    private TeamView? Collection(string? id) => id == null ? null : team?.Collection.Id == id ? team :
+    private TeamView? Collection(string? id) => id == null ? null : teams.TryGetValue(id, out var view) ? view :
         throw new InvalidOperationException("Refresh this shared collection.");
 
     private IEnumerable<SyncedIdentity> Candidates(TeamView? shared) =>
-        Account.State.Identities.Concat(shared?.Identities ?? []).DistinctBy(i => i.Id)
+        Account.State.Identities.Concat(shared == null ? [] : Collection(shared.Collection.Id)!.Identities).DistinctBy(i => i.Id)
             .Where(i => i.PrivateKey.Length != 0 && !Account.State.Conflicts.Contains("Identity:" + i.Id));
 
-    private AgentIdentity[] PublicKeys(TeamView? shared) => Candidates(shared).Select(i =>
+    private AgentIdentity[] PublicKeys(TeamView? shared)
     {
-        try { return new AgentIdentity(i.Id, i.Name, AgentCodec.Create([i], _ => i).Keys.Single().Fingerprint); }
-        catch (InvalidOperationException) { return new AgentIdentity(i.Id, i.Name, "Key unavailable · check the saved passphrase"); }
-    }).ToArray();
+        var snapshot = Account.State;
+        return Candidates(shared).Select(i =>
+        {
+            try { return new AgentIdentity(i.Id, i.Name, AgentCodec.Create([i], _ => i).Keys.Single().Fingerprint,
+                VersionOf(snapshot, i.Id)); }
+            catch (InvalidOperationException) { return new AgentIdentity(i.Id, i.Name, "Key unavailable · check the saved passphrase"); }
+        }).ToArray();
+    }
 
     private void SetForwarding(ForwardGrant input)
     {
@@ -194,6 +217,8 @@ internal sealed partial class CredentialBroker
         string id = PolicyId(input.Connection, input.Collection);
         if (input.Choice.Mode != AgentMode.Off)
         {
+            if (string.IsNullOrWhiteSpace(input.User))
+                throw new InvalidOperationException("Save a username on the connection before forwarding SSH keys.");
             _ = BuildForward(input, shared, () => true);
             if (!Confirm($"Allow {input.User}@{input.Host}:{input.Port} to request signatures from " +
                 (input.Choice.Mode == AgentMode.All ? "all available private keys" : $"{input.Choice.Keys.Length} selected keys") +
@@ -233,6 +258,7 @@ internal sealed partial class CredentialBroker
             case "agent.keys": return PublicKeys(null);
             case "agent.save":
                 var choice = data.Deserialize<AgentSettings>()!;
+                _ = ReviewedVersions(choice);
                 if ((choice.Windows || choice.Wsl) && !Confirm("Allow SSH agent access with the selected keys and application rules?"))
                     throw new OperationCanceledException();
                 ConfigureAgent(choice, true);
