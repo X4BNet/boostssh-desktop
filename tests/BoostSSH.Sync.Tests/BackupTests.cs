@@ -75,6 +75,57 @@ public class BackupTests
     private static SyncState Merge(SyncState state, JsonObject value) =>
         BackupRows.Merge(state, Bytes(value.ToJsonString()), default);
 
+    private static SyncState RestoreBackup(SyncState state)
+    {
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream))
+            BackupRows.Write(state, writer, 1024 * 1024, default);
+        stream.Position = 0;
+        return BackupRows.Merge(SyncState.CreateLocal(), stream, default);
+    }
+
+    [Fact]
+    public async Task RemoteConnectionDeletionDoesNotLeaveDanglingCountersInBackups()
+    {
+        using var drive = new TestDrive();
+        var client = drive.Client;
+        string code = DriveSyncClient.NewRecoveryCode(), deleted = Id(), retained = Id();
+        var payload = Payload();
+        foreach (string id in new[] { deleted, retained })
+        {
+            Add(payload, "connections", id, 1, ("address", "host.test"), ("type", "0"));
+            Add(payload, "connectionCounters", Id(), 2, ("connection", id), ("count", "4"));
+        }
+        var first = await client.CreateAsync(code, Merge(SyncState.CreateLocal(), payload));
+        var second = await client.RestoreAsync(Assert.Single(await client.DiscoverAsync()), code);
+        second.DeleteConnection(deleted);
+        await client.SyncAsync(second);
+
+        var restored = RestoreBackup(await client.SyncAsync(first));
+        Assert.Equal(retained, Assert.Single(restored.Connections).Id);
+        Assert.Equal(retained, Assert.Single(restored.Data.DeviceRows.Values).Get("connection"));
+    }
+
+    [Fact]
+    public async Task RemoteIconRestorationDoesNotExportBothLiveAndDeletedRows()
+    {
+        using var drive = new TestDrive();
+        var client = drive.Client;
+        string code = DriveSyncClient.NewRecoveryCode(), profile = Id(), name = SyncState.ConnectionIconKey(profile);
+        var first = await client.CreateAsync(code);
+        first.Upsert(new SyncedConnection(profile, "Host", "host.test"));
+        first.SetPreference(name, "server|⭐");
+        first = await client.SyncAsync(first);
+        first.RemoveConnectionIcon(profile);
+        first = await client.SyncAsync(first);
+        var second = await client.RestoreAsync(Assert.Single(await client.DiscoverAsync()), code);
+        second.SetPreference(name, "server|🚀");
+        await client.SyncAsync(second);
+
+        var restored = RestoreBackup(await client.SyncAsync(first));
+        Assert.Equal("server|🚀", restored.GetPreference(name));
+    }
+
     [Fact]
     public void OnlyWinningConnectionDeletionsRemoveIconsFromPersonalBackups()
     {

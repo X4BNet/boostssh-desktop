@@ -38,6 +38,10 @@ internal static class BackupRows
     {
         json.WriteStartObject();
         json.WriteNumber("payloadVersion", 1);
+        // Drive can remove a connection or recreate a deleted row on another
+        // device. Only export device-local metadata consistent with this backup.
+        // The deletedItems section comes last, after every live row.
+        HashSet<string> live = [];
         foreach (var table in Tables)
         {
             json.WriteStartArray(table.Section);
@@ -45,6 +49,10 @@ internal static class BackupRows
             foreach (var row in state.Snapshot.Rows(table.Kind).Concat(device))
             {
                 cancellation.ThrowIfCancellationRequested();
+                if (table.Kind == "ConnectionCounter" && row.Get("connection") is { } id
+                    && state.Snapshot.Get("Connection:" + id) is null) continue;
+                if (table.Kind == "DeletedItem" && live.Contains(row.Id)) continue;
+                live.Add(row.Id);
                 JsonSerializer.Serialize(json, row, Wire.Options);
                 if (json.BytesCommitted + json.BytesPending > limit) throw Wire.Invalid();
                 // JsonSerializer flushes the writer at each complete row.
