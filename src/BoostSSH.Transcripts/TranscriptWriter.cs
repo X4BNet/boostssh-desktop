@@ -27,7 +27,9 @@ public sealed class TranscriptWriter : IDisposable
             var settings = store.Preferences();
             if (!settings.Enabled) { store.Dispose(); return null; }
             string destination = string.IsNullOrEmpty(username) ? host : $"{username}@{host}";
-            return new TranscriptWriter(store, settings, destination[..Math.Min(destination.Length, 2048)]);
+            int length = Math.Min(destination.Length, 2048);
+            if (length > 0 && char.IsHighSurrogate(destination[length - 1])) length--;
+            return new TranscriptWriter(store, settings, destination[..length]);
         }
         catch { store.Dispose(); throw; }
     }

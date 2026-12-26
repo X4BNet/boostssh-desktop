@@ -166,6 +166,19 @@ public sealed class TranscriptTests
         Assert.Throws<InvalidDataException>(() => TranscriptCodec.Encode(p, body with { Destination = new string('x',600000) }, null));
     }
 
+    [Theory]
+    [InlineData(2046, true)]
+    [InlineData(2047, false)]
+    public void BoundedTranscriptDestinationKeepsOnlyCompleteCharacters(int prefixLength, bool emojiFits)
+    {
+        using var folder = new Folder();
+        using var store = folder.Open();
+        store.Configure(true, 30, false, "");
+        string prefix = new('x', prefixLength);
+        using (TranscriptWriter.Open(folder.Root, "host", prefix + "🙂")) { }
+        Assert.Equal(emojiFits ? prefix + "🙂" : prefix, Assert.Single(store.List()).Destination);
+    }
+
     [Fact]
     public void RecordingIsOptInOwnedBoundedAndSearchable()
     {
