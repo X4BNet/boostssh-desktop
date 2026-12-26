@@ -15,6 +15,25 @@ public sealed class ConnectionEditTests
     private static string Id() => Guid.NewGuid().ToString();
     private static SyncedConnection Server() => new(Id(), "API", "api.invalid");
 
+    [Fact]
+    public void LaunchGuardChecksOnlyReviewedForwardsAndDetectsARemovedTarget()
+    {
+        var source = SyncState.CreateLocal();
+        var target = Server();
+        var rule = new SyncedForward(Id(), "Web", target.Id, "localhost", 12345, 8080);
+        source.Upsert(target);
+        source.Upsert(rule);
+        var changed = source.Copy();
+        var guard = new EditGuard(source, changed);
+        guard.Launch(target, checkForwards: true);
+        changed.Upsert(rule with { LocalPort = 11111 });
+        Assert.Throws<InvalidOperationException>(() => guard.Launch(target, checkForwards: true));
+        guard.Launch(target, checkForwards: false);
+        changed.DeleteConnection(target.Id);
+        Assert.Throws<InvalidOperationException>(() => guard.Launch(target, checkForwards: false));
+        Assert.Throws<InvalidOperationException>(() => new EditGuard(changed, changed).Launch(target, true));
+    }
+
     private static T Find<T>(Window window, string id) where T : Control =>
         window.GetVisualDescendants().OfType<T>().Single(c => AutomationProperties.GetAutomationId(c) == id);
 

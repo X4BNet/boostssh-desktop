@@ -342,7 +342,7 @@ internal sealed partial class Launcher : Window
 
     private async void Quick()
     {
-        try { await Connect(CurrentProfile()); }
+        try { await Connect(CurrentProfile(), quick: true); }
         catch (FormatException e) { InvalidHost(e); }
     }
 
@@ -360,11 +360,12 @@ internal sealed partial class Launcher : Window
         if (Selected is { } p) await Connect(p);
     }
 
-    private async Task Connect(SyncedConnection p)
+    private async Task Connect(SyncedConnection p, bool quick = false)
     {
         try
         {
             var source = Account.State;
+            var reviewed = p;
             if (p.Protocol == "local" && !LocalPty.IsSupported(p.Host))
             {
                 await Warn(this, $"This shell isn’t available here. Edit the connection and choose {ShellHint}.");
@@ -378,20 +379,20 @@ internal sealed partial class Launcher : Window
                 if (string.IsNullOrWhiteSpace(name)) return;
                 p = p with { Username = name };
             }
-            var identity = Account.State.Identities.FirstOrDefault(i => i.Id == p.IdentityId);
-            var startup = Account.State.Snippets.FirstOrDefault(s => s.Id == (p.SnippetId ?? identity?.SnippetId));
+            var identity = source.Identities.FirstOrDefault(i => i.Id == p.IdentityId);
+            var startup = source.Snippets.FirstOrDefault(s => s.Id == (p.SnippetId ?? identity?.SnippetId));
             if (startup != null && await Choose(this, "Startup snippet",
                 $"Run “{startup.Name}” on {p.DisplayName()}?\n\n{startup.Content}", "Run", "Cancel") != "Run") return;
             var forwards = await SavedForwards.Review(this, p, source);
             if (forwards == null) return;
-            if (source != Account.State) throw new InvalidOperationException("The saved details changed. Review the connection again.");
+            if (!quick) new EditGuard(source, Account.State).Launch(reviewed, checkForwards: true);
             UpdateTarget();
             app.Open(p, null, identity, startup?.Content, group: targetGroup, forwards: forwards);
             targetGroup = null;
             UpdateTarget();
             // Count explicit saved opens. Quick connect, recovery, and reattaching
             // do not add history. Only the encrypted local profile stores counts.
-            if (source.Connections.Any(c => c.Id == p.Id))
+            if (!quick)
             {
                 useCounts[p.Id] = useCounts.GetValueOrDefault(p.Id) + 1;
                 app.Store.Set("localOpenCounts", useCounts);
@@ -420,8 +421,12 @@ internal sealed partial class Launcher : Window
         if (await Choose(this, "Delete connection", $"Remove {p.DisplayName()} from your address book?", "Delete", "Cancel") != "Delete") return;
         try
         {
-            if (source != Account.State) throw new InvalidOperationException("Saved data changed. Review the connection before deleting it.");
-            Account.Edit(s => s.DeleteConnection(p.Id));
+            Account.Edit(s =>
+            {
+                if (!s.Connections.Contains(p) || !source.SameConnectionForDeletion(s, p.Id))
+                    throw new InvalidOperationException("Saved data changed. Review the connection before deleting it.");
+                s.DeleteConnection(p.Id);
+            });
             if (useCounts.Remove(p.Id)) app.Store.Set("localOpenCounts", useCounts);
         }
         catch (Exception e) { await Warn(this, e.Message); }

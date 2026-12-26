@@ -282,6 +282,7 @@ internal static class Editors
                 if (choices.SelectedIndex <= 0) return;
                 var p = hosts[choices.SelectedIndex - 1];
                 if (await Choose(dialog, "Test snippet", $"Run this draft on {p.DisplayName()}?", "Run", "Cancel") != "Run") return;
+                new EditGuard(state, account.State).Launch(p, checkForwards: false);
                 app.Open(p, null, state.Identities.FirstOrDefault(i => i.Id == p.IdentityId), text.Text);
             }
             catch (Exception e) { await Warn(dialog, e.Message); }
