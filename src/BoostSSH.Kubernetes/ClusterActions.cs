@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using BoostSSH.Protection;
 using System.Net.Http.Headers;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -173,14 +174,8 @@ internal static class ClusterActions
         using var run = new OperationFolder(root);
         run.Write(context, query.Namespace);
         progress.Report($"Querying {context.Name} with Kubernetes {release.Label}…");
-        return await execute(StartInfo(ExecutablePath(tool), run, args), token);
+        return await execute(StartInfo(VerifiedExecutable.LaunchPath(tool), run, args), token);
     }
-
-    // Linux permits renaming open files. Launch the exact inode we verified,
-    // even if a concurrent cache refresh has since replaced the pathname.
-    internal static string ExecutablePath(FileStream tool) => OperatingSystem.IsLinux()
-        ? $"/proc/{Environment.ProcessId}/fd/{tool.SafeFileHandle.DangerousGetHandle()}"
-        : tool.Name;
 
     internal static ProcessStartInfo StartInfo(string executable, OperationFolder run, string[] args)
     {

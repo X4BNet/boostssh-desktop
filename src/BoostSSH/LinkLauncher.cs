@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO.Pipes;
+using BoostSSH.Protection;
 
 namespace BoostSSH;
 
@@ -15,7 +16,7 @@ internal sealed partial class Link
         {
             // Keep the checked payload open until the expected child connects.
             using var worker = role == "--worker" ? WorkerImage.OpenBundled() : null;
-            var info = new ProcessStartInfo(worker?.Name ?? Environment.ProcessPath!)
+            var info = new ProcessStartInfo(worker == null ? Environment.ProcessPath! : VerifiedExecutable.LaunchPath(worker))
             {
                 UseShellExecute = false, CreateNoWindow = true,
                 ArgumentList = { role, name, Environment.ProcessId.ToString() }

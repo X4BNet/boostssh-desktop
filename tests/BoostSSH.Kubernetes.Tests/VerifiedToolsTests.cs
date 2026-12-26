@@ -187,7 +187,7 @@ public sealed class VerifiedToolsTests
         run.Write(KubeConfigTests.Profile().Selected, "default");
         if (OperatingSystem.IsLinux())
             Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(run.Config));
-        var start = ClusterActions.StartInfo(ClusterActions.ExecutablePath(file), run, []);
+        var start = ClusterActions.StartInfo(BoostSSH.Protection.VerifiedExecutable.LaunchPath(file), run, []);
         start.ArgumentList.Clear();
         start.ArgumentList.Add("-c");
         start.ArgumentList.Add("/usr/bin/env");
