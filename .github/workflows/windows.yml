@@ -32,6 +32,9 @@ jobs:
 
   linux:
     uses: ./.github/workflows/linux.yml
+    # GitHub requires the named mapping even for a job's environment secret.
+    secrets:
+      BOOSTSSH_GOOGLE_CLIENT_JSON: ${{ secrets.BOOSTSSH_GOOGLE_CLIENT_JSON }}
 
   baseline:
     runs-on: windows-latest

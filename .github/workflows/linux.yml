@@ -2,6 +2,9 @@ name: Linux desktop
 
 on:
   workflow_call:
+    secrets:
+      BOOSTSSH_GOOGLE_CLIENT_JSON:
+        required: true
   workflow_dispatch:
 
 permissions:
