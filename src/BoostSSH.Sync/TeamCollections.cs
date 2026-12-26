@@ -130,7 +130,10 @@ public sealed partial class SyncState
     {
         foreach (var (id, journal) in Data.Teams.ToArray())
         {
-            if (Snapshot.Get("CollectionLink:" + id) is not null) continue;
+            // A concurrent deletion hides a link while the user can still keep
+            // it. Retain its journal and personal assignments until then.
+            if (Snapshot.Records.TryGetValue("CollectionLink:" + id, out var versions)
+                && versions.Any(v => !v.Deleted)) continue;
             foreach (string connection in journal.Members)
             {
                 string binding = "DriveIdentityBinding:" + connection;
