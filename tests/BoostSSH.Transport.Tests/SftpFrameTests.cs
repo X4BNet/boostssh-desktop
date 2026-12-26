@@ -19,6 +19,26 @@ public sealed class SftpFrameTests
     }
 
     [Theory]
+    [InlineData((ulong)long.MaxValue, long.MaxValue)]
+    [InlineData((ulong)long.MaxValue + 1, null)]
+    [InlineData(ulong.MaxValue, null)]
+    public void ValidUnsignedSizesCannotBreakADirectoryListing(ulong wireSize, long? expected)
+    {
+        // One name, no long name, followed by size and permissions.
+        byte[] frame = new byte[26];
+        frame[0] = 104;
+        frame[4] = 1;
+        frame[5] = (byte)'d';
+        frame[13] = 5;
+        BinaryPrimitives.WriteUInt64BigEndian(frame.AsSpan(14), wireSize);
+        BinaryPrimitives.WriteUInt32BigEndian(frame.AsSpan(22), 0x4000);
+        var entry = new SshFiles.Reply(frame).Entry();
+        Assert.Equal(expected, entry.Size);
+        Assert.Equal("d", entry.Name);
+        Assert.True(entry.IsDirectory);
+    }
+
+    [Theory]
     [InlineData("")]
     [InlineData("bad\0name")]
     [InlineData("path/name")]

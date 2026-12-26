@@ -268,7 +268,13 @@ public sealed class SshFiles : IAsyncDisposable
                 throw new InvalidDataException("Invalid SFTP directory entry.");
             Take(Uint32()); // Ignore the display-only long name.
             uint flags = Uint32();
-            long? size = (flags & 1) == 0 ? null : checked((long)BinaryPrimitives.ReadUInt64BigEndian(Take(8)));
+            long? size = null;
+            if ((flags & 1) != 0)
+            {
+                // SFTP sizes are unsigned. Leave the size unknown if it cannot fit the file view.
+                ulong wireSize = BinaryPrimitives.ReadUInt64BigEndian(Take(8));
+                if (wireSize <= long.MaxValue) size = (long)wireSize;
+            }
             if ((flags & 2) != 0) Take(8);
             uint permissions = (flags & 4) != 0 ? Uint32() : 0;
             DateTimeOffset? modified = null;
