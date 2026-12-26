@@ -283,6 +283,34 @@ public sealed class TerminalControlTests
     }
 
     [AvaloniaFact]
+    public void PressingShiftDuringRemoteDragStillReleasesTheButton()
+    {
+        using var f = new Fixture();
+        f.Display("\e[?1002h\e[?1006h");
+        f.Window.MouseDown(new(6, 6), MouseButton.Left);
+        f.Window.MouseUp(new(6, 6), MouseButton.Left, RawInputModifiers.Shift);
+        Assert.Equal("\e[<0;1;1M\e[<0;1;1m", f.Read());
+    }
+
+    [AvaloniaFact]
+    public void SmallPointerMovesDoNotCollapseWordAndRowSelections()
+    {
+        using var f = new Fixture();
+        f.Display("First line");
+        var w = f.Window;
+        w.MouseDown(new(6, 6), MouseButton.Left);
+        w.MouseUp(new(6, 6), MouseButton.Left);
+        foreach (var expected in new[] { "First", "First line" })
+        {
+            w.MouseDown(new(6, 6), MouseButton.Left);
+            Assert.Equal(expected, f.Control.SelectedText);
+            w.MouseMove(new(7, 6), RawInputModifiers.LeftMouseButton);
+            w.MouseUp(new(7, 6), MouseButton.Left);
+            Assert.Equal(expected, f.Control.SelectedText);
+        }
+    }
+
+    [AvaloniaFact]
     public void DragSelectionAndRemoteMouseAreMutuallyExclusive()
     {
         using var f = new Fixture();

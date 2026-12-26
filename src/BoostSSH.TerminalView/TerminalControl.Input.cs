@@ -11,6 +11,7 @@ public sealed partial class TerminalControl
 {
     private (CellPosition Start, CellPosition End)? selection;
     private CellPosition? dragStart;
+    private CellPosition dragCell;
     private int mouseButton = 3;
     public string TerminalType { get; set; } = "linux";
     public int BackspaceCharacter { get; set; } = 127;
@@ -148,7 +149,10 @@ public sealed partial class TerminalControl
 
     private bool ForwardMouse(PointerEventArgs e, int button, bool release = false, bool motion = false)
     {
-        if (snapshot is not { MouseMode: > 0, ScrollOffset: 0 } || e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+        // A press already sent to the remote program still needs its release,
+        // even if Shift was pressed or the viewport scrolled in the meantime.
+        if (snapshot is not { MouseMode: > 0 } ||
+            (!release && (snapshot.ScrollOffset != 0 || e.KeyModifiers.HasFlag(KeyModifiers.Shift))))
             return false;
         var p = e.GetPosition(this);
         int mods = (e.KeyModifiers.HasFlag(KeyModifiers.Control) ? 16 : 0)
@@ -184,7 +188,7 @@ public sealed partial class TerminalControl
         if (e.ClickCount == 2) selection = snapshot.WordAt(cell);
         else if (e.ClickCount >= 3)
             selection = (new(0, cell.Row), new(snapshot.Columns - 1, cell.Row));
-        dragStart = cell;
+        dragStart = dragCell = cell;
         e.Pointer.Capture(this);
         e.Handled = true;
     }
@@ -197,8 +201,13 @@ public sealed partial class TerminalControl
             ForwardMouse(e, mouseButton, motion: true);
             return;
         }
-        selection = (first, Position(e.GetPosition(this)));
-        InvalidateVisual();
+        var cell = Position(e.GetPosition(this));
+        if (cell != dragCell)
+        {
+            dragCell = cell;
+            selection = (first, cell);
+            InvalidateVisual();
+        }
         e.Handled = true;
     }
 
