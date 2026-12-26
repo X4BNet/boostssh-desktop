@@ -38,7 +38,7 @@
     <Setter Property="Icon" Value="avares://BoostSSH/AppIcon.ico"/>
     <Setter Property="Background" Value="{DynamicResource Paper}"/>
     <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
-    <Setter Property="FontFamily" Value="Segoe UI"/>
+    <Setter Property="FontFamily" Value="Segoe UI, Noto Sans, DejaVu Sans"/>
     <Setter Property="FontSize" Value="14"/>
   </Style>
   <Style Selector="TextBlock.header">

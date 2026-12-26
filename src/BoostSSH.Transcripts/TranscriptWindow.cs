@@ -30,7 +30,7 @@ public sealed class TranscriptWindow : Window
     private readonly TextBlock emptyHint = NameControl(Label("", "muted"), "EmptyHint");
     private readonly TextBox output = NameControl(new TextBox
     {
-        IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, FontFamily = new FontFamily("Consolas"),
+        IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, FontFamily = new FontFamily("Cascadia Mono, Consolas, DejaVu Sans Mono"),
         Padding = new Thickness(12, 10), FontSize = 14
     }, "Output", "Recorded SSH output");
     private readonly Button earlier, later, delete, upload, cancel, clear;
@@ -134,7 +134,13 @@ public sealed class TranscriptWindow : Window
         };
         empty.TextAlignment = emptyHint.TextAlignment = TextAlignment.Center;
         var viewer = new Grid { Children = { panes, hint } };
-        var actions = Columns("Auto,Auto,*,Auto,Auto,Auto", delete, upload, new Border(), earlier, page, later);
+        // Keep navigation together when a wider system font or confirmation
+        // label leaves too little space for a single row.
+        var actions = new WrapPanel
+        {
+            ItemSpacing = 12, LineSpacing = 8,
+            Children = { Columns("Auto,Auto", delete, upload), Columns("Auto,Auto,Auto", earlier, page, later) }
+        };
         var content = new Grid { RowDefinitions = new("Auto,*,Auto"), RowSpacing = 10, Margin = new Thickness(18, 16, 18, 12) };
         Grid.SetRow(viewer, 1);
         Grid.SetRow(actions, 2);

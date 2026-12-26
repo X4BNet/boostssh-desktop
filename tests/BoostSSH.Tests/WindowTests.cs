@@ -200,16 +200,16 @@ public sealed class WindowTests
 
         Select(main, "Protocol", 2);
         Click(main, "SaveQuick");
-        Assert.Contains("powershell", error.Text);
+        Assert.Contains(Launcher.ShellHint, error.Text);
         Fill(main, "Host", " ");
         Click(main, "Connect");
         Assert.Equal("bash", (await d.Read(Op.Open)).Start!.Host);
-        Fill(main, "Host", "CMD");
-        Click(main, "Connect");
-        Assert.Equal("cmd", (await d.Read(Op.Open)).Start!.Host);
-        Fill(main, "Host", "PowerShell");
-        Click(main, "Connect");
-        Assert.Equal("powershell", (await d.Read(Op.Open)).Start!.Host);
+        foreach (var shell in LocalPty.Choices)
+        {
+            Fill(main, "Host", shell.ToUpperInvariant());
+            Click(main, "Connect");
+            Assert.Equal(shell, (await d.Read(Op.Open)).Start!.Host);
+        }
         Select(main, "Protocol", 0);
         Assert.Contains("user@host", host.PlaceholderText);
     }
@@ -322,11 +322,11 @@ public sealed class WindowTests
         Click(edit, "SaveProfile");
         Click(Child(edit), "OK");
         Fill(edit, "ProfileName", "Console");
-        Fill(edit, "ProfileHost", "CMD");
+        Fill(edit, "ProfileHost", "BASH");
         Click(edit, "SaveProfile");
         var local = Assert.Single(d.Account.State.Connections);
         Assert.Equal("local", local.Protocol);
-        Assert.Equal("cmd", local.Host);
+        Assert.Equal("bash", local.Host);
         Click(d.Main, "NewProfile");
         edit = Child(d.Main);
         Fill(edit, "ProfileHost", "new.invalid");

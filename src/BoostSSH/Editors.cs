@@ -95,7 +95,7 @@ internal static class Editors
             loginRow.IsVisible = ssh && identity.SelectedIndex == 0;
             routeRow.IsVisible = ssh && hops.Count != 0;
             hostCaption.Text = shell ? "Shell" : "Host";
-            host.PlaceholderText = shell ? "bash, powershell or cmd" : ssh ? "sam@build.example or host" : "Host or IP address";
+            host.PlaceholderText = shell ? Launcher.ShellHint : ssh ? "sam@build.example or host" : "Host or IP address";
         }
         identity.SelectionChanged += (_, _) => UpdateFields();
         protocol.SelectionChanged += (_, _) =>
@@ -234,7 +234,7 @@ internal static class Editors
         var clear = Action("Clear key", "ClearKey", () => { key = ""; file.Text = "No key"; phrase.Text = ""; });
         var keyActions = Actions(import, clear);
         keyActions.HorizontalAlignment = HorizontalAlignment.Left;
-        var note = Label("Saved credentials are protected for your Windows account and included in personal encrypted sync.", 13);
+        var note = Label("Saved credentials are protected for your user account and included in personal encrypted sync.", 13);
         note.Classes.Add("muted");
         foreach (Control c in new Control[]
         {
@@ -259,7 +259,7 @@ internal static class Editors
         var text = Field("Shell commands", "Commands");
         text.AcceptsReturn = text.AcceptsTab = true;
         text.Height = 186;
-        text.FontFamily = new Avalonia.Media.FontFamily("Cascadia Mono,Consolas");
+        text.FontFamily = Ui.Monospace;
         SyncedSnippet? selected = null;
         select.SelectionChanged += (_, _) =>
         {

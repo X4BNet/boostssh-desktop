@@ -53,8 +53,8 @@ public sealed class TerminalCommandTests
             Address:new("SSH","ssh://alice@[::1]:2200")), packet);
         Assert.Equal("Local shell",Supervisor.SessionHeader(new(Op.Open, Start:
             new("do not display",22,"","local"))).Address!.Endpoint);
-        Assert.Equal("cmd",Supervisor.SessionHeader(new(Op.Open, Start:
-            new("cmd",22,"","local"))).Address!.Endpoint);
+        Assert.Equal("bash",Supervisor.SessionHeader(new(Op.Open, Start:
+            new("bash",22,"","local"))).Address!.Endpoint);
     }
 
     [AvaloniaFact]

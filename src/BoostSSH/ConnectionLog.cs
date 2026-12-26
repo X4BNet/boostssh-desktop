@@ -123,7 +123,7 @@ internal sealed partial class SessionWindow
             var header = Across(heading, Row(copy, cancel));
             header.Margin = new Thickness(16, 10, 12, 6);
             Children.Add(header);
-            lines.FontFamily = new FontFamily("Consolas");
+            lines.FontFamily = Ui.Monospace;
             lines.LineHeight = 24;
             lines.Foreground = new SolidColorBrush(Color.Parse("#d8e3e9"));
             lines.VerticalAlignment = VerticalAlignment.Top;

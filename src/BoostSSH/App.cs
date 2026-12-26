@@ -5,6 +5,7 @@ using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
 using BoostSSH.Sync;
+using BoostSSH.Protection;
 using BoostSSH.Terminal;
 using System.Text.Json;
 using System.Threading.Channels;
@@ -36,30 +37,58 @@ internal sealed partial class App : Application
     public override void OnFrameworkInitializationCompleted()
     {
         if (ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop) return;
-        if (OperatingSystem.IsLinux())
+        if (desktop.Args is ["--viewer" or "--smoke-test"])
         {
-            desktop.MainWindow = LinuxPreview.CreateWindow(desktop);
+            desktop.MainWindow = CaptureViewer.CreateWindow(desktop);
             base.OnFrameworkInitializationCompleted();
             return;
         }
         lifetime = desktop;
-        var touchKeyboard = TouchKeyboard.Install();
         lifetime.ShutdownMode = ShutdownMode.OnExplicitShutdown;
-        InitializeProfile(new Profiles(Paths.Root));
+        base.OnFrameworkInitializationCompleted();
+        Dispatcher.UIThread.Post(StartDesktop);
+    }
+
+    private async void StartDesktop()
+    {
+        try
+        {
+            var profiles = OperatingSystem.IsLinux()
+                ? await Task.Run(() => new Profiles(Paths.Root))
+                : new Profiles(Paths.Root);
+            try { InitializeProfile(profiles); }
+            catch { profiles.Dispose(); throw; }
+        }
+        catch (ProfileKeyException e)
+        {
+            ShowProfileError(e.Message);
+            return;
+        }
+        var touchKeyboard = TouchKeyboard.Install();
         lifetime.Exit += (_, _) => { syncTimer.Stop(); touchKeyboard.Dispose(); Account.Dispose(); Store.Dispose(); };
         syncTimer.Tick += async (_, _) => await Account.BackgroundSync();
         syncTimer.Start();
-        base.OnFrameworkInitializationCompleted();
-        Dispatcher.UIThread.Post(async () =>
-        {
-            await Unlock();
-            if (!quitting)
-            {
-                WatchLock();
-                _ = Account.BackgroundSync();
-                ReadMessages();
-            }
-        });
+        await Unlock();
+        if (quitting) return;
+        WatchLock();
+        _ = Account.BackgroundSync();
+        ReadMessages();
+    }
+
+    // Keep the supervisor and existing sessions alive while the user unlocks
+    // their keyring. Closing the dialog exits cleanly instead of crash-looping.
+    private void ShowProfileError(string message)
+    {
+        var dialog = Ui.Panel("BoostSSH · Unlock saved data", out var body);
+        dialog.ShowInTaskbar = true;
+        dialog.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        bool retry = false;
+        body.Children.Add(Ui.Label(message));
+        body.Children.Add(Ui.Actions(
+            Ui.Action("Try again", "RetryProfile", () => { retry = true; dialog.Close(); }, true),
+            Ui.Action("Exit", "ExitProfile", dialog.Close)));
+        dialog.Closed += (_, _) => { if (retry) StartDesktop(); else Exit(); };
+        dialog.Show();
     }
 
     internal void InitializeProfile(Profiles profiles)

@@ -6,6 +6,23 @@ namespace BoostSSH.Tests;
 
 public sealed class LinkTests
 {
+    [Fact]
+    public void ProcessIdentityBindsTheLocalProfileAndTheExecutingImage()
+    {
+        var platform = ProcessPlatform.Current;
+        string first = platform.Instance("first");
+        Assert.Equal(first, platform.Instance("first"));
+        Assert.NotEqual(platform.MutexName(first), platform.MutexName(platform.Instance("second")));
+        Assert.True(platform.MatchesImage(Environment.ProcessId, Environment.ProcessPath!));
+        Assert.False(platform.MatchesImage(Environment.ProcessId, Environment.ProcessPath + ".other"));
+        Assert.False(platform.IsParent(Environment.ProcessId));
+        if (OperatingSystem.IsLinux())
+        {
+            Assert.Equal(first, platform.MutexName(first));
+            Assert.False(platform.MatchesImage(Environment.ProcessId, Environment.ProcessPath!.ToUpperInvariant()));
+        }
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -24,6 +41,8 @@ public sealed class LinkTests
         }
         using var child = Link.Connect(name,Environment.ProcessId);
         await connecting;
+        Assert.True(ProcessPlatform.Current.IsPeer(server, Environment.ProcessId));
+        Assert.False(ProcessPlatform.Current.IsPeer(server, -1));
         using var parent = new Link(server);
         await parent.Send(new(Op.Ready),stop.Token);
         Assert.Equal(Op.Ready,(await child.Read(stop.Token)).Kind);

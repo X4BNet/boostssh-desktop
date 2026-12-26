@@ -18,7 +18,7 @@ public sealed class WorkerImageTests
         using (var opened = WorkerImage.OpenVerified(path, pin))
         {
             Assert.Equal(path, opened.Name);
-            Assert.Throws<IOException>(() => File.WriteAllBytes(path, [0x44]));
+            if (OperatingSystem.IsWindows()) Assert.Throws<IOException>(() => File.WriteAllBytes(path, [0x44]));
         }
         File.WriteAllBytes(path, [0x55]);
         Assert.Throws<InvalidDataException>(() => WorkerImage.OpenVerified(path, pin));

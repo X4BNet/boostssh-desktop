@@ -143,11 +143,12 @@ public class ProcessTests
     [Fact]
     public async Task WorkerPtyRetainsStateWhenDesktopReattaches()
     {
-        Assert.EndsWith("powershell.exe",LocalPty.Resolve("powershell"));
+        if (OperatingSystem.IsWindows()) Assert.EndsWith("powershell.exe", LocalPty.Resolve("powershell"));
+        string shell = OperatingSystem.IsLinux() ? "bash" : "cmd";
         using var pair = new PipePair();
         var loop = Worker.Run(pair.B);
         var app = pair.A;
-        await app.Send(new(Op.Open,Start:new("cmd",22,"","local",Startup:"echo hello-boost")),ct);
+        await app.Send(new(Op.Open,Start:new(shell,22,"","local",Startup:"echo hello-boost")),ct);
         await Until(app,Op.Ready);
         await Until(app,Op.Frame,"hello-boost");
         await app.Send(new(Op.Resize,A:110,B:28),ct);

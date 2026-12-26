@@ -13,7 +13,7 @@ internal sealed partial class Link
         Process? child = null;
         try
         {
-            // Keep the checked payload open, denying writes and deletes until this exact child connects.
+            // Keep the checked payload open until the expected child connects.
             using var worker = role == "--worker" ? WorkerImage.OpenBundled() : null;
             var info = new ProcessStartInfo(worker?.Name ?? Environment.ProcessPath!)
             {
@@ -25,7 +25,7 @@ internal sealed partial class Link
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
             timeout.CancelAfter(TimeSpan.FromSeconds(30));
             await server.WaitForConnectionAsync(timeout.Token);
-            if (!GetNamedPipeClientProcessId(server.SafePipeHandle, out var pid) || pid != child.Id)
+            if (!ProcessPlatform.Current.IsPeer(server, child.Id))
                 throw new UnauthorizedAccessException();
             return (child, new Link(server));
         }

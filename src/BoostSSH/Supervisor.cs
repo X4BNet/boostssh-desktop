@@ -12,7 +12,7 @@ internal sealed class Supervisor(string instance)
     {
         var start = open.Start!;
         var address = start.Protocol == "local"
-            ? new SessionAddress("Local", start.Host is "cmd" or "powershell" or "bash" ? start.Host : "Local shell")
+            ? new SessionAddress("Local", LocalPty.IsSupported(start.Host) ? start.Host : "Local shell")
             : new SessionAddress(start.Protocol.ToUpperInvariant(), ConnectionAddress.Format(start.Protocol, start.User, start.Host, start.Port));
         string label = string.IsNullOrWhiteSpace(open.Text) ? address.Protocol == "Local" ? address.Endpoint : start.Host : open.Text;
         return new(Op.Attached, open.Id, label, Place: open.Place,
@@ -45,11 +45,14 @@ internal sealed class Supervisor(string instance)
 
     private async Task Listen()
     {
+        // Keep the listener bound across activation requests. Recreating a
+        // Unix socket here can discard a second connection in the accept queue.
+        using var server = new NamedPipeServerStream(instance, PipeDirection.In, 1, PipeTransmissionMode.Byte,
+            PipeOptions.CurrentUserOnly | PipeOptions.Asynchronous);
         while (!stop.IsCancellationRequested)
         {
-            using var server = new NamedPipeServerStream(instance, PipeDirection.In, 1, PipeTransmissionMode.Byte,
-                PipeOptions.CurrentUserOnly | PipeOptions.Asynchronous);
             await server.WaitForConnectionAsync(stop.Token);
+            server.Disconnect();
             await events.Writer.WriteAsync(new(null, new(Op.Launch)), stop.Token);
         }
     }

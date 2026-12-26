@@ -15,6 +15,10 @@ internal static class WorkerImage
         var metadata = assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
             .SingleOrDefault(a => a.Key == "BoostSSH.Worker.SHA256");
         if (metadata == null) return null; // Framework-dependent builds run their managed worker.
+        // Linux keeps the executable beside the launcher so the archive can
+        // preserve its executable bits. Windows extracts the single-file payload.
+        if (OperatingSystem.IsLinux())
+            return OpenVerified(Path.Combine(AppContext.BaseDirectory, "BoostSSH.Worker"), metadata.Value);
         var directory = Path.GetDirectoryName(assembly.Location);
         if (string.IsNullOrEmpty(directory)) throw new InvalidDataException("Missing extraction directory.");
         return OpenVerified(Path.Combine(directory, "BoostSSH.Worker.exe"), metadata.Value);

@@ -9,31 +9,16 @@ using BoostSSH.TerminalView;
 
 namespace BoostSSH;
 
-/// <summary>The Linux build is a local viewer. No supervisor, profiles or live connections.</summary>
-internal static class LinuxPreview
+/// <summary>Opt-in offline capture viewer. No profile, keyring or supervisor is opened.</summary>
+internal static class CaptureViewer
 {
-    public static int Run(string[] args)
-    {
-        if (args.Length != 0 && args is not ["--smoke-test"])
-        {
-            Console.WriteLine("BoostSSH Linux preview · read-only ANSI terminal captures\nUsage: BoostSSH [--smoke-test]");
-            return args is ["--help"] ? 0 : 2;
-        }
-        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("DISPLAY")))
-        {
-            Console.Error.WriteLine("BoostSSH requires an X11 display or XWayland.");
-            return 1;
-        }
-        return AppBuilder.Configure<App>().UsePlatformDetect().StartWithClassicDesktopLifetime(args);
-    }
-
     public static Window CreateWindow(IClassicDesktopStyleApplicationLifetime desktop)
     {
-        var window = new Window { Title = "BoostSSH · Linux preview", Width = 840, Height = 500,
+        var window = new Window { Title = "BoostSSH · Capture viewer", Width = 840, Height = 500,
                                   MinWidth = 420, MinHeight = 240 };
         var engine = new TerminalEngine();
         var terminal = new TerminalControl();
-        var status = Ui.Label("Read-only terminal viewer · SSH sessions are not available on Linux yet.");
+        var status = Ui.Label("Read-only terminal viewer");
         var open = new Button { Content = "Open capture…" }.Id("OpenCapture");
         open.Classes.Add("accent");
         open.Click += (_, _) => Open();

@@ -209,7 +209,7 @@ internal sealed partial class Launcher : Window
         {
             host.PlaceholderText = Protocol switch
             {
-                "local" => "bash, powershell or cmd", "telnet" => "host or host:port", _ => "user@host or IP address"
+                "local" => ShellHint, "telnet" => "host or host:port", _ => "user@host or IP address"
             };
             UpdateQuick();
             host.Focus();
@@ -317,10 +317,13 @@ internal sealed partial class Launcher : Window
         UpdateButtons();
     }
 
+    internal static string ShellHint =>
+        string.Join(", ", LocalPty.Choices.SkipLast(1)) + " or " + LocalPty.Choices[^1];
+
     internal static string LocalShell(string? input)
     {
         string name = string.IsNullOrWhiteSpace(input) ? "bash" : input.Trim().ToLowerInvariant();
-        if (name is not ("bash" or "cmd" or "powershell")) throw new FormatException("Choose bash, powershell or cmd.");
+        if (!LocalPty.IsSupported(name)) throw new FormatException($"Choose {ShellHint}.");
         return name;
     }
 
@@ -604,7 +607,7 @@ internal sealed partial class Launcher : Window
             var key = Field("Personal recovery key", "RecoveryCode", code);
             key.IsReadOnly = true;
             key.TextWrapping = TextWrapping.Wrap;
-            key.FontFamily = new FontFamily("Consolas");
+            key.FontFamily = Ui.Monospace;
             stack.Children.Add(UiDivider());
             stack.Children.Add(Section("Personal recovery key"));
             stack.Children.Add(Label("Save this recovery code in a safe place. You’ll need it to unlock the vault on another device."));

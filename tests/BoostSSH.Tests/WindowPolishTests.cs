@@ -49,7 +49,7 @@ public sealed class WindowPolishTests
         var center = arrow.TranslatePoint(new Rect(arrow.Bounds.Size).Center, button)!.Value;
         Assert.InRange(Math.Abs(center.Y - button.Bounds.Height / 2), 0, 1);
         Assert.InRange(Math.Abs(center.X - button.Bounds.Width / 2), 0, 1);
-        Assert.Equal("cmd", Supervisor.SessionHeader(new(Op.Open, Start: new("cmd", 22, "", "local"))).Text);
+        Assert.Equal("bash", Supervisor.SessionHeader(new(Op.Open, Start: new("bash", 22, "", "local"))).Text);
     }
 
     [AvaloniaFact]

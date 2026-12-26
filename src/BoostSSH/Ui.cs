@@ -9,6 +9,8 @@ namespace BoostSSH;
 
 internal static class Ui
 {
+    internal static readonly FontFamily Monospace = new("Cascadia Mono, Consolas, DejaVu Sans Mono");
+
     // Android permits an empty nickname. Give the row and tab a readable
     // label without writing a replacement nickname into the synced record.
     public static string DisplayName(this Sync.SyncedConnection profile) =>
@@ -170,7 +172,7 @@ internal static class Ui
         body.Children.Add(Label("Fingerprint", 13, true));
         var value = Field("Fingerprint", "Fingerprint", fingerprint);
         value.IsReadOnly = true;
-        value.FontFamily = new FontFamily("Consolas");
+        value.FontFamily = Monospace;
         value.TextWrapping = TextWrapping.Wrap;
         body.Children.Add(value);
         var cancel = Action(changed ? "OK" : "Cancel", changed ? "OK" : "Cancel", dialog.Close);

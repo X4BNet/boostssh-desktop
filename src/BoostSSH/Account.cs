@@ -118,7 +118,7 @@ internal sealed class Account : IDisposable
     }
 
     private const string DesktopResource = "BoostSSH.GoogleDesktop";
-    private const string Unavailable = "Google Drive sign-in is unavailable in this build. Install the latest BoostSSH for Windows or use an encrypted backup file in Settings.";
+    private const string Unavailable = "Google Drive sign-in is unavailable in this build. Install the latest BoostSSH build configured for Drive or transfer an encrypted backup file in Settings.";
 
     // Release builds go straight to OAuth. The environment override is for development.
     // Keep compatibility with desktop clients installed by earlier previews.

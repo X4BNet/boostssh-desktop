@@ -1,10 +1,8 @@
 using System.IO.Pipes;
-using System.Runtime.Versioning;
 using Avalonia;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 
-[assembly: SupportedOSPlatform("windows")]
 [assembly: AvaloniaTestApplication(typeof(BoostSSH.Tests.Headless))]
 [assembly: CollectionBehavior(DisableTestParallelization = true)]
 

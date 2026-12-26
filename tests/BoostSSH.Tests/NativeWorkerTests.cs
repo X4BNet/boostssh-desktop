@@ -12,7 +12,7 @@ public sealed class NativeWorkerTests
     public async Task PublishedWorkerHandlesHostTrustShellAndFiles()
     {
         string? worker = Environment.GetEnvironmentVariable("BOOSTSSH_TEST_NATIVE_WORKER");
-        Assert.SkipUnless(!string.IsNullOrEmpty(worker), "Publish win-x64 and run scripts/Test.ps1 with -NativeWorker.");
+        Assert.SkipUnless(!string.IsNullOrEmpty(worker), "Publish the x64 worker and set BOOSTSSH_TEST_NATIVE_WORKER.");
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(45));
         var ct = deadline.Token;
@@ -34,6 +34,7 @@ public sealed class NativeWorkerTests
             var exit = child.WaitForExitAsync(ct);
             Assert.Same(waiting, await Task.WhenAny(waiting, exit));
             await waiting;
+            Assert.True(ProcessPlatform.Current.IsPeer(server, child.Id));
             using var link = new Link(server);
             await link.Send(new(Op.Open, Start:new("127.0.0.1", fixture.Peer.Port, "test", "ssh")), ct);
             bool trusted = false, loggedIn = false, ready = false;

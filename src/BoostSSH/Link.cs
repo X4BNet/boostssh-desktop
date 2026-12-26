@@ -1,10 +1,7 @@
 using System.Buffers.Binary;
-using System.Diagnostics;
 using System.IO.Pipes;
-using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Threading.Channels;
-using Microsoft.Win32.SafeHandles;
 
 namespace BoostSSH;
 
@@ -41,11 +38,6 @@ internal sealed partial class Link : IDisposable
         writer = Pump();
     }
 
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool GetNamedPipeClientProcessId(SafePipeHandle pipe, out int pid);
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool GetNamedPipeServerProcessId(SafePipeHandle pipe, out int pid);
-
     internal static Link Connect(string name, int expected, string? launchingImage = null)
     {
         var stream = new NamedPipeClientStream(".", name, PipeDirection.InOut,
@@ -53,12 +45,10 @@ internal sealed partial class Link : IDisposable
         try
         {
             stream.Connect(15000);
-            if (!GetNamedPipeServerProcessId(stream.SafePipeHandle, out var pid) || pid != expected)
-                throw new UnauthorizedAccessException();
-            using var parent = Process.GetProcessById(pid);
-            if (launchingImage != null && !WorkerHost.IsParent(expected))
-                throw new UnauthorizedAccessException();
-            if (!string.Equals(parent.MainModule?.FileName, launchingImage ?? Environment.ProcessPath, StringComparison.OrdinalIgnoreCase))
+            var platform = ProcessPlatform.Current;
+            if (!platform.IsPeer(stream, expected)
+                || (launchingImage != null && !platform.IsParent(expected))
+                || !platform.MatchesImage(expected, launchingImage ?? Environment.ProcessPath!))
                 throw new UnauthorizedAccessException();
             return new Link(stream);
         }

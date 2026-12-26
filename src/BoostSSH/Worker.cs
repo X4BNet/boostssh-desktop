@@ -107,10 +107,10 @@ internal sealed class Worker(Link parent, string? profileRoot = null) : ISshProm
             .Select((hop,i) => new SshJump(Options(hop), new JumpPrompts(this, i + 1, hop.Host))).ToList()
     };
 
-    private async Task<LocalPty> StartMosh(StartSpec spec, CancellationToken ct)
+    private async Task<IShell> StartMosh(StartSpec spec, CancellationToken ct)
     {
         using var launch = await SshShell.BootstrapMoshAsync(Options(spec), this, ct, spec.MoshCommand);
-        return new LocalPty("", launch);
+        return LocalPty.Open("", launch);
     }
 
     private async Task RunSession(StartSpec spec)
@@ -122,7 +122,7 @@ internal sealed class Worker(Link parent, string? profileRoot = null) : ISshProm
             if (spec.Protocol == "telnet") await ReportPhaseAsync(SshConnectionPhase.Connecting, ct);
             await using IShell shell = spec.Protocol switch
             {
-                "local" => new LocalPty(spec.Host),
+                "local" => LocalPty.Open(spec.Host),
                 "mosh" => await StartMosh(spec, ct),
                 "telnet" => await Telnet.Open(spec.Host, spec.Port, ct),
                 "ssh" => new SshSession(await SshShell.ConnectAsync(Options(spec), this, ct)),
