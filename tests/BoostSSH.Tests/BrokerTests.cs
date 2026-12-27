@@ -679,6 +679,168 @@ public sealed class BrokerTests
         Assert.Equal(new byte[] { 5 }, await login.Reply(new(Op.AgentLogin, Data: [11])));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ChangingAJumpRequiresApprovalForEverySavedDestination(bool nested)
+    {
+        using var f = new Fixture();
+        var upstream = f.Save(new SyncedIdentity(Id(), "Outer jump", "bridge"));
+        var nearest = nested ? f.Save(new SyncedIdentity(Id(), "Inner jump", "bridge"), upstream.Id) : upstream;
+        var first = f.Save(Identity(), nearest.Id);
+        var second = f.Save(Identity(), nearest.Id);
+        var changed = upstream with { Host = "replacement-jump.invalid" };
+        var group = new SyncedGroup(Id(), "Must commit with the route");
+        var before = f.Broker.Account.State.Export();
+        var revision = f.Account.Revision;
+        var pending = f.Ticket(first);
+        f.Accept = false;
+
+        Assert.Throws<InvalidOperationException>(() => f.Account.Edit(state =>
+        {
+            state.Upsert(group);
+            state.Upsert(changed);
+        }));
+
+        var prompt = Assert.Single(f.Confirmations);
+        Assert.Contains(changed.Host, prompt);
+        Assert.Contains(first.Host, prompt);
+        if (nested) Assert.Contains(nearest.Host, prompt);
+        Assert.True(prompt.IndexOf(changed.Host, StringComparison.Ordinal) < prompt.IndexOf(first.Host, StringComparison.Ordinal));
+        Assert.Equal(before, f.Broker.Account.State.Export());
+        Assert.Equal(revision, f.Account.Revision);
+        Assert.Empty(f.Broker.Account.State.Groups);
+        Assert.Equal(upstream.Host, f.Broker.Redeem(pending).Start!.JumpHosts![0].Host);
+
+        f.Confirmations.Clear();
+        f.Accept = true;
+        f.Account.Edit(state => { state.Upsert(group); state.Upsert(changed); });
+
+        Assert.Equal(2, f.Confirmations.Count);
+        Assert.All(f.Confirmations, message => Assert.Contains(changed.Host, message));
+        Assert.Contains(f.Confirmations, message => message.Contains(first.Host, StringComparison.Ordinal));
+        Assert.Contains(f.Confirmations, message => message.Contains(second.Host, StringComparison.Ordinal));
+        Assert.Equal(first, f.Account.State.Connections.Single(c => c.Id == first.Id));
+        Assert.Equal(second, f.Account.State.Connections.Single(c => c.Id == second.Id));
+        Assert.Equal(group, Assert.Single(f.Broker.Account.State.Groups));
+        Assert.Equal(changed.Host, f.Broker.Redeem(f.Ticket(first)).Start!.JumpHosts![0].Host);
+    }
+
+    [Theory]
+    [InlineData("port")]
+    [InlineData("username")]
+    [InlineData("identity")]
+    [InlineData("via")]
+    public void ChangingAJumpLoginOrRouteAlsoRequiresDestinationApproval(string field)
+    {
+        using var f = new Fixture();
+        var upstream = f.Save(new SyncedIdentity(Id(), "Jump", "bridge"));
+        var alternate = f.Save(new SyncedIdentity(Id(), "Other jump", "bridge"));
+        var target = f.Save(Identity(), upstream.Id);
+        var login = f.Account.State.Identities.Single(i => i.Id == upstream.IdentityId);
+        var replacement = new SyncedIdentity(Id(), "Replacement jump login", login.Username);
+        var before = f.Broker.Account.State.Export();
+        f.Accept = false;
+
+        Assert.Throws<InvalidOperationException>(() => f.Account.Edit(state =>
+        {
+            switch (field)
+            {
+                case "port": state.Upsert(upstream with { Port = 2222 }); break;
+                case "username": state.Upsert(login with { Username = "other-user" }); break;
+                case "identity":
+                    state.Upsert(replacement);
+                    state.Upsert(upstream with { IdentityId = replacement.Id });
+                    break;
+                case "via": state.Upsert(upstream with { ViaId = alternate.Id }); break;
+            }
+        }));
+
+        Assert.Contains(target.Host, Assert.Single(f.Confirmations));
+        Assert.Equal(before, f.Broker.Account.State.Export());
+    }
+
+    [Fact]
+    public void RenamingAndGroupingJumpsDoesNotRequestSavedCredentialAccess()
+    {
+        using var f = new Fixture();
+        var upstream = f.Save(new SyncedIdentity(Id(), "Outer jump", "bridge"));
+        var nearest = f.Save(new SyncedIdentity(Id(), "Inner jump", "bridge"), upstream.Id);
+        var target = f.Save(Identity(), nearest.Id);
+        var group = new SyncedGroup(Id(), "Display group");
+        f.Accept = false;
+
+        f.Account.Edit(state =>
+        {
+            state.Upsert(group);
+            state.Upsert(upstream with { Name = "Renamed outer", GroupId = group.Id });
+            state.Upsert(nearest with { Name = "Renamed inner", GroupId = group.Id });
+            state.Upsert(target with { Name = "Renamed destination", GroupId = group.Id });
+        });
+
+        Assert.Empty(f.Confirmations);
+        Assert.All(f.Account.State.Connections, connection => Assert.Equal(group.Id, connection.GroupId));
+        Assert.Equal("Renamed outer", f.Account.State.Connections.Single(c => c.Id == upstream.Id).Name);
+    }
+
+    [Fact]
+    public void ABlockedSavedLoginCannotHideAJumpChangeUntilItsConflictIsResolved()
+    {
+        using var f = new Fixture();
+        var upstream = f.Save(new SyncedIdentity(Id(), "Jump", "bridge"));
+        var identity = Identity();
+        var target = f.Save(identity, upstream.Id);
+        f.Broker.Account.Edit(state =>
+        {
+            string key = "Identity:" + identity.Id;
+            var row = state.Snapshot.Get(key)!;
+            var fork = VaultSnapshot.Empty(state.VaultId);
+            fork.Write(key, row with { Values = new(row.Values) { ["nickname"] = "Concurrent name" } }, Id());
+            state.Snapshot.Merge(fork);
+        });
+        f.Account.RefreshBroker();
+        Assert.Contains(target.Id, f.Account.State.BlockedConnections);
+        var before = f.Broker.Account.State.Export();
+        f.Accept = false;
+
+        Assert.Throws<InvalidOperationException>(() => f.Account.Edit(state =>
+            state.Upsert(upstream with { Host = "replacement-jump.invalid" })));
+
+        var prompt = Assert.Single(f.Confirmations);
+        Assert.Contains("replacement-jump.invalid", prompt);
+        Assert.Contains(target.Host, prompt);
+        Assert.Equal(before, f.Broker.Account.State.Export());
+    }
+
+    [Fact]
+    public void ADeletedJumpCannotBeApprovedAsAnImplicitDirectRoute()
+    {
+        using var f = new Fixture();
+        var upstream = f.Save(new SyncedIdentity(Id(), "Jump", "bridge"));
+        var target = f.Save(Identity(), upstream.Id);
+        // Model a synchronized deletion without bypassing the ordinary edit
+        // checks that prevent deleting a jump while dependents still use it.
+        f.Broker.Account.Edit(state => state.Snapshot.Write("Connection:" + upstream.Id, null, state.Data.Device));
+        f.Account.RefreshBroker();
+        f.Accept = false;
+        f.Account.Edit(state => state.Upsert(new SyncedGroup(Id(), "Unrelated safe edit")));
+        Assert.Empty(f.Confirmations);
+        Assert.Contains(target.Id, f.Broker.Account.State.BlockedConnections);
+        Assert.Null(JumpRoute.Capture(target, f.Account.State.Connections));
+
+        var review = f.Account.State.ReviewConflicts().Single(c => c.Key == "Connection:" + target.Id);
+        var before = f.Broker.Account.State.Export();
+        Assert.Throws<InvalidOperationException>(() => f.Account.Edit(state => state.Resolve(review, review.Choices.Single().Dot)));
+        Assert.Contains(target.Host, Assert.Single(f.Confirmations));
+        Assert.Equal(before, f.Broker.Account.State.Export());
+        Assert.Equal(upstream.Id, f.Broker.Account.State.Connections.Single(c => c.Id == target.Id).ViaId);
+
+        f.Accept = true;
+        f.Account.Edit(state => state.Resolve(review, review.Choices.Single().Dot));
+        Assert.Null(f.Account.State.Connections.Single(c => c.Id == target.Id).ViaId);
+        Assert.DoesNotContain(target.Id, f.Broker.Account.State.BlockedConnections);
+    }
+
     [Fact]
     public void HostChangesAndRevokedIdentitiesPreventAuthentication()
     {

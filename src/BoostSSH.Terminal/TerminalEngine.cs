@@ -14,6 +14,7 @@ public sealed class TerminalEngine : IDisposable
     public const int MaxColumns = 400;
     public const int MaxRows = 200;
     private readonly XTerm.Terminal terminal;
+    private readonly TerminalSequenceGuard input = new();
     private readonly List<TerminalRun> runs = [];
     private readonly record struct CachedLine(long Version, TerminalLine View);
     // Keep at most two viewports of row references. Never pin a second copy of scrollback.
@@ -76,7 +77,7 @@ public sealed class TerminalEngine : IDisposable
 
     public void Feed(ReadOnlySpan<byte> data)
     {
-        terminal.Write(data);
+        input.Write(terminal, data);
         sequence++;
     }
 

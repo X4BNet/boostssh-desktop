@@ -295,20 +295,31 @@ internal sealed partial class CredentialBroker : IDisposable
     {
         var saved = SavedCredentialOwners(previous);
         if (saved.Count == 0) return;
-        var old = previous.Connections.ToDictionary(c => c.Id);
-        foreach (var target in next.Connections)
+        var previousConnections = previous.Connections;
+        var nextConnections = next.Connections;
+        var old = previousConnections.ToDictionary(c => c.Id);
+        foreach (var target in nextConnections)
         {
             if (target.IdentityId is not { } id) continue;
+            var route = JumpRoute.Capture(target, nextConnections);
+            // A missing route cannot release credentials. Repairing it later
+            // compares against null and requires approval. Other conflicts must
+            // not hide a route change that would become usable after resolution.
+            if (route == null) continue;
+            string path = string.Join("\n→ ", route.Select(hop =>
+                AgentPrompt.Display(ConnectionAddress.Format(hop.Protocol, hop.Username, hop.Host, hop.Port)))
+                .Append(AgentPrompt.Display(ConnectionAddress.Format(target.Protocol,
+                    target.Username, target.Host, target.Port))));
             IEnumerable<string> origins = retained != null && retained.TryGetValue(id, out var copies) ? copies : [id];
             foreach (var source in origins)
             {
                 if (!saved.TryGetValue(source, out var name)) continue;
                 bool unchanged = old.TryGetValue(target.Id, out var before) && before.Host == target.Host
                     && before.Port == target.Port && before.Protocol == target.Protocol && before.IdentityId == source
-                    && before.Username == target.Username && before.ViaId == target.ViaId;
+                    && before.Username == target.Username && before.ViaId == target.ViaId
+                    && JumpRoute.Same(JumpRoute.Capture(before, previousConnections), route);
                 if (!unchanged && !Confirm("Use the saved login “" + AgentPrompt.Display(name) +
-                    "” for this destination?\n\n" + AgentPrompt.Display(ConnectionAddress.Format(target.Protocol,
-                        target.Username, target.Host, target.Port)))) throw new OperationCanceledException();
+                    "” for this destination?\n\n" + path)) throw new OperationCanceledException();
             }
         }
     }
