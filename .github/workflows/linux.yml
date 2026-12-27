@@ -2,13 +2,21 @@ name: Linux desktop
 
 on:
   workflow_call:
+    secrets:
+      BOOSTSSH_GOOGLE_CLIENT_JSON:
+        required: true
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  channel:
+    uses: ./.github/workflows/desktop-channel.yml
+
   linux-x64:
+    needs: channel
+    environment: ${{ needs.channel.outputs.environment }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -32,7 +40,9 @@ jobs:
       - name: Verify shared format fixtures
         run: python -B contracts/check.py --pinned
       - name: Publish desktop and NativeAOT worker
-        run: bash scripts/Publish-Linux.sh
+        env:
+          BOOSTSSH_GOOGLE_CLIENT_JSON: ${{ secrets.BOOSTSSH_GOOGLE_CLIENT_JSON }}
+        run: python3 -B scripts/publish_ci.py linux-x64
       - name: Test application, packaged worker and forwarded agents with distro libssh
         run: env -u SSH_AUTH_SOCK -u SSH_AGENT_PID bash scripts/Test-Keyring.sh pwsh -NoProfile -File scripts/Test.ps1 -NativeWorker -CollectOnly
       - uses: actions/upload-artifact@v7

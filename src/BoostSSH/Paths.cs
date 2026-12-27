@@ -1,11 +1,67 @@
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+
 namespace BoostSSH;
 
 internal static class Paths
 {
-    public static string Root { get; } = Environment.GetEnvironmentVariable("BOOSTSSH_DATA_DIR") is string path
-        && Path.IsPathFullyQualified(path) ? Path.GetFullPath(path) :
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData,
-            Environment.SpecialFolderOption.DoNotVerify), "BoostSSH");
+    private static readonly Lazy<string?> family = new(() => OperatingSystem.IsWindows() ? CurrentFamily() : null);
+    private static readonly Lazy<string> root = new(() => ResolveRoot(
+        Environment.GetEnvironmentVariable("BOOSTSSH_DATA_DIR"), PackageFamilyName, PackageLocalState));
+
+    internal static string? PackageFamilyName => family.Value;
+    internal static bool IsPackaged => PackageFamilyName != null;
+    public static string Root => root.Value;
+
+    internal static string ResolveRoot(string? dataDirectory, string? packageFamily, Func<string> packageLocalState)
+    {
+        if (dataDirectory != null && Path.IsPathFullyQualified(dataDirectory))
+            return Path.GetFullPath(dataDirectory);
+        if (packageFamily == null)
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData,
+                Environment.SpecialFolderOption.DoNotVerify), "BoostSSH");
+
+        // Windows can merge virtualized AppData with existing portable files. Use
+        // the physical LocalState path for both the writer and its supervisor ID.
+        string state = Path.TrimEndingDirectorySeparator(packageLocalState());
+        if (!Path.IsPathFullyQualified(state) || !state.EndsWith(
+                Path.DirectorySeparatorChar + Path.Combine(packageFamily, "LocalState"), StringComparison.OrdinalIgnoreCase))
+            throw new IOException("Windows did not return the package's local data folder.");
+        return Path.Combine(state, "BoostSSH");
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int GetCurrentPackageFamilyName(ref uint length, [Out] char[] name);
+
+    private static string? CurrentFamily()
+    {
+        const int NoPackage = 15700; // APPMODEL_ERROR_NO_PACKAGE
+        var name = new char[65]; // PACKAGE_FAMILY_NAME_MAX_LENGTH, including terminator
+        uint length = (uint)name.Length;
+        return GetCurrentPackageFamilyName(ref length, name) switch
+        {
+            0 => new string(name, 0, (int)length - 1),
+            NoPackage => null,
+            int error => throw new Win32Exception(error)
+        };
+    }
+
+    [DllImport("shell32.dll", ExactSpelling = true)]
+    private static extern int SHGetKnownFolderPath(in Guid folder, uint flags, nint token, out nint path);
+
+    private static string PackageLocalState()
+    {
+        // KF_FLAG_FORCE_APP_DATA_REDIRECTION returns ApplicationData.LocalFolder
+        // for full-trust desktop packages on Windows 10 1709 and later.
+        Guid localAppData = new("f1b32785-6fba-4fcf-9d55-7b8e7f157091");
+        int result = SHGetKnownFolderPath(localAppData, 0x00080000, 0, out nint path);
+        try
+        {
+            Marshal.ThrowExceptionForHR(result);
+            return Marshal.PtrToStringUni(path) ?? throw new IOException("Missing package data folder.");
+        }
+        finally { Marshal.FreeCoTaskMem(path); }
+    }
 
     public static string ProfileId => InstanceIdFor(Root);
 

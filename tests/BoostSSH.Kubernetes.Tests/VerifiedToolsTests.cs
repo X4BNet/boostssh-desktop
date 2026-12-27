@@ -21,6 +21,8 @@ internal sealed class SimulatedHttp(Func<HttpRequestMessage, HttpResponseMessage
 
 public sealed class VerifiedToolsTests
 {
+    private static Task<bool> Allow(ToolDownload _, CancellationToken token) => Task.FromResult(true);
+
     [Fact]
     public void ToolMatrixMatchesAndroidAndTargetsOnlyOfficialSites()
     {
@@ -84,7 +86,13 @@ public sealed class VerifiedToolsTests
         var simulated = new SimulatedHttp(request => request.RequestUri!.Host == "dl.k8s.io"
             ? Redirect("https://cdn.dl.k8s.io/client") : Bytes(bytes));
         using var http = new HttpClient(simulated);
-        var cache = new VerifiedTools(tmp.Root, http);
+        int prompts = 0;
+        var cache = new VerifiedTools(tmp.Root, http, (tool, _) =>
+        {
+            Assert.Equal(new ToolDownload("kubectl", Release.All[0].Kubectl, "dl.k8s.io"), tool);
+            prompts++;
+            return Task.FromResult(true);
+        });
         Assert.Equal(0, simulated.Calls);
 
         string name;
@@ -97,10 +105,33 @@ public sealed class VerifiedToolsTests
         await using (var second = await cache.OpenAsync(package, TestContext.Current.CancellationToken))
             Assert.Equal(name, second.Name);
         Assert.Equal(2, simulated.Calls);
+        Assert.Equal(1, prompts);
         File.WriteAllBytes(name, [1]);
         await using (var repaired = await cache.OpenAsync(package, TestContext.Current.CancellationToken))
             Assert.Equal(bytes, File.ReadAllBytes(repaired.Name));
         Assert.Equal(4, simulated.Calls);
+        Assert.Equal(2, prompts);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DenialOrCancellationDuringApprovalNeverDownloads(bool cancel)
+    {
+        using var tmp = new TestFolder();
+        var simulated = new SimulatedHttp(_ => throw new InvalidOperationException("Unexpected request"));
+        using var client = new HttpClient(simulated);
+        using var stop = new CancellationTokenSource();
+        var cache = new VerifiedTools(tmp.Root, client, (tool, token) =>
+        {
+            Assert.Equal(0, simulated.Calls);
+            Assert.Equal(new ToolDownload("Helm", Release.All[0].Helm, "get.helm.sh"), tool);
+            if (cancel) stop.Cancel();
+            return Task.FromResult(cancel);
+        });
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cache.OpenAsync(Fake([1], true), stop.Token));
+        Assert.Empty(Directory.EnumerateFiles(tmp.Root, "*", SearchOption.AllDirectories));
+        Assert.Equal(0, simulated.Calls);
     }
 
     [Fact]
@@ -117,7 +148,7 @@ public sealed class VerifiedToolsTests
         var package = Fake(bytes.ToArray(), true);
         var simulated = new SimulatedHttp(_ => Bytes(bytes.ToArray()));
         using var http = new HttpClient(simulated);
-        var cache = new VerifiedTools(tmp.Root, http);
+        var cache = new VerifiedTools(tmp.Root, http, Allow);
         string name;
         await using (var file = await cache.OpenAsync(package, TestContext.Current.CancellationToken)) name = file.Name;
         Assert.Equal("placeholder", File.ReadAllText(name));
@@ -149,7 +180,7 @@ public sealed class VerifiedToolsTests
         var package = Fake(bytes.ToArray(), true, ToolPlatform.Linux);
         var simulated = new SimulatedHttp(_ => Bytes(bytes.ToArray()));
         using var http = new HttpClient(simulated);
-        var cache = new VerifiedTools(tmp.Root, http);
+        var cache = new VerifiedTools(tmp.Root, http, Allow);
         var token = TestContext.Current.CancellationToken;
         string path;
         await using (var file = await cache.OpenAsync(package, token)) path = file.Name;
@@ -177,7 +208,7 @@ public sealed class VerifiedToolsTests
         // Some distros ship env as a multicall binary that dispatches by argv[0].
         byte[] content = File.ReadAllBytes("/bin/sh");
         using var http = new HttpClient(new SimulatedHttp(_ => Bytes(content)));
-        var cache = new VerifiedTools(tmp.Root, http);
+        var cache = new VerifiedTools(tmp.Root, http, Allow);
         var token = TestContext.Current.CancellationToken;
         await using var file = await cache.OpenAsync(Fake(content, platform: ToolPlatform.Linux), token);
         Assert.Equal("kubectl", Path.GetFileName(file.Name));
@@ -206,7 +237,7 @@ public sealed class VerifiedToolsTests
         async Task Download(HttpResponseMessage reply)
         {
             using var client = new HttpClient(new SimulatedHttp(_ => reply));
-            using var file = await new VerifiedTools(tmp.Root, client).OpenAsync(package, TestContext.Current.CancellationToken);
+            using var file = await new VerifiedTools(tmp.Root, client, Allow).OpenAsync(package, TestContext.Current.CancellationToken);
         }
         await Assert.ThrowsAsync<InvalidDataException>(() => Download(Bytes([3, 2, 1])));
         await Assert.ThrowsAsync<HttpRequestException>(() => Download(new(HttpStatusCode.NotFound)));

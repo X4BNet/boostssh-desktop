@@ -156,12 +156,15 @@ internal sealed class OperationFolder : IDisposable
     }
 }
 
+internal sealed class ToolUnavailableException() : Exception(
+    "This device could not start the Kubernetes tool. Check app permissions and device restrictions.");
+
 internal static class ClusterActions
 {
     internal static Task<string> RunAsync(string root, LocalProfile profile, Query query,
-                                         IProgress<string> progress, CancellationToken token)
+                                         QueryProgress progress, CancellationToken token)
     {
-        var tools = new VerifiedTools(Path.Combine(root, "clients"), VerifiedTools.Official);
+        var tools = new VerifiedTools(Path.Combine(root, "clients"), VerifiedTools.Official, progress.ConfirmDownload);
         return RunCore(root, profile, query, progress, token, VersionProbe.ResolveAsync, tools.OpenAsync, Execute);
     }
 
@@ -183,7 +186,11 @@ internal static class ClusterActions
         using var run = new OperationFolder(root);
         run.Write(context, query.Namespace);
         progress.Report($"Querying {context.Name} with Kubernetes {release.Label}…");
-        return await execute(StartInfo(VerifiedExecutable.LaunchPath(tool), run, args), token);
+        try { return await execute(StartInfo(VerifiedExecutable.LaunchPath(tool), run, args), token); }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or UnauthorizedAccessException)
+        {
+            throw new ToolUnavailableException();
+        }
     }
 
     internal static ProcessStartInfo StartInfo(string executable, OperationFolder run, string[] args)

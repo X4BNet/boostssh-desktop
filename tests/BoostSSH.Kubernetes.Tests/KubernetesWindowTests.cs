@@ -216,6 +216,62 @@ public sealed class KubernetesWindowTests
     }
 
     [AvaloniaFact]
+    public async Task DownloadPromptNamesTheToolDefaultsToCancelAndHonorsApproval()
+    {
+        int downloads = 0;
+        using var f = new Fixture(async (_, _, _, progress, token) =>
+        {
+            if (!await progress.ConfirmDownload(new("kubectl", "1.38.0", "dl.k8s.io"), token))
+                throw new OperationCanceledException(token);
+            downloads++;
+            return "done";
+        }, seed: true);
+        f.Click("Run");
+        var prompt = Assert.Single(f.Window.OwnedWindows);
+        Assert.False(prompt.CanResize);
+        Assert.Contains(prompt.GetVisualDescendants().OfType<TextBlock>(),
+            text => text.Text?.Contains("kubectl 1.38.0 from dl.k8s.io") == true);
+        Assert.True(prompt.GetVisualDescendants().OfType<Button>().Single(x =>
+            AutomationProperties.GetAutomationId(x) == "Kube.CancelDownload").IsFocused);
+        prompt.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.None, null);
+        Fixture.Pump();
+        await Task.Yield();
+        Assert.Equal(0, downloads);
+        Assert.Contains("cancelled", f.Status);
+        f.Click("Run");
+        var confirm = Assert.Single(f.Window.OwnedWindows).GetVisualDescendants().OfType<Button>().Single(x =>
+            AutomationProperties.GetAutomationId(x) == "Kube.ConfirmDownload");
+        Assert.Equal("Download and run", confirm.Content);
+        confirm.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Fixture.Pump();
+        await Task.Yield();
+        Assert.Equal(1, downloads);
+        Assert.Equal("done", f.Output);
+    }
+
+    [AvaloniaFact]
+    public async Task CancellingRequestClosesPromptAndDeviceRestrictionsAreExplained()
+    {
+        using var stop = new CancellationTokenSource();
+        using var f = new Fixture(async (_, _, _, progress, token) =>
+        {
+            if (stop.IsCancellationRequested) throw new ToolUnavailableException();
+            if (!await progress.ConfirmDownload(new("Helm", "4.3.3", "get.helm.sh"), stop.Token))
+                throw new OperationCanceledException(token);
+            return "unexpected";
+        }, seed: true);
+        f.Click("Run");
+        Assert.Single(f.Window.OwnedWindows);
+        stop.Cancel();
+        Fixture.Pump();
+        await Task.Yield();
+        Assert.Empty(f.Window.OwnedWindows);
+        Assert.Empty(f.Output);
+        f.Click("Run");
+        Assert.Contains("device restrictions", f.Status);
+    }
+
+    [AvaloniaFact]
     public void ExistingProfilePinIsReusedWithoutDownloadingAtStartup()
     {
         Query? observed = null;

@@ -56,6 +56,56 @@ public sealed class ProfileTests
     }
 
     [Fact]
+    public void ProfileOverridesStayExplicitForBothDistributions()
+    {
+        static string UnexpectedLookup() => throw new InvalidOperationException();
+        string path = Path.Combine(Path.GetTempPath(), "A", "..", "BoostSSH override");
+        foreach (var family in new string?[] { null, "Example.Store_0123456789abc" })
+            Assert.Equal(Path.GetFullPath(path), Paths.ResolveRoot(path, family, UnexpectedLookup));
+
+        var portable = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData,
+            Environment.SpecialFolderOption.DoNotVerify), "BoostSSH");
+        Assert.Equal(portable, Paths.ResolveRoot(null, null, UnexpectedLookup));
+        Assert.Equal(portable, Paths.ResolveRoot("relative", null, UnexpectedLookup));
+        Assert.Equal(Environment.GetEnvironmentVariable("BOOSTSSH_DATA_DIR"), Paths.Root);
+        if (OperatingSystem.IsLinux()) Assert.False(Paths.IsPackaged);
+    }
+
+    [Fact]
+    public void MissingRedirectionCannotSilentlyOpenThePortableProfile()
+    {
+        const string family = "Example.Store_0123456789abc";
+        foreach (string wrong in new[] { Path.GetTempPath(), Path.Combine("Packages", family, "LocalState"),
+                     Path.Combine(Path.GetTempPath(), "OtherFamily", "LocalState") })
+            Assert.Throws<IOException>(() => Paths.ResolveRoot(null, family, () => wrong));
+        Assert.Throws<UnauthorizedAccessException>(() =>
+            Paths.ResolveRoot(null, family, () => throw new UnauthorizedAccessException()));
+    }
+
+    [Fact]
+    public void PackageKeepsASeparateWriterAndSupervisorAcrossUpdates()
+    {
+        const string family = "Example.Store_0123456789abc";
+        using var portable = new ProfileFixture();
+        portable.Store.Set("source", "portable");
+        string state = Path.Combine(portable.Folder, "Packages", family, "LocalState");
+        string packaged = Paths.ResolveRoot("relative", family, () => state);
+        Assert.Equal(Path.Combine(state, "BoostSSH"), packaged);
+        Assert.NotEqual(Paths.InstanceIdFor(portable.Folder), Paths.InstanceIdFor(packaged));
+        using (var store = new Profiles(packaged))
+        {
+            Assert.Null(store.Get<string>("source"));
+            store.Set("source", "store");
+            Assert.Throws<IOException>(() => new Profiles(packaged));
+        }
+        string updated = Paths.ResolveRoot(null, family, () => state + Path.DirectorySeparatorChar);
+        Assert.Equal(Paths.InstanceIdFor(packaged), Paths.InstanceIdFor(updated));
+        using var reopened = new Profiles(updated);
+        Assert.Equal("store", reopened.Get<string>("source"));
+        Assert.Equal("portable", portable.Store.Get<string>("source"));
+    }
+
+    [Fact]
     public async Task SingleWriterProtectedProfilesAndTokens()
     {
         using var fixture = new ProfileFixture();

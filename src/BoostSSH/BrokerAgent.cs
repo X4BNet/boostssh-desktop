@@ -89,6 +89,7 @@ internal sealed partial class CredentialBroker
             var versions = ReviewedVersions(next);
             var native = next.Windows ? Local(next.Keys, versions) : null;
             var wsl = next.Wsl ? Local(next.WslKeys, versions) : null;
+            if (next.Wsl) AgentWsl.PublishVersion(Path.Combine(Paths.Root, "agent"), AgentWsl.PackageVersion());
             if (next.Windows) windows ??= new(false, External);
             if (next.Wsl) linux ??= new(true, External);
             if (saving)

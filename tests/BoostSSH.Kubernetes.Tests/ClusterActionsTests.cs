@@ -132,7 +132,27 @@ public sealed class ClusterActionsTests
             (_, _) => throw new IOException()));
         Assert.Empty(Directory.GetDirectories(folder.Root));
         await Assert.ThrowsAsync<InvalidDataException>(() => ClusterActions.RunAsync(folder.Root,
-            profile, new Query(Operation.Logs, "dev"), new Progress<string>(), TestContext.Current.CancellationToken));
+            profile, new Query(Operation.Logs, "dev"), new QueryProgress(_ => { }, (_, _) => Task.FromResult(false)),
+            TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeviceRestrictionsProduceSafeActionableErrorsAndCleanUp(bool policy)
+    {
+        using var folder = new TestFolder();
+        var profile = KubeConfigTests.Profile() with { Pin = "1.38" };
+        Exception failure = policy ? new System.ComponentModel.Win32Exception(1260, "synthetic-token")
+            : new UnauthorizedAccessException("synthetic-token");
+        var error = await Assert.ThrowsAsync<ToolUnavailableException>(() => ClusterActions.RunCore(
+            folder.Root, profile, new Query(Operation.Pods, "dev"), new Progress<string>(), TestContext.Current.CancellationToken,
+            (_, _) => throw new InvalidOperationException(),
+            (_, _) => Task.FromResult(File.Open(Path.Combine(folder.Root, "dummy"), FileMode.CreateNew)),
+            (_, _) => throw failure));
+        Assert.DoesNotContain("synthetic-token", error.Message);
+        Assert.Contains("permissions", error.Message);
+        Assert.Empty(Directory.GetDirectories(folder.Root));
     }
 
     [Fact]

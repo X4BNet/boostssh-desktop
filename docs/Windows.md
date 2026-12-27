@@ -65,11 +65,24 @@ Choose **Icon…** beside **Name** in the connection editor. For a saved connect
 
 The image picker accepts files up to 8 MiB and 16,384 pixels per side. For formats without native subsampling Windows limits decoded images to 32 megapixels. The saved image fits a transparent 64 × 64 PNG. Only the resulting PNG and badge travel in the personal icon preference. Windows bundles [Noto Color Emoji](../src/BoostSSH/Fonts/README.md) for every badge in the Android catalog. This includes country and subdivision flags, skin tones, keycaps and joined sequences. Windows renders each complete sequence at the font’s native resolution before reducing it to fit the icon. Synced icons use the new rendering automatically. The saved Unicode text stays the same.
 
+## Move between the portable EXE and the Microsoft Store app
+
+The portable EXE uses `%LOCALAPPDATA%\BoostSSH`. A Microsoft Store installation uses its own `LocalState\BoostSSH` directory under the package family. Each has its own address book, local settings, SSH agent permissions and running sessions. Updating the Store app keeps the same profile. Back up anything you want to keep before resetting or uninstalling it.
+
+To move saved connections, choose one of these options.
+
+- **Encrypted file.** In the original app, choose **Settings → Encrypted backup files → Export…**. Save the file outside the app’s data directory and choose a file passphrase. In the other app, use **Settings → Encrypted backup files → Import…**, enter that passphrase and confirm the merge. Keep the original profile until you have checked the result. Importing a file does not turn on Drive sync.
+- **Google Drive.** If the original app is already syncing, choose **Sync** there and wait for completion. In the other app, sign in with the same account, select the existing vault and enter its personal recovery key. See [Drive recovery](#sharing-configuration-with-android) below.
+
+Review agent permissions separately in each app. Local recordings, device-specific settings and Kubernetes profiles stay in the original profile. Avoid copying a live profile database between installations. An absolute `BOOSTSSH_DATA_DIR` overrides both defaults, so use separate directories for isolated tests.
+
 ## Sharing configuration with Android
 
-You can use local profiles without a Google account. Settings and records live under `%LOCALAPPDATA%\BoostSSH`. SQLite values use Windows DPAPI protection for the current user. Use an encrypted export to move data between Windows accounts. To isolate tests set `BOOSTSSH_DATA_DIR` to a new absolute path before launch.
+You can use local profiles without a Google account. SQLite values use Windows DPAPI protection for the current user. Use an encrypted export to move data between Windows accounts.
 
-Use a build with Google sign-in enabled for personal sync. The standard CI build has no embedded Google client. Personal sync uses BoostSSH’s private Google Drive app data folder. BoostSSH connects directly using Google sign-in in the system browser. You can leave Drive for desktop uninstalled.
+Current official Windows releases and previews include Google sign-in. BoostSSH uses your browser to connect to its private Google Drive app data folder. You can leave Drive for desktop uninstalled.
+
+If **Sync paused** says Google Drive sign-in is unavailable in this build, download a [release or preview with Drive support](https://github.com/X4BNet/boostssh-desktop/releases). Finish active sessions and choose **Exit** in the old launcher. Replace the portable EXE, keep your existing profile, then open the new EXE and choose **Sync**.
 
 On Android, open **Google Drive sync**, check the account and choose **Sync now**. Wait for the latest backup to complete before recovering it on Windows. For important data, also keep a separate encrypted file backup.
 

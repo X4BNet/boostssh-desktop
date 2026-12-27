@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 
 namespace BoostSSH.Kubernetes;
 
@@ -285,7 +286,7 @@ public sealed class KubernetesWindow : Window
         import.Classes.Set("accent", empty);
         runButton.Classes.Set("accent", !empty);
         ShowStatus(empty ? "Import a trusted kubeconfig to get started."
-            : "BoostSSH downloads kubectl or Helm when you first run a query.");
+            : "BoostSSH asks before downloading kubectl or Helm for a query.");
     }
 
     private void ClearResults()
@@ -396,9 +397,24 @@ public sealed class KubernetesWindow : Window
 
     private async Task<bool> ConfirmRemoval(KubeProfileView profile)
     {
-        var confirm = Button("ConfirmRemove", "Remove");
-        confirm.Classes.Add("danger");
-        var keep = Button("CancelRemove", "Cancel");
+        bool result = await Confirm("Remove", "Remove Kubernetes profile", $"Remove “{profile.Name}” from this PC?",
+            "The original kubeconfig file and the cluster will stay unchanged.", "Remove", "danger", default);
+        if (!result) remove.Focus();
+        return result;
+    }
+
+    private Task<bool> ConfirmDownload(ToolDownload tool, CancellationToken token) =>
+        Confirm("Download", "Download Kubernetes tool", $"Download {tool.Name} {tool.Version} from {tool.Host}?",
+            "BoostSSH needs this tool for the selected query. It checks the SHA-256 hash before running the tool and keeps a verified copy on this PC.",
+            "Download and run", "accent", token);
+
+    private async Task<bool> Confirm(string id, string title, string question, string explanation,
+        string action, string style, CancellationToken token)
+    {
+        if (token.IsCancellationRequested) return false;
+        var confirm = Button("Confirm" + id, action);
+        confirm.Classes.Add(style);
+        var keep = Button("Cancel" + id, "Cancel");
         keep.IsCancel = true;
         var choices = Row("Auto,Auto", confirm, keep);
         choices.HorizontalAlignment = HorizontalAlignment.Right;
@@ -408,23 +424,25 @@ public sealed class KubernetesWindow : Window
             Margin = new Thickness(20), Spacing = 8,
             Children =
             {
-                Heading($"Remove “{profile.Name}” from this PC?"),
-                Label("The original kubeconfig file and the cluster will stay unchanged."),
+                Heading(question),
+                Label(explanation),
                 choices
             }
         };
         var dialog = new Window
         {
-            Title = "Remove Kubernetes profile", Width = 420, MaxHeight = 440, SizeToContent = SizeToContent.Height,
+            Title = title, Width = 420, MaxHeight = 440, SizeToContent = SizeToContent.Height,
             CanResize = false, CanMaximize = false, CanMinimize = false, ShowInTaskbar = false,
             WindowStartupLocation = WindowStartupLocation.CenterOwner, Content = new ScrollViewer { Content = body }
         };
         confirm.Click += (_, _) => dialog.Close(true);
         keep.Click += (_, _) => dialog.Close(false);
         dialog.Opened += (_, _) => keep.Focus();
-        bool result = await dialog.ShowDialog<bool>(this);
-        if (!result) remove.Focus();
-        return result;
+        using var registration = token.Register(() => Dispatcher.UIThread.Post(() =>
+        {
+            if (dialog.IsVisible) dialog.Close(false);
+        }));
+        return await dialog.ShowDialog<bool>(this) && !token.IsCancellationRequested;
     }
 
     private void Change(KubeProfileView? removeProfile)
@@ -462,16 +480,17 @@ public sealed class KubernetesWindow : Window
             BeginRequest(stop);
             output.Text = "";
             ShowStatus("Running query…");
-            var progress = new Progress<string>(message =>
+            var progress = new QueryProgress(message =>
             {
                 if (request == stop) ShowStatus(message);
-            });
+            }, ConfirmDownload);
             var result = await store.RunAsync(profile, query, progress, stop.Token);
             stop.Token.ThrowIfCancellationRequested();
             output.Text = result;
             ShowStatus($"{profile.Context} · {profile.Namespace} · {Caption(query.Operation)}");
         }
         catch (OperationCanceledException) { ShowStatus("Request cancelled or timed out."); }
+        catch (ToolUnavailableException error) { ShowStatus(error.Message, true); }
         catch (InvalidDataException error) { ShowStatus(error.Message, true); }
         catch (Exception) { ShowStatus("Unable to query this cluster. Check connectivity, trust and access.", true); }
         finally { EndRequest(stop); }

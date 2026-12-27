@@ -6,6 +6,9 @@ namespace BoostSSH.Tests;
 
 public sealed class BrokerKubernetesTests
 {
+    private static QueryProgress Progress(Action<string>? report = null) =>
+        new(report ?? (_ => { }), (_, _) => throw new InvalidOperationException("Unexpected download."));
+
     private const string Yaml = """
         clusters:
         - name: cluster
@@ -70,7 +73,7 @@ public sealed class BrokerKubernetesTests
         var saved = Assert.Single(f.Window.Save(edit with { Name = "Renamed" }));
         Assert.Equal("Renamed", saved.Name);
         Assert.Throws<InvalidOperationException>(() => f.Window.Save(edit with { Context = "other" }));
-        var output = await f.Window.RunAsync(edit, new(Operation.Pods, "testing"), new Progress<string>(),
+        var output = await f.Window.RunAsync(edit, new(Operation.Pods, "testing"), Progress(),
             TestContext.Current.CancellationToken);
         Assert.Equal("pod-1 [redacted] [redacted] [redacted] [redacted] [redacted]", output);
         Assert.Empty(f.Window.Remove(edit.Id));
@@ -79,6 +82,69 @@ public sealed class BrokerKubernetesTests
         f.Window.Close();
         Assert.Throws<InvalidOperationException>(() => f.Window.Save(draft));
         Assert.Throws<InvalidOperationException>(() => f.Channel.Call<bool>("kube.unknown"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OnlyTheActiveQueryCanAcceptTheDisplayedTool(bool allow)
+    {
+        var tool = new ToolDownload("kubectl", "1.38.0", "dl.k8s.io");
+        using var f = new Fixture(async (_, _, _, progress, token) =>
+        {
+            if (!await progress.ConfirmDownload(tool, token)) throw new OperationCanceledException(token);
+            return "ok";
+        });
+        var edit = f.Import();
+        var prompts = 0;
+        var progress = new QueryProgress(_ => { }, (pending, _) =>
+        {
+            Assert.Equal(tool, pending);
+            Assert.False(f.Channel.Call<bool>("kube.download", new KubeDecision(Guid.NewGuid(), true)));
+            prompts++;
+            return Task.FromResult(allow);
+        });
+        var running = f.Window.RunAsync(edit, new(Operation.Pods, "testing"), progress, TestContext.Current.CancellationToken);
+        if (allow) Assert.Equal("ok", await running);
+        else await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running);
+        Assert.Equal(1, prompts);
+        Assert.False(f.Channel.Call<bool>("kube.download", new KubeDecision(Guid.NewGuid(), true)));
+    }
+
+    [Fact]
+    public async Task BrokerCancellationDismissesPendingConsentWithoutDownloading()
+    {
+        var prompted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var f = new Fixture(async (_, _, _, progress, token) =>
+        {
+            await progress.ConfirmDownload(new("Helm", "4.3.3", "get.helm.sh"), token);
+            throw new InvalidOperationException("Unexpected approval.");
+        });
+        var edit = f.Import();
+        var test = TestContext.Current.CancellationToken;
+        var dismissed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var progress = new QueryProgress(_ => { }, async (_, token) =>
+        {
+            prompted.SetResult();
+            using var registration = token.Register(() => dismissed.TrySetResult());
+            await dismissed.Task.WaitAsync(test);
+            return false;
+        });
+        var running = f.Window.RunAsync(edit, new(Operation.HelmReleases, "testing"), progress, test);
+        await prompted.Task.WaitAsync(TimeSpan.FromSeconds(4), test);
+        f.Window.Close();
+        await dismissed.Task.WaitAsync(TimeSpan.FromSeconds(4), test);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running);
+    }
+
+    [Fact]
+    public async Task DevicePolicyFailureCrossesThePipeWithoutNativeErrorText()
+    {
+        using var f = new Fixture((_, _, _, _, _) => throw new ToolUnavailableException());
+        var edit = f.Import();
+        var error = await Assert.ThrowsAsync<ToolUnavailableException>(() => f.Window.RunAsync(edit,
+            new(Operation.Pods, "testing"), Progress(), TestContext.Current.CancellationToken));
+        Assert.Contains("device restrictions", error.Message);
     }
 
     [Fact]
@@ -94,7 +160,7 @@ public sealed class BrokerKubernetesTests
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(6));
         var status = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         var running = f.Window.RunAsync(edit, new(Operation.Pods, "testing"),
-            new Progress<string>(message => status.TrySetResult(message)), stop.Token);
+            Progress(message => status.TrySetResult(message)), stop.Token);
         Assert.Equal("working", await status.Task.WaitAsync(stop.Token));
         Assert.Throws<InvalidOperationException>(() => f.Window.Save(edit));
         Assert.True(f.Channel.Call<bool>("kube.cancel", Guid.NewGuid()));
@@ -117,7 +183,7 @@ public sealed class BrokerKubernetesTests
         });
         var edit = f.Import();
         var test = TestContext.Current.CancellationToken;
-        var running = f.Window.RunAsync(edit, new(Operation.Pods, "testing"), new Progress<string>(), test);
+        var running = f.Window.RunAsync(edit, new(Operation.Pods, "testing"), Progress(), test);
         var stop = await started.Task.WaitAsync(TimeSpan.FromSeconds(3), test);
         var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var registration = stop.Register(() => cancelled.TrySetResult());
@@ -141,7 +207,7 @@ public sealed class BrokerKubernetesTests
         Assert.DoesNotContain("fixture-token", invalid.Message);
         Assert.Throws<InvalidOperationException>(() => f.Window.Save(edit with { Name = " " }));
         Assert.Throws<InvalidOperationException>(() => f.Window.Save(edit with { Pin = "invalid" }));
-        Task<string> Run(Query command) => f.Window.RunAsync(edit, command, new Progress<string>(),
+        Task<string> Run(Query command) => f.Window.RunAsync(edit, command, Progress(),
             TestContext.Current.CancellationToken);
         await Assert.ThrowsAsync<InvalidOperationException>(() => Run(new(Operation.Nodes, "wrong")));
         await Assert.ThrowsAsync<InvalidOperationException>(() => Run(new(Operation.Logs, "testing", "--bad")));

@@ -1,5 +1,7 @@
 # BoostSSH Desktop
 
+WARNING: This is still a WIP. Do not use this yet.
+
 BoostSSH is a desktop SSH client with a quick-connect field, a saved address book and detachable terminals. It uses C#, .NET 10, Avalonia and libssh. On Windows and Linux each connection runs in a separate worker so that a restarted desktop can reattach to active sessions.
 
 | Target | Status | Build |
@@ -14,6 +16,8 @@ Choose a version or a `git-<commit>` preview from [Releases](https://github.com/
 
 These builds are unsigned. Compare the SHA-256 hash of your download with `SHA256SUMS`. Keep `BoostSSH-notices.zip` with the Windows executable. The Linux archive includes its notices.
 
+For the dedicated Windows x64 MSIX, see [Store packaging and validation](docs/Store.md). Read the [Windows privacy policy](https://x4bnet.github.io/boostssh/privacy-windows.html) and [get the source for your version](docs/Source.md).
+
 ## Connect
 
 1. Start the downloaded EXE on Windows or `./BoostSSH` on Linux. Enter an SSH destination such as `sam@build.example:2222` and press Enter. Choose **Save…** to keep it for later.
@@ -26,7 +30,7 @@ See the [Windows guide](docs/Windows.md) for keyboard shortcuts, icons, groups, 
 
 ## Share configuration with Android
 
-Use [encrypted backup files](docs/Windows.md#transfer-an-encrypted-file) for a one-time transfer. [Google Drive sync](docs/Windows.md#sharing-configuration-with-android) requires a build configured for the same Google project as the mobile app. The standard CI artifacts ship without a Google client. SSH and encrypted backup files work without a Google account.
+Official Windows and Linux [downloads](https://github.com/X4BNet/boostssh-desktop/releases), including new `git-<commit>` previews, have [Google Drive sync](docs/Windows.md#sharing-configuration-with-android) built in. Choose **Sync** and sign in with the same Google account as on Android. SSH and [encrypted backup files](docs/Windows.md#transfer-an-encrypted-file) work without a Google account.
 
 The [shared format tests](docs/contracts.md) use a pinned set of synthetic files checked into this repository. Building and running these tests requires neither a Google account nor access to the Android repository.
 

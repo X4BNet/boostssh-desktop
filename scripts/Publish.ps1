@@ -18,7 +18,7 @@ if ($PSBoundParameters.ContainsKey('GoogleDesktopClient')) {
             $installed.project_id -cne 'boostssh' -or
             $installed.client_secret -isnot [string] -or
             [string]::IsNullOrWhiteSpace($installed.client_secret)) { throw 'Unexpected client.' }
-        $payload = @{ installed = @{
+        $payload = @{ installed = [ordered]@{
             client_id = $installed.client_id
             client_secret = $installed.client_secret
         }} | ConvertTo-Json -Compress

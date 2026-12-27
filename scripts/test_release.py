@@ -63,6 +63,12 @@ class ReleaseTests(unittest.TestCase):
     def version(self, name=VERSION):
         self.tags = [{"name": name, "commit": {"sha": SHA}}]
 
+    def test_drive_instructions_only_for_official_downloads(self):
+        notes = release.notes(GIT, SHA, "https://github.com/X4BNet/boostssh-desktop")
+        self.assertIn("Choose **Sync**", notes)
+        self.assertNotIn("omit the Google", notes)
+        self.assertNotIn("Choose **Sync**", release.notes(VERSION, SHA, "https://github.com/example/fork"))
+
     def test_selection(self):
         select = release.release_tag
         self.assertEqual(GIT, select("push", "refs/heads/main", SHA))

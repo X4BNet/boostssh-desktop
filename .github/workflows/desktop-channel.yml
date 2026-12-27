@@ -1,0 +1,22 @@
+name: Select desktop build environment
+
+on:
+  workflow_call:
+    outputs:
+      environment:
+        value: ${{ jobs.select.outputs.environment }}
+
+permissions:
+  contents: read
+
+jobs:
+  select:
+    runs-on: ubuntu-24.04
+    outputs:
+      environment: ${{ steps.channel.outputs.environment }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: channel
+        run: python3 -B scripts/publish_ci.py --environment >> "$GITHUB_OUTPUT"

@@ -9,6 +9,10 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
+      store_version:
+        description: Build an x64 MSIX candidate without submitting it (e.g. 1.0.0)
+        type: string
+        required: false
       interactive:
         description: Run the dedicated interactive x64 Windows client machines
         type: boolean
@@ -23,11 +27,20 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  channel:
+    uses: ./.github/workflows/desktop-channel.yml
+
   linux:
     uses: ./.github/workflows/linux.yml
+    # GitHub requires the named mapping even for a job's environment secret.
+    secrets:
+      BOOSTSSH_GOOGLE_CLIENT_JSON: ${{ secrets.BOOSTSSH_GOOGLE_CLIENT_JSON }}
 
   baseline:
     runs-on: windows-latest
+    outputs:
+      store-version: ${{ steps.store.outputs.version }}
+      submit-update: ${{ steps.store.outputs.submit }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -37,10 +50,20 @@ jobs:
           python-version: '3.13'
       - run: python -B -m unittest discover -s scripts
       - run: python -B contracts/check.py --pinned
+      - name: Select versioned Store builds
+        id: store
+        if: ${{ !github.event.deleted }}
+        env:
+          STORE_VERSION: ${{ inputs.store_version }}
+        run: python -B scripts/store.py plan
       - name: Check the Windows icon against the shared artwork
         run: pwsh -NoProfile -STA -File scripts/Generate-Icon.ps1 -Check
+      - name: Check Microsoft Store logos
+        run: pwsh -NoProfile -STA -File scripts/Generate-Icon.ps1 -Check -StoreDirectory store/Assets
 
   desktop:
+    needs: channel
+    environment: ${{ needs.channel.outputs.environment }}
     strategy:
       fail-fast: false
       matrix:
@@ -58,7 +81,6 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - uses: actions/setup-python@v7
-        if: matrix.rid == 'win-x64'
         with:
           python-version: '3.13'
       - uses: actions/cache@v5
@@ -70,7 +92,9 @@ jobs:
         if: steps.deps.outputs.cache-hit != 'true'
         run: ./native/Build-Libssh.ps1 -RuntimeIdentifier ${{ matrix.rid }}
       - name: Publish standalone executable
-        run: ./scripts/Publish.ps1 -RuntimeIdentifier ${{ matrix.rid }}
+        env:
+          BOOSTSSH_GOOGLE_CLIENT_JSON: ${{ secrets.BOOSTSSH_GOOGLE_CLIENT_JSON }}
+        run: python -B scripts/publish_ci.py ${{ matrix.rid }}
       - name: Test x64 and verify coverage inputs
         if: matrix.rid == 'win-x64'
         run: |
@@ -164,6 +188,112 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+
+  store:
+    name: Build dedicated Windows x64 MSIX
+    needs: [baseline, coverage]
+    if: needs.baseline.outputs.store-version != ''
+    runs-on: windows-latest
+    timeout-minutes: 60
+    environment: ${{ (github.ref_type == 'tag' || github.ref == 'refs/heads/main') && 'store-build' || 'store-validation' }}
+    outputs:
+      production: ${{ steps.pack.outputs.production }}
+      sha256: ${{ steps.pack.outputs.sha256 }}
+      filename: ${{ steps.pack.outputs.filename }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - uses: actions/cache/restore@v5
+        id: deps
+        with:
+          path: native/out/win-x64
+          key: native-v2-win-x64-${{ hashFiles('native/*.cmake', 'native/triplets/**', 'native/patches/**', 'native/Build-Libssh.ps1') }}
+      - if: steps.deps.outputs.cache-hit != 'true'
+        run: ./native/Build-Libssh.ps1 -RuntimeIdentifier win-x64
+      - name: Build and unpack the Store package
+        id: pack
+        env:
+          STORE_VERSION: ${{ needs.baseline.outputs.store-version }}
+          STORE_IDENTITY_NAME: ${{ vars.STORE_IDENTITY_NAME }}
+          STORE_PUBLISHER: ${{ vars.STORE_PUBLISHER }}
+          STORE_PUBLISHER_DISPLAY_NAME: ${{ vars.STORE_PUBLISHER_DISPLAY_NAME }}
+          BOOSTSSH_GOOGLE_CLIENT_JSON: ${{ secrets.BOOSTSSH_GOOGLE_CLIENT_JSON }}
+        run: python -B scripts/store.py build "$env:STORE_VERSION"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Microsoft-Store-x64
+          path: |
+            artifacts/store/*.msix
+            artifacts/store/*.sha256
+          if-no-files-found: error
+      - name: Capture the Store listing with synthetic data
+        env:
+          BOOSTSSH_LISTING_DIR: ${{ github.workspace }}\artifacts\store-listing
+        run: dotnet test tests/BoostSSH.Tests/BoostSSH.Tests.csproj -c Release --filter FullyQualifiedName~StoreListingTests
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Store-listing
+          path: |
+            store/listing/
+            store/Assets/Logo300.png
+            artifacts/store-listing/*.png
+          if-no-files-found: error
+
+  submit:
+    name: Submit stable Microsoft Store update
+    needs: [baseline, store, release]
+    if: >-
+      github.repository == 'X4BNet/boostssh-desktop' &&
+      needs.baseline.outputs.submit-update == 'true' &&
+      vars.STORE_SUBMIT_UPDATES == 'true'
+    environment: microsoft-store
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: microsoft-store-updates
+      cancel-in-progress: false
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Require the real Partner Center identity
+        if: needs.store.outputs.production != 'true'
+        run: throw 'Refusing to submit a validation package'
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /scripts/submit_store.py
+      - uses: actions/download-artifact@v8
+        with:
+          name: Microsoft-Store-x64
+          path: package
+      - name: Verify package from this workflow
+        env:
+          FILE_NAME: ${{ needs.store.outputs.filename }}
+          EXPECTED: ${{ needs.store.outputs.sha256 }}
+        run: |
+          if ($env:FILE_NAME -cnotmatch '^BoostSSH-([0-9]+\.){3}0-x64\.msix$') { throw 'Unexpected package' }
+          $path = (Resolve-Path -LiteralPath "package/$env:FILE_NAME").Path
+          if ((Get-FileHash -Algorithm SHA256 -LiteralPath $path).Hash -ne $env:EXPECTED) { throw 'Package hash mismatch' }
+          "MSIX_PATH=$path" >> $env:GITHUB_ENV
+      - uses: microsoft/microsoft-store-apppublisher@0e8bfddbd02f92e490dcefec6466af3439074ae6
+        with:
+          version: v0.4.5
+      - name: Authenticate with OIDC and submit for certification with a manual release hold
+        env:
+          PRODUCT_ID: ${{ vars.STORE_PRODUCT_ID }}
+          TENANT: ${{ secrets.AZURE_AD_TENANT_ID }}
+          SELLER: ${{ secrets.SELLER_ID }}
+          CLIENT: ${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }}
+        run: python -I -B scripts/submit_store.py
 
   interactive:
     if: github.event_name == 'workflow_dispatch' && inputs.interactive && github.ref == 'refs/heads/main'
