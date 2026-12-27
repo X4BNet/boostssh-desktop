@@ -37,7 +37,7 @@ public sealed partial class LocaleUiTests
         var before = CultureInfo.CurrentUICulture;
         var theme = Application.Current!.RequestedThemeVariant;
         var clock = Stopwatch.StartNew();
-        var inventory = MainInventory.Concat(DialogInventory).Concat(SessionInventory).Order().ToArray();
+        var inventory = MainInventory.Concat(DialogInventory).Concat(SessionInventory).Concat(AssistantInventory).Order().ToArray();
         using var output = new StreamWriter(Path.Combine(Env("OUT"), "results.jsonl")) { AutoFlush = true };
         log = output;
         try
@@ -53,6 +53,7 @@ public sealed partial class LocaleUiTests
                 int active = CheckCatalog(tag);
                 try
                 {
+                    using (var assistant = new WindowTests.Desktop()) await AssistantScreens(assistant);
                     using var desktop = new WindowTests.Desktop();
                     LauncherScreens(desktop);
                     KubernetesScreens();
@@ -180,7 +181,7 @@ public sealed partial class LocaleUiTests
         foreach (var c in root.GetVisualDescendants().OfType<Control>().Where(c => c.IsEffectivelyVisible))
         {
             if (c is TextBlock text && !string.IsNullOrWhiteSpace(text.Text)) InspectText(text);
-            if (c is not (Button or TextBox or ComboBox or MenuItem or ListBox)) continue;
+            if (c is not (Button or TextBox or ComboBox or MenuItem or ListBox or TabItem)) continue;
             // Template internals such as scrollbar arrows belong to the parent peer.
             if (c.TemplatedParent != null && string.IsNullOrEmpty(AutomationProperties.GetAutomationId(c))) continue;
             if (c is MenuItem { Header: null }) continue;
@@ -191,6 +192,8 @@ public sealed partial class LocaleUiTests
             {
                 if (peer.IsEnabled() != c.IsEffectivelyEnabled) Problem(c, "incorrect enabled state");
                 if (peer.GetAutomationControlType() == AutomationControlType.Custom) Problem(c, "missing role");
+                if (c is TabItem { Header: string title } && peer.GetName() != title)
+                    Problem(c, "tab name differs from its header");
                 if (c is CheckBox check && (peer is not IToggleProvider toggle
                     || (toggle.ToggleState == ToggleState.On) != (check.IsChecked == true)))
                     Problem(c, "incorrect checked state");

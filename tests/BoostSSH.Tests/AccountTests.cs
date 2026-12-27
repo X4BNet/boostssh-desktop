@@ -100,6 +100,14 @@ public sealed class AccountTests
         Pump();
     }
 
+    private static async Task<Window> SyncSettings(Window main)
+    {
+        var settings = await Child(main, "Settings");
+        Find<TabControl>(settings, "SettingsTabs").SelectedItem = Find<TabItem>(settings, "SettingsSync");
+        Pump();
+        return settings;
+    }
+
     private static async Task<Window> Child(Window owner, string title)
     {
         await Until(() => owner.OwnedWindows.Any(w => w.IsVisible && w.Title == title));
@@ -320,7 +328,7 @@ public sealed class AccountTests
             Click(await Child(d.Main, "Set up Google Drive"), "Cancel");
             await Until(() => !d.Account.Busy);
             Click(d.Main, "Settings");
-            var settings = await Child(d.Main, "Settings");
+            var settings = await SyncSettings(d.Main);
             Assert.True(Find<Button>(settings, "SignOut").IsEnabled);
             Assert.False(Find<Button>(settings, "RecoverLinked").IsEnabled);
             Click(settings, "SignOut");
@@ -341,7 +349,7 @@ public sealed class AccountTests
         var code = Code();
         await d.Drive.Client.CreateAsync(code, phone, Token);
         Click(d.Main, "Settings");
-        var settings = await Child(d.Main, "Settings");
+        var settings = await SyncSettings(d.Main);
         Assert.Equal("Connect Google Drive…", Find<Button>(settings, "ConnectDrive").Content);
         Click(settings, "ConnectDrive");
         var recover = await Child(settings, "Recover configuration");
@@ -407,7 +415,7 @@ public sealed class AccountTests
             Assert.False(d.Account.CanSignOut);
             Assert.True(Find<Button>(d.Main, "Sync").IsVisible);
             Click(d.Main, "Settings");
-            var settings = await Child(d.Main, "Settings");
+            var settings = await SyncSettings(d.Main);
             Click(settings, "ConnectDrive");
             await Until(() => browser.Attempts == 2);
             Assert.Equal("Cancel sign-in", Find<Button>(settings, "ConnectDrive").Content);
@@ -576,7 +584,7 @@ public sealed class AccountTests
         Assert.Contains("paused", d.Account.Status);
         int uploads = d.Drive.Uploads;
         Click(d.Main, "Settings");
-        var settings = await Child(d.Main, "Settings");
+        var settings = await SyncSettings(d.Main);
         Assert.True(Find<Button>(settings, "RecoverLinked").IsEnabled);
         Click(settings, "RecoverLinked");
         Click(await Child(settings, "Recover linked vault"), "Cancel");
@@ -837,7 +845,7 @@ public sealed class AccountTests
         var record = new SyncedIdentity(Id(), "Example", "alice", "synthetic-password");
         d.Account.Edit(s => s.Upsert(record));
         Click(d.Main, "Settings");
-        var dialog = await Child(d.Main, "Settings");
+        var dialog = await SyncSettings(d.Main);
         d.Main.SelectBackupPath = _ => Task.FromResult<string?>(null);
         Click(dialog, "Export");
         Assert.Empty(dialog.OwnedWindows);

@@ -18,7 +18,9 @@ internal abstract class ProcessPlatform
     internal abstract string Instance(string profile);
     internal abstract Mutex ClaimInstance(string instance, out bool first);
     internal abstract bool IsParent(int expected);
-    internal abstract bool IsPeer(PipeStream pipe, int expected);
+    internal bool IsPeer(PipeStream pipe, int expected) => expected > 0 && PeerId(pipe) == expected;
+    internal abstract int PeerId(PipeStream pipe);
+    internal abstract int ParentId(Process child);
     internal abstract bool MatchesImage(int pid, string expected);
 
     [SupportedOSPlatform("windows")]
@@ -52,10 +54,14 @@ internal abstract class ProcessPlatform
             NtQueryInformationProcess(-1, 0, out var info, Marshal.SizeOf<ProcessInfo>(), out _) == 0
             && info.ParentId == expected;
 
-        internal override bool IsPeer(PipeStream pipe, int expected) =>
+        internal override int ParentId(Process child) =>
+            NtQueryInformationProcess(child.Handle, 0, out var info, Marshal.SizeOf<ProcessInfo>(), out _) == 0
+                ? checked((int)info.ParentId) : 0;
+
+        internal override int PeerId(PipeStream pipe) =>
             pipe is NamedPipeServerStream
-                ? GetNamedPipeClientProcessId(pipe.SafePipeHandle, out int client) && client == expected
-                : GetNamedPipeServerProcessId(pipe.SafePipeHandle, out int server) && server == expected;
+                ? (GetNamedPipeClientProcessId(pipe.SafePipeHandle, out int client) ? client : 0)
+                : (GetNamedPipeServerProcessId(pipe.SafePipeHandle, out int server) ? server : 0);
 
         internal override bool MatchesImage(int pid, string expected)
         {
@@ -87,11 +93,22 @@ internal abstract class ProcessPlatform
             }, out first);
         internal override bool IsParent(int expected) => getppid() == expected;
 
-        internal override bool IsPeer(PipeStream pipe, int expected)
+        internal override int ParentId(Process child)
+        {
+            // The process name between parentheses may itself contain spaces or ')'.
+            string stat = File.ReadAllText($"/proc/{child.Id}/stat");
+            int index = stat.LastIndexOf(')');
+            if (index < 0 || index + 4 >= stat.Length) return 0;
+            var fields = stat.AsSpan(index + 4);
+            int end = fields.IndexOf(' ');
+            return end > 0 && int.TryParse(fields[..end], out int parent) ? parent : 0;
+        }
+
+        internal override int PeerId(PipeStream pipe)
         {
             uint size = (uint)Marshal.SizeOf<Credentials>(), length = size;
             return getsockopt(pipe.SafePipeHandle, SolSocket, SoPeerCred, out var peer, ref length) == 0
-                && length == size && peer.Uid == geteuid() && peer.Pid == expected;
+                && length == size && peer.Uid == geteuid() ? peer.Pid : 0;
         }
 
         internal override bool MatchesImage(int pid, string expected) =>

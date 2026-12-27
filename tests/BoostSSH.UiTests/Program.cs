@@ -19,6 +19,21 @@ StoreActivation? installed = args switch
 string root = installed?.Root ?? Path.Combine(Path.GetTempPath(), "boostssh-test-" + Guid.NewGuid().ToString("N"));
 var start = new ProcessStartInfo(path) { UseShellExecute = false };
 start.Environment["BOOSTSSH_DATA_DIR"] = root;
+string? codexCli = args switch
+{
+    [_, "--codex", var cli] => Path.GetFullPath(cli),
+    _ when args.Contains("--codex") => throw new ArgumentException("Expected --codex and the full path to codex.exe."),
+    _ => null
+};
+string codexHome = Path.Combine(root, "codex");
+if (codexCli != null)
+{
+    if (!File.Exists(codexCli) || Path.GetFileName(codexCli) != "codex.exe")
+        throw new ArgumentException("Pass the path to codex.exe.");
+    Directory.CreateDirectory(codexHome);
+    start.Environment["CODEX_HOME"] = codexHome;
+    start.Environment["PATH"] = Path.GetDirectoryName(codexCli) + Path.PathSeparator + start.Environment["PATH"];
+}
 bool testTabs = !args.Contains("--capacity") && !args.Contains("--ssh") && !args.Contains("--separate");
 if (testTabs) start.Environment["PROMPT"] = "BoostSSH$G"; // Keep the local home path out of review images.
 // Never open an account chooser or request real credentials during an automated run.
@@ -314,6 +329,43 @@ try
                 w.FindFirstDescendant(id) is { } control) return control;
         return null;
     }, id);
+    if (codexCli != null)
+    {
+        Click(editor, "SaveProfile");
+        Wait(() => Get(main, "Settings").IsEnabled ? "ok" : null, "settings after profile save");
+        Click(main, "Settings");
+        var config = Find("Settings");
+        Get(config, "SettingsAssistants").Patterns.SelectionItem.Pattern.Select();
+        Get(config, "McpEnabled").AsCheckBox().Toggle();
+        Click(config, "McpConnections");
+        FindInDesktop("McpAlias").AsTextBox().Text = "Example";
+        FindInDesktop("McpAliasesDone").AsButton().Invoke();
+        Wait(() => Get(config, "McpInstall").IsEnabled ? "ok" : null, "Codex button");
+        Click(config, "McpInstall");
+        Wait(() => Get(config, "McpInstallStatus").Name.StartsWith("Installed in Codex") ? "ok" : null, "Codex setup");
+        if (!File.Exists(Path.Combine(codexHome, "config.toml"))) throw new Exception("Missing test registration.");
+        Click(config, "SaveSettings");
+        Wait(() => Get(main, "Settings").IsEnabled ? "ok" : null, "saved MCP settings");
+        Console.WriteLine("PASS isolated Codex registration");
+        CodexSmoke.Run(codexCli, codexHome,
+            () => FindInDesktop("McpAllow").AsButton().Invoke(),
+            () => Click(Find("Open saved connection?"), "Cancel"),
+            () =>
+            {
+                if (FindInDesktop("McpPreview").AsTextBox().Text != "Example suggestion")
+                    throw new Exception("Wrong preview.");
+                FindInDesktop("McpDismiss").AsButton().Invoke();
+            },
+            () =>
+            {
+                if (FindInDesktop("GroupName").AsTextBox().Text != "Example group")
+                    throw new Exception("Wrong draft.");
+                FindInDesktop("SaveGroup").AsButton().Invoke();
+            });
+        Click(main, "Exit");
+        if (!supervisor.WaitForExit(8000) || supervisor.ExitCode != 0) throw new Exception("Exit failed.");
+        return;
+    }
     if (ssh == null)
     {
         AutomationElement OpenPicker()
@@ -364,9 +416,14 @@ try
     if (settings.Patterns.Window.IsSupported && settings.Patterns.Window.Pattern.CanMaximize.Value ||
         settings.Patterns.Transform.IsSupported && settings.Patterns.Transform.Pattern.CanResize.Value)
         throw new Exception("Settings must be a fixed-size dialog.");
+    Get(settings, "SettingsSync").Patterns.SelectionItem.Pattern.Select();
     if (!Get(settings, "ConnectDrive").IsEnabled || Get(settings, "SignOut").IsEnabled)
         throw new Exception("Unexpected Drive state on a new PC.");
-    Console.WriteLine("PASS compact Settings and Drive actions");
+    Get(settings, "SettingsAssistants").Patterns.SelectionItem.Pattern.Select();
+    if (Get(settings, "McpEnabled").AsCheckBox().IsChecked != false)
+        throw new Exception("Local assistant access must be opt-in.");
+    Get(settings, "SettingsGeneral").Patterns.SelectionItem.Pattern.Select();
+    Console.WriteLine("PASS compact tabbed Settings, Drive and opt-in local assistant access");
     Get(settings, "Tabs").AsCheckBox().IsChecked = !args.Contains("--separate");
     if (testTabs)
     {

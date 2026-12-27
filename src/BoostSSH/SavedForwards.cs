@@ -54,7 +54,8 @@ internal sealed class SavedForwards
     private static string Describe(SyncedForward entry) =>
         $"{entry.Name}  ·  127.0.0.1:{entry.LocalPort} → {new Endpoint("", entry.Host, entry.RemotePort)}";
 
-    public static async Task<ForwardTarget[]?> Review(Window owner, SyncedConnection profile, SyncState source)
+    public static async Task<ForwardTarget[]?> Review(Window owner, SyncedConnection profile, SyncState source,
+        CancellationToken ct = default)
     {
         var saved = source.Forwards.Where(f => f.ConnectionId == profile.Id && f.Mode == 0).ToArray();
         if (saved.Length == 0 || profile.Protocol != "ssh") return [];
@@ -64,19 +65,13 @@ internal sealed class SavedForwards
         hint.Classes.Add("muted");
         body.Children.Add(hint);
         var checks = saved.Select(f => Check(Describe(f), "Use-" + f.Id, f.AutoStart)).ToArray();
-        foreach (var item in checks)
-        {
-            var description = (string)item.Content!;
-            item.Content = Label(description);
-            AutomationProperties.SetName(item, description);
-            body.Children.Add(item);
-        }
+        foreach (var item in checks) body.Children.Add(item);
         var cancel = Action(Strings.Get("Cancel"), "Cancel", dialog.Close);
         cancel.IsCancel = true;
         body.Children.Add(Actions(Action(Strings.Get("Connect"), "OpenPorts", () =>
             dialog.Close(saved.Where((_, i) => checks[i].IsChecked == true)
                 .Select(f => new ForwardTarget(f.LocalPort, f.Host, f.RemotePort)).ToArray()), true), cancel));
-        return await dialog.ShowDialog<ForwardTarget[]?>(owner);
+        return await ShowModal<ForwardTarget[]?>(dialog, owner, ct);
     }
 
     public async void Edit(Window owner)

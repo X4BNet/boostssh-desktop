@@ -127,6 +127,20 @@ internal sealed partial class SessionWindow
         }, "Ctrl+Shift+C");
         copy.IsEnabled = session.View.SelectedText.Length > 0;
         menu.Items.Add(copy);
+        var clients = app.Assistant.Clients;
+        if (clients.Count > 0)
+        {
+            MenuItem Share(string label, string id, McpClientSession client) =>
+                Command(label, id, async () => await app.Assistant.Actions.Share(this, client, session.View.SelectedText));
+            var share = clients.Count == 1
+                ? Share("Share selection with assistant…", "McpShare", clients[0])
+                : new MenuItem { Header = "Share selection with assistant" }.Id("McpShare");
+            if (clients.Count > 1)
+                foreach (var client in clients)
+                    share.Items.Add(Share(AgentPrompt.Display(client.Name) + "…", "McpShareWith", client));
+            share.IsEnabled = copy.IsEnabled;
+            menu.Items.Add(share);
+        }
         menu.Items.Add(Command(Strings.Get("Select all"), "SelectAll", session.View.SelectAll, "Ctrl+Shift+A"));
         menu.Items.Add(new Separator());
         menu.Items.Add(Command(Strings.Get("Paste"), "Paste", Paste, "Ctrl+Shift+V", needsShell: true));

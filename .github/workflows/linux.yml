@@ -45,9 +45,9 @@ jobs:
         run: python3 -B scripts/publish_ci.py linux-x64
       - name: Test application, packaged worker and forwarded agents with distro libssh
         run: env -u SSH_AUTH_SOCK -u SSH_AGENT_PID bash scripts/Test-Keyring.sh pwsh -NoProfile -File scripts/Test.ps1 -NativeWorker -CollectOnly
-      - name: Check desktop screens with representative scripts and Linux fonts
-        timeout-minutes: 5
-        run: env -u SSH_AUTH_SOCK -u SSH_AGENT_PID bash scripts/Test-Keyring.sh python3 -B scripts/test_localized_ui.py --sample
+      - name: Check every desktop screen and X4B locale with Linux fonts
+        timeout-minutes: 9
+        run: env -u SSH_AUTH_SOCK -u SSH_AGENT_PID bash scripts/Test-Keyring.sh python3 -B scripts/test_localized_ui.py
       - uses: actions/upload-artifact@v7
         if: always()
         with:

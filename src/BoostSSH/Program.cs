@@ -11,6 +11,11 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        // MCP clients own the process and its standard streams. Never enter the
+        // GUI, profile or normal instance-activation path for an adapter launch.
+        if (args is ["--mcp", ..])
+            return args.Length == 1 ? McpStdio.Run().GetAwaiter().GetResult() : 2;
+
         try
         {
             if (args is ["--wsl-agent", ..])
@@ -36,7 +41,7 @@ internal static class Program
             {
                 if (args is ["--help"])
                 {
-                    Console.WriteLine("Usage: BoostSSH [--viewer]\nStart the desktop, or open the offline capture viewer.");
+                    Console.WriteLine("Usage: BoostSSH [--viewer | --mcp]\nStart the desktop, open the offline capture viewer or serve MCP over standard input and output.");
                     return 0;
                 }
                 if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("DISPLAY")))

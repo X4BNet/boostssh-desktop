@@ -26,8 +26,8 @@ dotnet test tests/BoostSSH.Tests/BoostSSH.Tests.csproj --filter FullyQualifiedNa
 
 ## Desktop layout checks
 
-The Windows x64 build exercises the entire [X4B roster](review.json). The parallel Linux
-build covers a representative subset with Noto and DejaVu fonts. Both use the Release
+Windows x64 and Linux x64 each exercise the entire [X4B roster](review.json) in
+parallel. Linux uses Noto and DejaVu fonts. Both builds reuse the Release
 assembly produced by `scripts/Test.ps1`. No interactive desktop or internet account is
 needed. A local Windows run from the repository root uses the following commands.
 
@@ -37,15 +37,15 @@ python -B scripts/test_localized_ui.py
 ~~~
 
 On Linux use the [test dependencies](../docs/linux.md) and run
-`bash scripts/Test-Keyring.sh python3 -B scripts/test_localized_ui.py --sample`
-after building the test assembly. Omit `--sample` to exercise every locale.
+`bash scripts/Test-Keyring.sh python3 -B scripts/test_localized_ui.py`
+after building the test assembly. Append `--sample` for a quick local check.
 The runner uses at most three processes. Each process reuses the Avalonia renderer
-and starts a fresh temporary profile for each language. Layout measurements have
+and uses isolated temporary profiles for each language. Layout measurements have
 separate test reports and do not run a second coverage collector.
 
 The [screen tests](../tests/BoostSSH.Tests/LocaleUiTests.cs) exercise launcher,
-settings, editor, management, sync, recovery, agent, log, terminal, file, forwarding,
-capture and Kubernetes views. They check clipping, action overlap, automation names,
+settings tabs, assistant prompts, editors, management, sync, recovery, agent, log,
+terminal, file, forwarding, capture and Kubernetes views. They check clipping, action overlap, automation names,
 roles and states, keyboard focus and reading direction. Labels may wrap. A scrollable
 viewport can show part of its content. An intentionally shortened value needs a way
 to recover the full text. Mirrored windows keep technical values such as hostnames,
@@ -60,6 +60,6 @@ menu model. The OS owns its drawing, file choosers and other system dialogs.
 Inspect `artifacts/coverage/locale-ui/` in the platform test evidence. Each worker
 writes a JSON line per completed request plus diagnostics and sample screenshots
 for layout failures. A request with no active catalog exercises normal fallback.
-Draft files stay outside the app. The build steps are capped at nine minutes on
-Windows and five minutes on Linux. Keep physical screen reader, display scaling
+Draft files stay outside the app. Each parallel build step has a nine-minute
+limit. Keep physical screen reader, display scaling
 and native window checks in the [manual review](../design/README.md).

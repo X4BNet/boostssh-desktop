@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 
 namespace BoostSSH;
 
@@ -120,8 +121,12 @@ internal static class Ui
         return field;
     }
 
-    public static CheckBox Check(string label, string id, bool value) =>
-        new CheckBox { Content = label, IsChecked = value }.Id(id);
+    public static CheckBox Check(string label, string id, bool value)
+    {
+        var check = new CheckBox { Content = Label(label), IsChecked = value }.Id(id);
+        AutomationProperties.SetName(check, label);
+        return check;
+    }
 
     // Forms and prompts keep their intended width. Views with long text or
     // filenames can opt into resizing. SizeToContent still tracks dynamic fields
@@ -135,7 +140,24 @@ internal static class Ui
             Content = new ScrollViewer { Content = body }, ShowInTaskbar = false };
     }
 
-    public static Task<string?> Choose(Window owner, string title, string message, params string[] choices)
+    // Cancellation belongs to this dialog only. Never dismiss a later prompt
+    // for the same owner when a client disappears during review.
+    internal static async Task<T> ShowModal<T>(Window dialog, Window owner, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        using var registration = ct.Register(() => Dispatcher.UIThread.Post(() =>
+        {
+            if (dialog.IsVisible) dialog.Close();
+        }));
+        var result = await dialog.ShowDialog<T>(owner);
+        ct.ThrowIfCancellationRequested();
+        return result;
+    }
+
+    public static Task<string?> Choose(Window owner, string title, string message, params string[] choices) =>
+        Choose(owner, title, message, CancellationToken.None, choices);
+
+    public static Task<string?> Choose(Window owner, string title, string message, CancellationToken ct, params string[] choices)
     {
         var dialog = Panel(Strings.Get(title), out var body);
         body.Children.Add(Label(message));
@@ -155,7 +177,7 @@ internal static class Ui
         }
         body.Children.Add(row);
         dialog.KeyDown += (_, e) => { if (e.Key == Key.Escape) dialog.Close(); };
-        return dialog.ShowDialog<string?>(owner);
+        return ShowModal<string?>(dialog, owner, ct);
     }
 
     private static TextBlock TechnicalLabel(string text, bool bold = false)
@@ -195,7 +217,8 @@ internal static class Ui
         return dialog.ShowDialog<string?>(owner);
     }
 
-    public static Task<string?> Ask(Window owner, string title, string label, bool secret = false, string? initial = null)
+    public static Task<string?> Ask(Window owner, string title, string label, bool secret = false, string? initial = null,
+        CancellationToken ct = default)
     {
         var dialog = Panel(title, out var body);
         var field = Field("", "Response", initial, secret);
@@ -208,7 +231,7 @@ internal static class Ui
         cancel.IsCancel = true;
         body.Children.Add(Actions(ok, cancel));
         dialog.Opened += (_, _) => field.Focus();
-        return dialog.ShowDialog<string?>(owner);
+        return ShowModal<string?>(dialog, owner, ct);
     }
 
     public static async Task Warn(Window owner, string message)

@@ -17,6 +17,8 @@ internal sealed partial class Session
     private List<string>? opening;
     private (SshConnectionPhase Phase, int Hop) latest;
     private bool ready;
+    internal string ConnectionState => Message.StartsWith("Failed", StringComparison.Ordinal) ? "failed" :
+        ready ? "connected" : "connecting";
     internal string? ConnectionLog => opening == null ? null : string.Join(Environment.NewLine, opening);
 
     private void AppendConnectionLine(string line)

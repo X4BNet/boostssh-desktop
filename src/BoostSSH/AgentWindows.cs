@@ -202,8 +202,6 @@ internal static class AgentWindows
         return keys.Select(key =>
         {
             var check = Check(key.Label, prefix + key.Id, active.Contains(key.Id));
-            check.Content = Label(key.Label);
-            AutomationProperties.SetName(check, key.Label);
             check.Tag = key.Id;
             var value = Label(key.Fingerprint, 12);
             value.FlowDirection = FlowDirection.LeftToRight;

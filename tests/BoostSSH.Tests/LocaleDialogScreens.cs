@@ -21,7 +21,9 @@ public sealed partial class LocaleUiTests
         "icon/picker", "icon/search", "icon/licenses",
         "forwards/new", "forwards/error", "forwards/saved", "forwards/review",
         "identity/new", "identity/saved", "snippet/new", "snippet/saved", "snippet/test",
-        "settings", "settings/security", "settings/backup", "settings/unlock",
+        "settings", "settings/security", "settings/backup", "settings/unlock", "settings/sync",
+        "settings/assistants", "settings/assistants-enabled", "assistant/connections-empty",
+        "assistant/rules-empty", "assistant/rules", "assistant/connections", "assistant/duplicate-alias",
         "sync/setup", "sync/recover", "sync/linked", "sync/linked-recovery", "sync/conflict",
         "sharing/collections", "sharing/join", "sharing/new", "sharing/recovery",
         "agent/request", "agent/restricted", "agent/rules", "agent/settings", "agent/aliases",
@@ -79,6 +81,16 @@ public sealed partial class LocaleUiTests
         LauncherMenuTests.Choose(main, "Manage", "Groups");
         InspectChild(main, "profiles/groups-empty");
 
+        PressDialog(main, "Settings");
+        var settings = DialogChild(main);
+        SelectSettings(settings, "SettingsAssistants");
+        Observe("settings/assistants", settings);
+        PressDialog(settings, "McpConnections");
+        InspectChild(settings, "assistant/connections-empty");
+        PressDialog(settings, "McpRules");
+        InspectChild(settings, "assistant/rules-empty");
+        settings.Close();
+
         static string Id() => Guid.NewGuid().ToString();
         var group = new SyncedGroup(Id(), "Development");
         var host = new SyncedConnection(Id(), "Build server", "build.example.test", 2200, "sam", GroupId: group.Id);
@@ -105,6 +117,7 @@ public sealed partial class LocaleUiTests
         InspectChild(main, "profiles/forwards");
 
         await EditorScreens(desktop, host);
+        AssistantSettings(desktop, host);
         await SyncScreens(desktop);
         await AgentScreens(main);
         await LogScreens(desktop);
@@ -180,14 +193,68 @@ public sealed partial class LocaleUiTests
         snippets.Close();
     }
 
+    private static void SelectSettings(Window settings, string tab)
+    {
+        var tabs = DialogControl<TabControl>(settings, "SettingsTabs");
+        var page = DialogControl<TabItem>(settings, tab);
+        tabs.SelectedItem = page;
+        Dispatcher.UIThread.RunJobs();
+        settings.UpdateLayout();
+        Assert.True(page.IsSelected);
+    }
+
+    private void AssistantSettings(WindowTests.Desktop desktop, SyncedConnection host)
+    {
+        var main = desktop.Main;
+        var assistant = desktop.App.Assistant;
+        // The test profile has no listener. Keep it suspended even while the mock client
+        // exercises the settings tabs.
+        assistant.Suspend();
+        using var client = new McpClientSession("Example assistant");
+        try
+        {
+            var rule = new McpRule(Path.Combine(desktop.Folder, "example.exe"), McpAccess.Never);
+            assistant.Apply(new(true, McpAccess.Prompt, [rule], [new(host.Id, "Preview")]));
+            assistant.Add(client);
+
+            PressDialog(main, "Settings");
+            var settings = DialogChild(main);
+            SelectSettings(settings, "SettingsAssistants");
+            Observe("settings/assistants-enabled", settings);
+            PressDialog(settings, "McpRules");
+            InspectChild(settings, "assistant/rules");
+            PressDialog(settings, "McpConnections");
+            var aliases = DialogChild(settings);
+            Observe("assistant/connections", aliases);
+            var list = DialogControl<ListBox>(aliases, "McpConnectionList");
+            var alias = DialogControl<TextBox>(aliases, "McpAlias");
+            list.SelectedIndex = 0;
+            alias.Text = "Example";
+            list.SelectedIndex = 1;
+            alias.Text = "Example";
+            PressDialog(aliases, "McpAliasesDone");
+            InspectChild(aliases, "assistant/duplicate-alias");
+            aliases.Close();
+            settings.Close();
+        }
+        finally
+        {
+            assistant.Apply(McpSettings.Off);
+            assistant.Resume();
+        }
+    }
+
     private async Task SyncScreens(WindowTests.Desktop desktop)
     {
         var main = desktop.Main;
         PressDialog(main, "Settings");
         var settings = DialogChild(main);
+        SelectSettings(settings, "SettingsGeneral");
         Observe("settings", settings);
         PressDialog(settings, "Security");
         InspectChild(settings, "settings/security");
+        SelectSettings(settings, "SettingsSync");
+        Observe("settings/sync", settings);
         main.SelectBackupPath = _ => Task.FromResult<string?>(Path.Combine(desktop.Folder, "example.json"));
         PressDialog(settings, "Export");
         InspectChild(settings, "settings/backup");
@@ -210,6 +277,7 @@ public sealed partial class LocaleUiTests
         {
             PressDialog(main, "Settings");
             settings = DialogChild(main);
+            SelectSettings(settings, "SettingsSync");
             Observe("sync/linked", settings);
             PressDialog(settings, "RecoverLinked");
             InspectChild(settings, "sync/linked-recovery");

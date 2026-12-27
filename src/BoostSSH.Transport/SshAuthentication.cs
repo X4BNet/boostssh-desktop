@@ -5,7 +5,7 @@ namespace BoostSSH.Transport;
 
 public sealed partial class SshShell
 {
-    private async Task AuthenticateAsync(SshOptions options, ISshPrompts prompts, CancellationToken token)
+    private async Task AuthenticateAsync(SshOptions options, ISshPrompts prompts, SshHostKey hostKey, CancellationToken token)
     {
         int result = await AuthAsync(() => ssh_userauth_none(session, 0), token);
         bool useKey = options.LoginAgent != null || options.PrivateKey != null || options.PrivateKeyPath != null;
@@ -18,7 +18,7 @@ public sealed partial class SshShell
             {
                 attempted |= PublicKey;
                 result = options.LoginAgent is { } agent
-                    ? await AuthenticateAgentAsync(agent, options.Username, token)
+                    ? await AuthenticateAgentAsync(agent, options.Username, hostKey.Base64, token)
                     : await AuthenticateKeyAsync(options, prompts, token);
             }
             else if ((!useKey || result == AuthPartial) && (offered & Password) != 0)

@@ -4,6 +4,12 @@ On [Linux](linux.md) and [Windows](Windows.md), you can [forward keys to a remot
 
 The broker keeps saved private keys. When you use an external agent, that agent keeps its own keys. Clients can list public keys and ask for signatures. **A client that can sign can act as you** wherever the key is accepted. The agent cannot verify the destination of a signing request. Give each client the smallest set of keys it needs.
 
+## Saved-key logins in BoostSSH
+
+Connections opened in BoostSSH use the selected identity through the credential broker. The Windows, WSL and forwarding settings below control access for additional clients.
+
+BoostSSH supports both ordinary public-key authentication and [OpenSSH host-bound public-key authentication](https://github.com/openssh/openssh-portable/blob/master/PROTOCOL). For a host-bound login, the worker and broker each verify that the signing request contains the server host key approved for that connection. The username, selected public key, signature algorithm and single-use authorization are also checked. A synced identity can use either authentication form without changing its saved key.
+
 ## Set up Windows PowerShell
 
 1. In **Manage… → Identities**, select an identity with a private key. To add one, enter a name and username, choose **Import key…**, enter the **Key passphrase** if encrypted, then **Save**.

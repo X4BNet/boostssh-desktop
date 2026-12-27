@@ -17,11 +17,11 @@ internal static class Editors
         return Across(label, field, "96,*");
     }
 
-    private static WrapPanel SaveButtons(Window owner, string id, Action save, params Button[] other)
+    private static WrapPanel SaveButtons(Window owner, string id, Action save, bool defaultSave, params Button[] other)
     {
         var saveButton = Action(Strings.Get("Save"), id, save, true);
         var cancel = Action(Strings.Get("Cancel"), "Cancel", owner.Close);
-        saveButton.IsDefault = true;
+        saveButton.IsDefault = defaultSave;
         cancel.IsCancel = true;
         return Actions([.. other, saveButton, cancel]);
     }
@@ -36,8 +36,8 @@ internal static class Editors
         return value.Text.Trim();
     }
 
-    public static async Task Profile(Window owner, Account account, SyncedConnection? p, bool duplicateProfile = false,
-        ProfileSection section = ProfileSection.Connection, bool quick = false)
+    public static async Task<bool> Profile(Window owner, Account account, SyncedConnection? p, bool duplicateProfile = false,
+        ProfileSection section = ProfileSection.Connection, bool quick = false, McpDraft? proposal = null)
     {
         var source = account.State;
         // A sync checkpoint can land while the launcher still shows an older row.
@@ -77,6 +77,14 @@ internal static class Editors
             1 + hops.FindIndex(c => c.Id == p?.ViaId));
         var originalGroup = source.Groups.FirstOrDefault(g => g.Id == p?.GroupId);
         var group = Field("Group (optional)", "Group", originalGroup?.Name);
+        if (proposal != null)
+        {
+            proposal.Describe(body);
+            if (p != null)
+                body.Children.Add(Label($"Current name: {p.DisplayName()} · Group: {originalGroup?.Name ?? "None"}"));
+            name.Text = proposal.Request.Name;
+            if (proposal.Request.Group != null) group.Text = proposal.Request.Group;
+        }
         var forwards = new SavedForwards(source, p?.Id);
         var ports = Action("Local forwards…", "SavedPorts", () => forwards.Edit(dialog));
         ForwardChoice? forwarding = null;
@@ -142,6 +150,7 @@ internal static class Editors
         }) body.Children.Add(control);
         async void Save(bool duplicate)
         {
+            if (proposal?.Cancelled.IsCancellationRequested == true) return;
             Control invalid = host;
             try
             {
@@ -188,7 +197,7 @@ internal static class Editors
                     }
                     catch (Exception e) { await Warn(dialog, "The connection was saved. Forwarding was not updated. " + e.Message); }
                 }
-                dialog.Close();
+                dialog.Close(true);
             }
             catch (Exception e)
             {
@@ -197,14 +206,14 @@ internal static class Editors
             }
         }
         Button[] other = p != null && !duplicateProfile ? [Action(Strings.Get("Save as copy"), "Duplicate", () => Save(true))] : [];
-        body.Children.Add(SaveButtons(dialog, "SaveProfile", () => Save(duplicateProfile), other));
+        body.Children.Add(SaveButtons(dialog, "SaveProfile", () => Save(duplicateProfile), proposal == null, other));
         dialog.Opened += (_, _) =>
         {
             if (section == ProfileSection.Group) { group.Focus(); group.SelectAll(); }
             else if (section == ProfileSection.LocalForwards && ports.IsVisible) forwards.Edit(dialog);
             else name.Focus();
         };
-        await dialog.ShowDialog(owner);
+        return await ShowModal<bool>(dialog, owner, proposal?.Cancelled ?? default);
     }
 
     internal static async Task<string> ReadPrivateKey(string path)
@@ -299,13 +308,15 @@ internal static class Editors
             Labeled(Strings.Get("Username"), user), Labeled(Strings.Get("Password"), password), clearPassword,
             Section(Strings.Get("Private key")), Labeled(Strings.Get("Key file"), new StackPanel { Spacing = 8, Children = { file, keyActions } }, file),
             Labeled(Strings.Get("Passphrase"), phrase), clearPhrase, note,
-            SaveButtons(dialog, "SaveIdentity", () => Save(false), copyIdentity)
+            SaveButtons(dialog, "SaveIdentity", () => Save(false), true, copyIdentity)
         }) body.Children.Add(c);
         dialog.Opened += (_, _) => name.Focus();
         await dialog.ShowDialog(owner);
     }
 
-    public static async void Snippets(Window owner, App app)
+    public static async void Snippets(Window owner, App app) => await Snippets(owner, app, null);
+
+    internal static async Task<bool> Snippets(Window owner, App app, McpDraft? proposal)
     {
         var account = app.Account;
         var state = account.State;
@@ -325,7 +336,13 @@ internal static class Editors
             name.Text = selected?.Name;
             text.Text = selected?.Content;
         };
-        body.Children.Add(Labeled(Strings.Get("Snippet"), select));
+        if (proposal == null) body.Children.Add(Labeled(Strings.Get("Snippet"), select));
+        else
+        {
+            proposal.Describe(body);
+            name.Text = proposal.Request.Name;
+            text.Text = proposal.Request.Text;
+        }
         body.Children.Add(Labeled(Strings.Get("Name"), name));
         var commandsLabel = Section(Strings.Get("Shell commands"));
         AutomationProperties.SetLabeledBy(text, commandsLabel);
@@ -347,9 +364,10 @@ internal static class Editors
         });
         test.IsEnabled = false;
         choices.SelectionChanged += (_, _) => test.IsEnabled = choices.SelectedIndex > 0;
-        body.Children.Add(Labeled(Strings.Get("Test on"), Across(choices, test), choices));
+        if (proposal == null) body.Children.Add(Labeled(Strings.Get("Test on"), Across(choices, test), choices));
         body.Children.Add(SaveButtons(dialog, "SaveSnippet", async () =>
         {
+            if (proposal?.Cancelled.IsCancellationRequested == true) return;
             try
             {
                 string title = Required(name, "a name");
@@ -361,15 +379,42 @@ internal static class Editors
                     s.Upsert(new SyncedSnippet(latest?.Id ?? Guid.NewGuid().ToString(),
                         title, text.Text ?? "", latest?.Count ?? 0));
                 });
-                dialog.Close();
+                dialog.Close(true);
             }
             catch (Exception e)
             {
                 await Warn(dialog, e.Message);
                 if (e is FormatException) name.Focus();
             }
-        }));
+        }, proposal == null));
         dialog.Opened += (_, _) => name.Focus();
-        await dialog.ShowDialog(owner);
+        return await ShowModal<bool>(dialog, owner, proposal?.Cancelled ?? default);
+    }
+
+    internal static async Task<bool> NewGroup(Window owner, Account account, McpDraft proposal)
+    {
+        var source = account.State;
+        var dialog = Panel("New group", out var body);
+        proposal.Describe(body);
+        var name = Field("Name", "GroupName", proposal.Request.Name);
+        body.Children.Add(Labeled("Name", name));
+        body.Children.Add(SaveButtons(dialog, "SaveGroup", async () =>
+        {
+            if (proposal.Cancelled.IsCancellationRequested) return;
+            try
+            {
+                var title = Required(name, "a group name");
+                account.Edit(s =>
+                {
+                    var guard = new EditGuard(source, s);
+                    guard.Vault();
+                    guard.Group(title, null);
+                });
+                dialog.Close(true);
+            }
+            catch (Exception e) { await Warn(dialog, e.Message); }
+        }, false));
+        dialog.Opened += (_, _) => name.Focus();
+        return await ShowModal<bool>(dialog, owner, proposal.Cancelled);
     }
 }
