@@ -347,6 +347,9 @@ public sealed class EngineSessionTests
             Task.FromResult(profile.Selected with { Token = "rejected." + payload + ".fixture" }));
         var error = await Assert.ThrowsAsync<InvalidDataException>(() => rejected.Exchange(Request("list"), Stop));
         Assert.Contains("refresh OpenID", error.Message);
+        rejected.Dispose();
+        session.Dispose();
+        Assert.Empty(Directory.EnumerateDirectories(folder.Root, "run-*"));
     }
 
     [Fact]

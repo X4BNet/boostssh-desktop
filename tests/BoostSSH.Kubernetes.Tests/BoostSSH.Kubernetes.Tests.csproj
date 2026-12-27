@@ -3,6 +3,7 @@
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
     <OutputType>Exe</OutputType>
+    <StartupObject>BoostSSH.Kubernetes.Tests.WizardProfileProcess</StartupObject>
     <DefaultItemExcludes>$(DefaultItemExcludes);EngineFixture/**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>

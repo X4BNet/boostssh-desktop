@@ -125,7 +125,10 @@ public sealed class ClusterSetupTests
     }
 
     [Fact]
-    public async Task ProtectedCredentialsDoNotCrossTheUiOrOutliveTheWindow()
+    public Task ProtectedCredentialsDoNotCrossTheUiOrOutliveTheWindow() =>
+        WizardProfileProcess.Check(CheckProtectionLifetime);
+
+    internal static async Task CheckProtectionLifetime(CancellationToken ct)
     {
         using var tmp = new TestFolder();
         var profiles = new KubeProfiles(tmp.Root);
@@ -139,7 +142,6 @@ public sealed class ClusterSetupTests
         var stored = Assert.Single(disk.Load());
         Assert.NotNull(stored.Protection);
         Assert.Null(stored.Selected.Token);
-        var ct = TestContext.Current.CancellationToken;
         Assert.Equal("fixture-token", (await profiles.ResolveCredentialsAsync(stored, ct)).Selected.Token);
         profiles.Close();
         Assert.True(Assert.Single(profiles.List()).Locked);

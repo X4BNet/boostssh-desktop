@@ -13,7 +13,7 @@ namespace BoostSSH.Kubernetes.Tests;
 [Collection(typeof(ClusterProtectionCollection))]
 public sealed class ClusterWizardTests
 {
-    private const string Multiple = """
+    internal const string Multiple = """
         clusters: [{name: a, cluster: {server: 'https://api.example.invalid'}}]
         users:
         - {name: ok, user: {token: fixture}}
@@ -237,11 +237,7 @@ public sealed class ClusterWizardTests
     [AvaloniaFact]
     public async Task ApplyingOrRemovingProtectionRequiresExplicitInteraction()
     {
-        using var tmp = new TestFolder();
-        var store = new KubeProfiles(tmp.Root);
-        var config = Multiple.Replace("exec: {command: ignored}", "token: ok");
-        var view = store.Import(Encoding.UTF8.GetBytes(config));
-        store.Save(new(view.Id, view.Name, view.Context, view.Namespace, view.Pin));
+        using var store = new WizardProfileProcess();
         var window = new KubernetesWindow(store);
         try
         {

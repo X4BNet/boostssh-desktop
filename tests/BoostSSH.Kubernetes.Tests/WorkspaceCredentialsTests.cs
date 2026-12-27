@@ -99,7 +99,10 @@ public sealed class WorkspaceCredentialsTests
     }
 
     [Fact]
-    public void PassphraseCanOnlyBeRemovedOrChangedAfterUnlockingTheSameTarget()
+    public Task PassphraseCanOnlyBeRemovedOrChangedAfterUnlockingTheSameTarget() =>
+        WizardProfileProcess.Check(CheckPassphraseChanges);
+
+    internal static Task CheckPassphraseChanges(CancellationToken token)
     {
         using var tmp = new TestFolder();
         var profiles = new KubeProfiles(tmp.Root);
@@ -123,14 +126,17 @@ public sealed class WorkspaceCredentialsTests
         profiles.Close();
         Assert.False(Assert.Single(profiles.List()).Locked);
         Assert.Equal("sample", Assert.Single(new LocalProfiles(tmp.Root).Load()).Selected.Token);
+        return Task.CompletedTask;
     }
 
     [Fact]
-    public async Task ConcurrentEditorsDoNotSharePassphrasesOrUnlockedKeys()
+    public Task ConcurrentEditorsDoNotSharePassphrasesOrUnlockedKeys() =>
+        WizardProfileProcess.Check(CheckConcurrentEditors);
+
+    internal static async Task CheckConcurrentEditors(CancellationToken ct)
     {
         using var first = new TestFolder();
         using var second = new TestFolder();
-        var ct = TestContext.Current.CancellationToken;
         async Task Exercise(string root, string password)
         {
             var source = new KubeProfiles(root);

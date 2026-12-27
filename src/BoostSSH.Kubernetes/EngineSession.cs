@@ -106,10 +106,7 @@ internal sealed partial class EngineSession : IDisposable
             if (session != null) session.Dispose();
             else
             {
-                if (child != null)
-                {
-                    try { if (!child.HasExited) child.Kill(true); } finally { child.Dispose(); }
-                }
+                if (child != null) StopProcess(child);
                 folder.Dispose();
             }
             throw;
@@ -290,6 +287,21 @@ internal sealed partial class EngineSession : IDisposable
         return new("ok");
     }
 
+    private static void StopProcess(Process child)
+    {
+        try
+        {
+            if (child.HasExited) return;
+            child.Kill(entireProcessTree: true);
+            // Kill is asynchronous. On Windows the engine still holds its
+            // working directory open until termination actually completes.
+            child.WaitForExit(5000);
+        }
+        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception
+            or NotSupportedException or AggregateException) { /* The process may have exited concurrently. */ }
+        finally { child.Dispose(); }
+    }
+
     public void Dispose()
     {
         if (Interlocked.Exchange(ref stopped, 1) != 0) return;
@@ -300,9 +312,7 @@ internal sealed partial class EngineSession : IDisposable
             pending.Open = false;
             pending.Queue.Writer.TryComplete();
         }
-        try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
-        catch (Exception) { }
-        process.Dispose();
+        StopProcess(process);
         route?.Dispose();
         try { folder.Dispose(); } catch (IOException) { }
         closed.Dispose();
