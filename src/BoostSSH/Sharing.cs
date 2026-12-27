@@ -1,5 +1,6 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Media;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using BoostSSH.Sync;
@@ -15,7 +16,7 @@ internal sealed partial class Launcher
         var dialog = Panel("Shared collections", out var body, 535);
         var collections = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch }.Id("Collection");
         var sessions = new ListBox { Height = 148 }.Id("SharedConnections");
-        AutomationProperties.SetName(sessions, "Shared connections");
+        AutomationProperties.SetName(sessions, Strings.Get("Shared connections"));
         var empty = Label("Create or join a collection to see shared connections.", 13);
         empty.Classes.Add("muted");
         empty.HorizontalAlignment = HorizontalAlignment.Center;
@@ -37,10 +38,10 @@ internal sealed partial class Launcher
         refresh = Action("Refresh", "Load", () => _ = Run(async () => Display(await Read(Target().Id))));
         leave = Action("Leave…", "Leave", () => _ = Run(Leave));
         leave.Classes.Add("danger");
-        open = Action("Open", "OpenShared", () => _ = Run(Open), true);
+        open = Action(Strings.Get("Open"), "OpenShared", () => _ = Run(Open), true);
         open.IsEnabled = false;
         publish = Action("Review and publish…", "Publish", () => _ = Run(Publish));
-        var close = Action("Close", "Close", dialog.Close);
+        var close = Action(Strings.Get("Close"), "Close", dialog.Close);
         close.IsCancel = true;
 
         void UpdateActions()
@@ -137,9 +138,11 @@ internal sealed partial class Launcher
             var confirm = Panel("Save the collection recovery code", out var content);
             var field = Field("", "CollectionKey", code);
             field.IsReadOnly = true;
+            field.FlowDirection = FlowDirection.LeftToRight;
+            field.TextWrapping = TextWrapping.Wrap;
             var caption = Section("Collection recovery code");
             AutomationProperties.SetLabeledBy(field, caption);
-            var cancel = Action("Cancel", "Cancel", confirm.Close);
+            var cancel = Action(Strings.Get("Cancel"), "Cancel", confirm.Close);
             cancel.IsCancel = true;
             content.Children.Add(caption);
             content.Children.Add(field);
@@ -177,7 +180,7 @@ internal sealed partial class Launcher
             var identity = fresh.Identities.FirstOrDefault(i => i.Id == profile.IdentityId);
             if (profile.Username.Length == 0)
             {
-                var name = await Ask(dialog, "SSH login", "Username");
+                var name = await Ask(dialog, Strings.Get("SSH login"), Strings.Get("Username"));
                 if (string.IsNullOrWhiteSpace(name)) return;
                 profile = profile with { Username = name };
             }
@@ -206,7 +209,7 @@ internal sealed partial class Launcher
         };
         sessions.SelectionChanged += (_, _) => UpdateActions();
         published.SelectionChanged += (_, _) => UpdateActions();
-        body.Children.Add(Across(Section("Shared connections"), Row(
+        body.Children.Add(Across(Section(Strings.Get("Shared connections")), Row(
             Action("Create…", "NewCollection", () => _ = Run(Create)),
             Action("Join…", "Join", () => _ = Run(Join)), leave)));
         body.Children.Add(Editors.Labeled("Collection", Across(collections, refresh), collections));
@@ -227,7 +230,7 @@ internal sealed partial class Launcher
         body.Children.Add(Across(status, Row(keys, open)));
         body.Children.Add(Section("Share a personal connection"));
         body.Children.Add(publishHint);
-        body.Children.Add(Editors.Labeled("Connection", published));
+        body.Children.Add(Editors.Labeled(Strings.Get("Connection"), published));
         body.Children.Add(attach);
         body.Children.Add(Actions(publish, close));
         RefreshTeams();

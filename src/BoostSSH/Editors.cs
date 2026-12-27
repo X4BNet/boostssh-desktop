@@ -1,5 +1,6 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Media;
 using Avalonia.Layout;
 using Avalonia.Platform.Storage;
 using BoostSSH.Sync;
@@ -18,8 +19,8 @@ internal static class Editors
 
     private static WrapPanel SaveButtons(Window owner, string id, Action save, bool defaultSave, params Button[] other)
     {
-        var saveButton = Action("Save", id, save, true);
-        var cancel = Action("Cancel", "Cancel", owner.Close);
+        var saveButton = Action(Strings.Get("Save"), id, save, true);
+        var cancel = Action(Strings.Get("Cancel"), "Cancel", owner.Close);
         saveButton.IsDefault = defaultSave;
         cancel.IsCancel = true;
         return Actions([.. other, saveButton, cancel]);
@@ -44,29 +45,30 @@ internal static class Editors
         if (p != null && !quick)
             p = source.Connections.FirstOrDefault(c => c.Id == p.Id)
                 ?? throw new InvalidOperationException("This connection was removed before the editor opened.");
-        var title = duplicateProfile ? "Duplicate connection" : p == null ? "New connection" : "Save connection";
-        var dialog = Panel(title, out var body, 510);
+        var title = duplicateProfile ? "Duplicate connection" : p == null ? Strings.Get("New connection") : Strings.Get("Save connection");
+        var dialog = Panel(title, out var body, 510).Id("ProfileDialog");
         var name = Field("Optional · uses the host", "ProfileName", duplicateProfile ? p!.DisplayName() + " copy" : p?.Name);
-        var host = Field("Host or IP address", "ProfileHost", p?.Host);
+        var host = Field(Strings.Get("Host or IP address"), "ProfileHost", p?.Host);
         var originalIcon = p == null ? new ConnectionIcon() : ConnectionIcon.Read(source, p.Id);
         var icon = originalIcon;
         var preview = new Border { Child = ConnectionIconPicker.Preview(icon) };
-        var iconButton = Action("Icon…", "EditConnectionIcon", async () =>
+        var iconButton = Action(Strings.Get("Icon…"), "EditConnectionIcon", async () =>
         {
             var choice = await ConnectionIconPicker.Open(dialog, name.Text ?? "", host.Text ?? "", icon);
             if (choice == null) return;
             icon = choice;
             preview.Child = ConnectionIconPicker.Preview(icon);
         });
-        AutomationProperties.SetName(iconButton, "Connection icon");
-        iconButton.Content = Row(preview, Label("Icon…"));
-        var port = Field("Port", "Port", (p?.Port ?? 22).ToString());
+        AutomationProperties.SetName(iconButton, Strings.Get("Connection icon"));
+        iconButton.Content = Row(preview, Label(Strings.Get("Icon…")));
+        var port = Field(Strings.Get("Port"), "Port", (p?.Port ?? 22).ToString());
         string[] protocols = ["ssh", "telnet", "local", "mosh"];
-        var protocol = Choices(["SSH", "Telnet", "Local", "Mosh"], "ProfileProtocol", Array.IndexOf(protocols, p?.Protocol ?? "ssh"));
+        var protocol = Choices(["SSH", "Telnet", Strings.Get("Local"), "Mosh"], "ProfileProtocol", Array.IndexOf(protocols, p?.Protocol ?? "ssh"));
         var identities = source.Identities.ToList();
         var identity = Choices(identities.Select(i => i.Name).Prepend("Enter username"),
             "ProfileIdentity", 1 + identities.FindIndex(i => i.Id == p?.IdentityId));
-        var login = Field("Username", "Username", p?.Username);
+        var login = Field(Strings.Get("Username"), "Username", p?.Username);
+        host.FlowDirection = port.FlowDirection = login.FlowDirection = FlowDirection.LeftToRight;
         var snippets = source.Snippets.ToList();
         var startup = Choices(snippets.Select(s => s.Name).Prepend("No startup snippet"),
             "ProfileSnippet", 1 + snippets.FindIndex(x => x.Id == p?.SnippetId));
@@ -110,13 +112,13 @@ internal static class Editors
             }
             catch (Exception e) { await Warn(dialog, e.Message); }
         }
-        var hostCaption = Label("Host");
-        var portCaption = Label("Port");
+        var hostCaption = Label(Strings.Get("Host"));
+        var portCaption = Label(Strings.Get("Port"));
         AutomationProperties.SetLabeledBy(host, hostCaption);
         AutomationProperties.SetLabeledBy(port, portCaption);
         var portRow = Across(portCaption, port, "Auto,72");
-        var identityRow = Labeled("Identity", identity);
-        var loginRow = Labeled("Username", login);
+        var identityRow = Labeled(Strings.Get("Identity"), identity);
+        var loginRow = Labeled(Strings.Get("Username"), login);
         var routeRow = Labeled("SSH route", jump);
         void UpdateFields()
         {
@@ -128,8 +130,8 @@ internal static class Editors
             identityRow.IsVisible = ssh && identities.Count != 0;
             loginRow.IsVisible = ssh && identity.SelectedIndex == 0;
             routeRow.IsVisible = ssh && hops.Count != 0;
-            hostCaption.Text = shell ? "Shell" : "Host";
-            host.PlaceholderText = shell ? Launcher.ShellHint : ssh ? "sam@build.example or host" : "Host or IP address";
+            hostCaption.Text = shell ? "Shell" : Strings.Get("Host");
+            host.PlaceholderText = shell ? Launcher.ShellHint : ssh ? "sam@build.example or host" : Strings.Get("Host or IP address");
         }
         identity.SelectionChanged += (_, _) => UpdateFields();
         protocol.SelectionChanged += (_, _) =>
@@ -140,11 +142,11 @@ internal static class Editors
         UpdateFields();
         foreach (var control in new Control[]
         {
-            Section("Connection"),
-            Labeled("Name", Across(name, iconButton), name),
-            Labeled("Protocol", Across(protocol, portRow), protocol),
+            Section(Strings.Get("Connection")),
+            Labeled(Strings.Get("Name"), Across(name, iconButton), name),
+            Labeled(Strings.Get("Protocol"), Across(protocol, portRow), protocol),
             Across(hostCaption, host, "96,*"), identityRow, loginRow, routeRow,
-            Section("Options"), Labeled("Group", group), Labeled("Startup", startup), Row(ports, agent)
+            Section(Strings.Get("Options")), Labeled(Strings.Get("Group"), group), Labeled(Strings.Get("Startup"), startup), Row(ports, agent)
         }) body.Children.Add(control);
         async void Save(bool duplicate)
         {
@@ -203,7 +205,7 @@ internal static class Editors
                 if (e is FormatException) invalid.Focus();
             }
         }
-        Button[] other = p != null && !duplicateProfile ? [Action("Save as copy", "Duplicate", () => Save(true))] : [];
+        Button[] other = p != null && !duplicateProfile ? [Action(Strings.Get("Save as copy"), "Duplicate", () => Save(true))] : [];
         body.Children.Add(SaveButtons(dialog, "SaveProfile", () => Save(duplicateProfile), proposal == null, other));
         dialog.Opened += (_, _) =>
         {
@@ -224,22 +226,25 @@ internal static class Editors
 
     public static async void Identities(Window owner, Account account)
     {
-        var dialog = Panel("Identities", out var body, 485);
+        var dialog = Panel(Strings.Get("Identities"), out var body, 485);
         var state = account.State;
         var all = state.Identities.ToList();
         var select = Choices(all.Select(i => i.Name).Prepend("New identity"), "Identity", 0);
-        var name = Field("Name", "IdentityName");
-        var user = Field("Username", "User");
+        var name = Field(Strings.Get("Name"), "IdentityName");
+        var user = Field(Strings.Get("Username"), "User");
+        user.FlowDirection = FlowDirection.LeftToRight;
         var password = Field("Password (optional)", "Password", secret: true);
         var phrase = Field("Key passphrase", "Passphrase", secret: true);
+        AutomationProperties.SetName(password, Strings.Get("Password"));
+        AutomationProperties.SetName(phrase, Strings.Get("Passphrase"));
         var clearPassword = Ui.Check("Remove saved password", "RemovePassword", false);
         var clearPhrase = Ui.Check("Remove saved passphrase", "RemovePhrase", false);
         clearPassword.IsVisible = clearPhrase.IsVisible = false;
-        var file = Label("No key", 13);
+        var file = Label(Strings.Get("No key"), 13);
         file.Classes.Add("muted");
         string key = "";
         SyncedIdentity? selected = null;
-        var copyIdentity = Action("Save as copy", "CopyIdentity", () => Save(true));
+        var copyIdentity = Action(Strings.Get("Save as copy"), "CopyIdentity", () => Save(true));
         copyIdentity.IsVisible = false;
         select.SelectionChanged += (_, _) =>
         {
@@ -254,9 +259,9 @@ internal static class Editors
             clearPassword.IsVisible = selected?.Password.Length > 0;
             clearPhrase.IsVisible = selected?.Passphrase.Length > 0;
             key = selected?.PrivateKey ?? "";
-            file.Text = key.Length == 0 ? "No key" : "Saved private key";
+            file.Text = key.Length == 0 ? Strings.Get("No key") : "Saved private key";
         };
-        var import = Action("Import key…", "ImportKey", async () =>
+        var import = Action(Strings.Get("Import key…"), "ImportKey", async () =>
         {
             try
             {
@@ -292,17 +297,17 @@ internal static class Editors
                 if (e is FormatException) (string.IsNullOrWhiteSpace(name.Text) ? name : user).Focus();
             }
         }
-        var clear = Action("Clear key", "ClearKey", () => { key = ""; file.Text = "No key"; phrase.Text = ""; clearPhrase.IsChecked = true; });
+        var clear = Action(Strings.Get("Clear key"), "ClearKey", () => { key = ""; file.Text = Strings.Get("No key"); phrase.Text = ""; clearPhrase.IsChecked = true; });
         var keyActions = Actions(import, clear);
         keyActions.HorizontalAlignment = HorizontalAlignment.Left;
         var note = Label("Saved credentials are protected for your user account and included in personal encrypted sync.", 13);
         note.Classes.Add("muted");
         foreach (Control c in new Control[]
         {
-            Section("Sign-in details"), Labeled("Identity", select), Labeled("Name", name),
-            Labeled("Username", user), Labeled("Password", password), clearPassword,
-            Section("Private key"), Labeled("Key file", new StackPanel { Spacing = 8, Children = { file, keyActions } }, file),
-            Labeled("Passphrase", phrase), clearPhrase, note,
+            Section("Sign-in details"), Labeled(Strings.Get("Identity"), select), Labeled(Strings.Get("Name"), name),
+            Labeled(Strings.Get("Username"), user), Labeled(Strings.Get("Password"), password), clearPassword,
+            Section(Strings.Get("Private key")), Labeled(Strings.Get("Key file"), new StackPanel { Spacing = 8, Children = { file, keyActions } }, file),
+            Labeled(Strings.Get("Passphrase"), phrase), clearPhrase, note,
             SaveButtons(dialog, "SaveIdentity", () => Save(false), true, copyIdentity)
         }) body.Children.Add(c);
         dialog.Opened += (_, _) => name.Focus();
@@ -316,13 +321,14 @@ internal static class Editors
         var account = app.Account;
         var state = account.State;
         var all = state.Snippets.ToList();
-        var dialog = Panel("Snippets", out var body, 535, resizable: true);
+        var dialog = Panel(Strings.Get("Snippets"), out var body, 535, resizable: true);
         var select = Choices(all.Select(i => i.Name).Prepend("New snippet"), "Snippet", 0);
-        var name = Field("Name", "SnippetName");
-        var text = Field("Shell commands", "Commands");
+        var name = Field(Strings.Get("Name"), "SnippetName");
+        var text = Field(Strings.Get("Shell commands"), "Commands");
         text.AcceptsReturn = text.AcceptsTab = true;
         text.Height = 186;
         text.FontFamily = Ui.Monospace;
+        text.FlowDirection = FlowDirection.LeftToRight;
         SyncedSnippet? selected = null;
         select.SelectionChanged += (_, _) =>
         {
@@ -330,21 +336,21 @@ internal static class Editors
             name.Text = selected?.Name;
             text.Text = selected?.Content;
         };
-        if (proposal == null) body.Children.Add(Labeled("Snippet", select));
+        if (proposal == null) body.Children.Add(Labeled(Strings.Get("Snippet"), select));
         else
         {
             proposal.Describe(body);
             name.Text = proposal.Request.Name;
             text.Text = proposal.Request.Text;
         }
-        body.Children.Add(Labeled("Name", name));
-        var commandsLabel = Section("Shell commands");
+        body.Children.Add(Labeled(Strings.Get("Name"), name));
+        var commandsLabel = Section(Strings.Get("Shell commands"));
         AutomationProperties.SetLabeledBy(text, commandsLabel);
         body.Children.Add(commandsLabel);
         body.Children.Add(text);
         var hosts = state.Connections.Where(x => x.Protocol is "ssh" or "local").ToList();
         var choices = Choices(hosts.Select(x => x.DisplayName()).Prepend("Test in a new session…"), "TestTarget", 0);
-        var test = Action("Test", "TestSnippet", async () =>
+        var test = Action(Strings.Get("Test"), "TestSnippet", async () =>
         {
             try
             {
@@ -358,7 +364,7 @@ internal static class Editors
         });
         test.IsEnabled = false;
         choices.SelectionChanged += (_, _) => test.IsEnabled = choices.SelectedIndex > 0;
-        if (proposal == null) body.Children.Add(Labeled("Test on", Across(choices, test), choices));
+        if (proposal == null) body.Children.Add(Labeled(Strings.Get("Test on"), Across(choices, test), choices));
         body.Children.Add(SaveButtons(dialog, "SaveSnippet", async () =>
         {
             if (proposal?.Cancelled.IsCancellationRequested == true) return;

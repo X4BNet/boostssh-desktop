@@ -18,6 +18,8 @@
     <EmbeddedResource Condition="'$(BoostSshDesktopClientResource)' != ''"
                       Include="$(BoostSshDesktopClientResource)" LogicalName="BoostSSH.GoogleDesktop"
                       WithCulture="false" />
+    <EmbeddedResource Include="../../localization/active/*.json" WithCulture="false"
+                      LogicalName="BoostSSH.Locales.%(Filename)%(Extension)" />
     <!-- The checkout contains everything needed for offline icons and emoji search. -->
     <EmbeddedResource Include="../../assets/emoji-search/*" WithCulture="false"
                       LogicalName="BoostSSH.EmojiSearch.%(Filename)%(Extension)" />

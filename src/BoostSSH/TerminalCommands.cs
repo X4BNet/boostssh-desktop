@@ -53,6 +53,7 @@ internal sealed partial class SessionWindow
         BuildTabBar();
         DockPanel.SetDock(tabBar, Dock.Top);
         root.Children.Add(tabBar);
+        destination.FlowDirection = FlowDirection.LeftToRight;
         void FitFooter() => state.MaxWidth = Math.Max(175, Bounds.Width * .6);
         FitFooter();
         SizeChanged += (_, _) => FitFooter();
@@ -89,7 +90,7 @@ internal sealed partial class SessionWindow
         UpdateConnectionLog(session);
         destination.Text = session.Destination;
         string protocol = session.Address?.Protocol == "Local" ? "Local · " : "";
-        string status = session.Message.Length == 0 ? "Connected" : session.Message;
+        string status = session.Message.Length == 0 ? Strings.Get("Connected") : session.Message;
         state.Text = protocol + status;
         ToolTip.SetTip(destination, destination.Text);
         ToolTip.SetTip(state, state.Text);
@@ -119,7 +120,7 @@ internal sealed partial class SessionWindow
             return item;
         }
 
-        var copy = Command("Copy", "Copy", async () =>
+        var copy = Command(Strings.Get("Copy"), "Copy", async () =>
         {
             try { await session.View.CopyAsync(); }
             catch (Exception ex) { await Warn(this, ex.Message); }
@@ -140,19 +141,19 @@ internal sealed partial class SessionWindow
             share.IsEnabled = copy.IsEnabled;
             menu.Items.Add(share);
         }
-        menu.Items.Add(Command("Select all", "SelectAll", session.View.SelectAll, "Ctrl+Shift+A"));
+        menu.Items.Add(Command(Strings.Get("Select all"), "SelectAll", session.View.SelectAll, "Ctrl+Shift+A"));
         menu.Items.Add(new Separator());
-        menu.Items.Add(Command("Paste", "Paste", Paste, "Ctrl+Shift+V", needsShell: true));
-        menu.Items.Add(Command("Run snippet…", "RunSnippet", ChooseSnippet, needsShell: true));
+        menu.Items.Add(Command(Strings.Get("Paste"), "Paste", Paste, "Ctrl+Shift+V", needsShell: true));
+        menu.Items.Add(Command(Strings.Get("Run snippet…"), "RunSnippet", ChooseSnippet, needsShell: true));
         if (session.Address is null or { Protocol: "SSH" })
         {
             menu.Items.Add(new Separator());
-            menu.Items.Add(Command("Files", "Files", () => FileActions.Browse(session), needsShell: true));
-            menu.Items.Add(Command("Ports…", "Ports", () => FileActions.Forward(session), needsShell: true));
+            menu.Items.Add(Command(Strings.Get("Files"), "Files", () => FileActions.Browse(session), needsShell: true));
+            menu.Items.Add(Command(Strings.Get("Ports…"), "Ports", () => FileActions.Forward(session), needsShell: true));
         }
         menu.Items.Add(new Separator());
-        if (tabs.Count > 1) menu.Items.Add(Command("Detach", "Detach", Detach, "Ctrl+Shift+D"));
-        var move = new MenuItem { Header = "Move to window" }.Id("MoveTab");
+        if (tabs.Count > 1) menu.Items.Add(Command(Strings.Get("Detach"), "Detach", Detach, "Ctrl+Shift+D"));
+        var move = new MenuItem { Header = Strings.Get("Move to window") }.Id("MoveTab");
         foreach (var target in app.Windows.Values)
         {
             if (target == this || target.active == null || target.asking || target.OwnedWindows.Count != 0) continue;
@@ -165,7 +166,7 @@ internal sealed partial class SessionWindow
         }
         move.IsEnabled = move.Items.Count != 0;
         menu.Items.Add(move);
-        menu.Items.Add(Command("Close session", "CloseTab", () => _ = CloseSessions([session]), "Ctrl+Shift+W"));
+        menu.Items.Add(Command(Strings.Get("Close session"), "CloseTab", () => _ = CloseSessions([session]), "Ctrl+Shift+W"));
         ContextMenu = menu;
         menu.Closed += (_, _) =>
         {
@@ -189,7 +190,7 @@ internal sealed partial class SessionWindow
         var snippets = app.Account.State.Snippets.OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
         if (snippets.Length == 0) { Editors.Snippets(this, app); return; }
 
-        var dialog = Panel("Run snippet", out var body, 510, resizable: true);
+        var dialog = Panel(Strings.Get("Run snippet"), out var body, 510, resizable: true);
         body.Children.Add(Label($"Review the commands before sending them to {session.Destination}."));
         var choices = new ComboBox
         {
@@ -197,12 +198,13 @@ internal sealed partial class SessionWindow
             HorizontalAlignment = HorizontalAlignment.Stretch
         }.Id("RunSnippetChoice");
         var preview = Field("No commands", "RunSnippetPreview");
+        preview.FlowDirection = FlowDirection.LeftToRight;
         preview.IsReadOnly = preview.AcceptsReturn = true;
         preview.TextWrapping = TextWrapping.Wrap;
         preview.Height = 150;
         preview.FontFamily = session.View.FontFamily;
-        var confirm = Action("Run", "Run", () => dialog.Close(true), true);
-        var cancel = Action("Cancel", "Cancel", dialog.Close);
+        var confirm = Action(Strings.Get("Run"), "Run", () => dialog.Close(true), true);
+        var cancel = Action(Strings.Get("Cancel"), "Cancel", dialog.Close);
         cancel.IsCancel = true;
         void Review()
         {
@@ -211,11 +213,11 @@ internal sealed partial class SessionWindow
         }
         choices.SelectionChanged += (_, _) => Review();
         Review();
-        AutomationProperties.SetName(choices, "Snippet");
-        AutomationProperties.SetName(preview, "Commands");
-        body.Children.Add(Section("Snippet"));
+        AutomationProperties.SetName(choices, Strings.Get("Snippet"));
+        AutomationProperties.SetName(preview, Strings.Get("Commands"));
+        body.Children.Add(Section(Strings.Get("Snippet")));
         body.Children.Add(choices);
-        body.Children.Add(Section("Commands"));
+        body.Children.Add(Section(Strings.Get("Commands")));
         body.Children.Add(preview);
         body.Children.Add(Actions(confirm, cancel));
         dialog.Opened += (_, _) => choices.Focus();

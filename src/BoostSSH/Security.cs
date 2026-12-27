@@ -80,12 +80,12 @@ internal sealed partial class App
         var gate = Panel("BoostSSH · Locked", out var body, 360);
         gate.ShowInTaskbar = true;
         gate.WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        var heading = Section("Unlock BoostSSH");
+        var heading = Section(Strings.Get("Unlock BoostSSH"));
         var prompt = Field("PIN", "UnlockPin", secret: true);
         AutomationProperties.SetName(prompt, "PIN");
         var info = Label("Enter your PIN to continue.");
         AutomationProperties.SetLiveSetting(info, AutomationLiveSetting.Polite);
-        var submit = Action("Unlock", "Unlock", () =>
+        var submit = Action(Strings.Get("Unlock"), "Unlock", () =>
         {
             if (ValidatePin(prompt.Text ?? "")) wait.TrySetResult();
             else
@@ -127,17 +127,17 @@ internal sealed partial class Launcher
             bool enabled = app.Store.Get<LockCode>("pin") != null;
             if (enabled)
             {
-                var current = await Ask(owner, "App lock", "Current PIN", true);
+                var current = await Ask(owner, Strings.Get("App lock"), "Current PIN", true);
                 if (current == null) return;
                 if (!app.ValidatePin(current)) throw new InvalidOperationException("PIN incorrect or temporarily locked.");
                 var action = await Choose(owner, "App lock", "Update the PIN for this PC?", "Change", "Remove", "Cancel");
                 if (action == "Remove") { app.Store.Remove("pin"); return; }
                 if (action != "Change") return;
             }
-            string? pin = await Ask(owner, "App lock", "Enter a PIN of 4 to 64 digits. BoostSSH will lock on launch and after one minute in the background.", true);
+            string? pin = await Ask(owner, Strings.Get("App lock"), "Enter a PIN of 4 to 64 digits. BoostSSH will lock on launch and after one minute in the background.", true);
             if (pin == null) return;
             var code = LockCode.Create(pin);
-            if (pin != await Ask(owner, "App lock", "Repeat your PIN", true)) throw new FormatException("PINs did not match.");
+            if (pin != await Ask(owner, Strings.Get("App lock"), "Repeat your PIN", true)) throw new FormatException("PINs did not match.");
             app.Store.Set("pin",code);
             await Warn(owner, "App lock enabled on this PC.");
         }

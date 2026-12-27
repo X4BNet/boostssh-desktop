@@ -147,6 +147,7 @@ internal sealed class McpActions(App app)
         var preview = Field("Text to review", "McpPreview", text);
         preview.AcceptsReturn = true;
         preview.FontFamily = Monospace;
+        preview.FlowDirection = Avalonia.Media.FlowDirection.LeftToRight;
         preview.Height = 220;
         preview.TextWrapping = TextWrapping.Wrap;
         return preview;

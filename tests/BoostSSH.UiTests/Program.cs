@@ -84,12 +84,18 @@ int[] Children()
     return ids.ToArray();
 }
 
-Window Find(string name, int? except = null) => Wait(() =>
+Window Find(string name, int? except = null, bool byId = false) => Wait(() =>
 {
     int[] owned = Children();
     foreach (var window in desktop.FindAllChildren())
     {
         if (!window.Properties.ProcessId.TryGetValue(out var p) || p == except || !owned.Contains(p)) continue;
+        if (byId)
+        {
+            if (window.Properties.AutomationId.ValueOrDefault == name) return window.AsWindow();
+            if (window.FindFirstDescendant(name) is { } dialog) return dialog.AsWindow();
+            continue;
+        }
         if (window.Properties.Name.ValueOrDefault?.StartsWith(name, StringComparison.Ordinal) == true) return window.AsWindow();
         var modal = window.FindFirstDescendant(c => c.ByName(name));
         if (modal != null) return modal.AsWindow();
@@ -229,7 +235,7 @@ void CheckTitleBarTabs(Window launcher, Window terminal, int uiPid, Func<string,
     // Use a distinct display name for the same local cmd executable. Selecting
     // the tab and the menu entry must both change this very window's caption.
     Click(launcher, "SaveQuick");
-    var editor = Find("Save connection");
+    var editor = Find("ProfileDialog", byId: true);
     var name = Get(editor, "ProfileName").AsTextBox();
     name.Text = "Build shell";
     Wait(() => name.Text == "Build shell" && Get(editor, "SaveProfile").IsEnabled ? "ok" : null, "local shell profile");
@@ -379,7 +385,7 @@ try
     Wait(() => host.Text == "user@localhost:2222" && Get(main, "SaveQuick").IsEnabled ? "ok" : null,
         "completed quick connection address");
     Click(main, "SaveQuick");
-    var editor = Find("Save connection");
+    var editor = Find("ProfileDialog", byId: true);
     var profileName = Get(editor, "ProfileName").AsTextBox();
     profileName.Text = "Staging";
     Wait(() => profileName.Text == "Staging" && Get(editor, "SaveProfile").IsEnabled ? "ok" : null,
@@ -476,7 +482,7 @@ try
         Console.WriteLine("PASS isolated Google Drive sign-in guidance without a file picker");
     }
     Click(main, "Settings");
-    var settings = Find("Settings");
+    var settings = Find("SettingsDialog", byId: true);
     if (settings.Patterns.Window.IsSupported && settings.Patterns.Window.Pattern.CanMaximize.Value ||
         settings.Patterns.Transform.IsSupported && settings.Patterns.Transform.Pattern.CanResize.Value)
         throw new Exception("Settings must be a fixed-size dialog.");
@@ -502,7 +508,7 @@ try
     {
         Wait(() => Get(main, "Settings").IsEnabled ? "ok" : null, "launcher after tab settings");
         Click(main, "Settings");
-        settings = Find("Settings");
+        settings = Find("SettingsDialog", byId: true);
         if (Get(settings, "CompactTabs").AsCheckBox().IsChecked != true)
             throw new InvalidDataException("Compact tabs setting was not retained.");
         Click(settings, "SaveSettings");

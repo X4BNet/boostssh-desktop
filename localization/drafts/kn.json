@@ -1,0 +1,9 @@
+{
+  "Host": "ಹೋಸ್ಟ್",
+  "Identities": "SSH ಗುರುತುಗಳು",
+  "Local": "ಸ್ಥಳೀಯ",
+  "Port": "ಪೋರ್ಟ್",
+  "Port forwards": "ಪೋರ್ಟ್ ಫಾರ್ವರ್ಡಿಂಗ್",
+  "Snippets": "ಕೋಡ್ ತುಣುಕುಗಳು",
+  "user@host or IP address": "user@host ಅಥವಾ IP ವಿಳಾಸ"
+}

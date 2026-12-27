@@ -1,0 +1,1708 @@
+{
+  "af": {
+    "writtenForm": "Standard Afrikaans",
+    "active": 105,
+    "draft": 3,
+    "note": "MediaWiki confirms terse verbs and login fields. Konsole supports Instellings. Port forwarding and saved SSH identity names still need review.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/af.json",
+      "https://github.com/KDE/konsole/blob/master/po/af/konsole.po"
+    ]
+  },
+  "ak": {
+    "writtenForm": "Twi (Asante)",
+    "active": 0,
+    "draft": 44,
+    "note": "Firefox supports Tare and Pepa. No usable SSH terms or sustained connection wording in Asante.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/master/languages/i18n/ak.json",
+      "https://github.com/mozilla-l10n/firefox-l10n/blob/main/ak/toolkit/toolkit/global/textActions.ftl"
+    ]
+  },
+  "am": {
+    "writtenForm": "Standard Amharic",
+    "active": 89,
+    "draft": 6,
+    "note": "GNOME supports the terminal, font and paste labels, and MediaWiki the password. Specialist forwarding and host labels lack evidence.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/am.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/am.po"
+    ]
+  },
+  "ar": {
+    "writtenForm": "Modern Standard Arabic",
+    "active": 113,
+    "draft": 0,
+    "note": "ConnectBot and Konsole agree on host and user fields. Followed nominal Arabic button labels and GNOME terminal vocabulary.",
+    "sources": [
+      "https://github.com/connectbot/connectbot/blob/78cca0c0010f72ea9ff70b9b10edffd095983fab/app/src/main/res/values-ar/strings.xml",
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/ar.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/ar.po",
+      "https://github.com/KDE/konsole/blob/master/po/ar/konsole.po"
+    ]
+  },
+  "as": {
+    "writtenForm": "Standard Assamese",
+    "active": 92,
+    "draft": 6,
+    "note": "GNOME and MediaWiki support respectful imperatives ending in কৰক and the terminal name. SSH-specific vocabulary is less settled.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/as.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/as.po"
+    ]
+  },
+  "az": {
+    "writtenForm": "Standard Azerbaijani",
+    "active": 113,
+    "draft": 0,
+    "note": "Konsole has an SSH manager with host, port and username fields. Matched GNOME’s short cancel and paste actions.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/az.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/az.po",
+      "https://github.com/KDE/konsole/blob/master/po/az/konsole.po"
+    ]
+  },
+  "az-cyrl": {
+    "writtenForm": "Standard Azerbaijani, Cyrillic script",
+    "active": 0,
+    "draft": 44,
+    "note": "Found terminology only in Latin script. Check Cyrillic borrowings, including the rendering of journal, and connection verbs.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/az.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/az.po",
+      "https://github.com/KDE/konsole/blob/master/po/az/konsole.po"
+    ]
+  },
+  "be": {
+    "writtenForm": "Standard Belarusian",
+    "active": 113,
+    "draft": 0,
+    "note": "Used ConnectBot’s plural for ports and its reconnect verb. Kept GNOME’s infinitives on controls.",
+    "sources": [
+      "https://github.com/connectbot/connectbot/blob/78cca0c0010f72ea9ff70b9b10edffd095983fab/app/src/main/res/values-be/strings.xml",
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/be.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/be.po",
+      "https://github.com/KDE/konsole/blob/master/po/be/konsole.po"
+    ]
+  },
+  "bg": {
+    "writtenForm": "Standard Bulgarian",
+    "active": 113,
+    "draft": 0,
+    "note": "ConnectBot supplies port forwarding and GNOME the theme choices. Action nouns match the Konsole SSH manager.",
+    "sources": [
+      "https://github.com/connectbot/connectbot/blob/78cca0c0010f72ea9ff70b9b10edffd095983fab/app/src/main/res/values-bg/strings.xml",
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/bg.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/bg.po",
+      "https://github.com/KDE/konsole/blob/master/po/bg/konsole.po",
+      "https://github.com/FreeRDP/Remmina/blob/master/po/bg.po"
+    ]
+  },
+  "bho": {
+    "writtenForm": "Bhojpuri",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki confirms the polite करीं form and search verb, but lacks connection, terminal and port terminology.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/bho.json"
+    ]
+  },
+  "bi": {
+    "writtenForm": "Written Bislama",
+    "active": 0,
+    "draft": 44,
+    "note": "Only a few edit and search actions are attested. Verify spelling of technical loans and how connection states are expressed.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/bi.json"
+    ]
+  },
+  "bn": {
+    "writtenForm": "Standard Bengali",
+    "active": 106,
+    "draft": 3,
+    "note": "GNOME confirms terminal and shortcuts. Konsole confirms host and username. Retained polite করুন on buttons.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/bn.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/bn.po",
+      "https://github.com/KDE/konsole/blob/master/po/bn/konsole.po"
+    ]
+  },
+  "bs": {
+    "writtenForm": "Standard Bosnian, Latin script",
+    "active": 106,
+    "draft": 3,
+    "note": "GNOME and Konsole support terminal settings and imperative actions. MediaWiki confirms account labels. Forwarding terms need review.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/bs.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/bs.po",
+      "https://github.com/KDE/konsole/blob/master/po/bs/konsole.po"
+    ]
+  },
+  "bs-cyrl": {
+    "writtenForm": "Standard Bosnian, Cyrillic script",
+    "active": 0,
+    "draft": 44,
+    "note": "Latin Bosnian UI examples do not settle Cyrillic SSH loanwords or host wording.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/bs.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/bs.po",
+      "https://github.com/KDE/konsole/blob/master/po/bs/konsole.po"
+    ]
+  },
+  "ca": {
+    "writtenForm": "Standard Catalan",
+    "active": 113,
+    "draft": 0,
+    "note": "Both SSH managers use Servidor and Port. Adopted imperative controls and the singular collective redirection label.",
+    "sources": [
+      "https://github.com/connectbot/connectbot/blob/78cca0c0010f72ea9ff70b9b10edffd095983fab/app/src/main/res/values-ca/strings.xml",
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/ca.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/ca.po",
+      "https://github.com/KDE/konsole/blob/master/po/ca/konsole.po"
+    ]
+  },
+  "ceb": {
+    "writtenForm": "Standard Cebuano",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki confirms the verb forms for search, edit and delete. Verify networking borrowings and SSH terms in Cebuano.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/ceb.json"
+    ]
+  },
+  "ckb": {
+    "writtenForm": "Standard Sorani Kurdish",
+    "active": 0,
+    "draft": 44,
+    "note": "Firefox and MediaWiki support editing actions and account fields. Need Sorani evidence for SSH forwarding and connection states.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/ckb.json",
+      "https://github.com/wikimedia/mediawiki/blob/master/languages/i18n/ckb.json",
+      "https://github.com/mozilla-l10n/firefox-l10n/blob/main/ckb/toolkit/toolkit/global/textActions.ftl"
+    ]
+  },
+  "cnr": {
+    "writtenForm": "Standard Montenegrin, Latin script",
+    "active": 0,
+    "draft": 44,
+    "note": "Local app help confirms registration language but does not establish Montenegrin SSH or terminal idiom.",
+    "sources": [
+      "https://telemach.me/aplikacije/telemach-aplikacija/"
+    ]
+  },
+  "cnr-cyrl": {
+    "writtenForm": "Standard Montenegrin, Cyrillic script",
+    "active": 0,
+    "draft": 44,
+    "note": "Local app help is Latin only. Verify Montenegrin Cyrillic spelling and terminal vocabulary.",
+    "sources": [
+      "https://telemach.me/aplikacije/telemach-aplikacija/"
+    ]
+  },
+  "crs": {
+    "writtenForm": "Standard written Seychellois Creole; Latin script",
+    "active": 0,
+    "draft": 44,
+    "note": "No reliable Seychellois Creole software catalog found for connection controls. Review technical spelling and imperatives.",
+    "sources": []
+  },
+  "cs": {
+    "writtenForm": "Standard Czech",
+    "active": 113,
+    "draft": 0,
+    "note": "Konsole uses Hostitel in the SSH manager. ConnectBot confirms the infinitive verbs and plural form for forwarded ports.",
+    "sources": [
+      "https://github.com/connectbot/connectbot/blob/78cca0c0010f72ea9ff70b9b10edffd095983fab/app/src/main/res/values-cs/strings.xml",
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/cs.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/cs.po",
+      "https://github.com/KDE/konsole/blob/master/po/cs/konsole.po",
+      "https://github.com/FreeRDP/Remmina/blob/master/po/cs.po"
+    ]
+  },
+  "cy": {
+    "writtenForm": "Standard Welsh",
+    "active": 98,
+    "draft": 6,
+    "note": "GNOME and Konsole confirm terminal, settings, clipboard and history wording. Used MediaWiki’s Canslo for cancel.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/cy.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/cy.po",
+      "https://github.com/KDE/konsole/blob/master/po/cy/konsole.po"
+    ]
+  },
+  "da": {
+    "writtenForm": "Standard Danish",
+    "active": 113,
+    "draft": 0,
+    "note": "ConnectBot confirms Vært and the local and remote labels. Used Konsole’s command wording and GNOME imperative accents. XPipe confirms Identiteter for SSH identities.",
+    "sources": [
+      "https://github.com/connectbot/connectbot/blob/78cca0c0010f72ea9ff70b9b10edffd095983fab/app/src/main/res/values-da/strings.xml",
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/da.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/da.po",
+      "https://github.com/KDE/konsole/blob/master/po/da/konsole.po",
+      "https://github.com/xpipe-io/xpipe/blob/master/lang/strings/translations_da.properties"
+    ]
+  },
+  "de": {
+    "writtenForm": "Standard German",
+    "active": 113,
+    "draft": 0,
+    "note": "Combined ConnectBot’s forwarding and keyboard terminology with Konsole’s saved command label and infinitive controls. XPipe confirms Identitäten for SSH identities.",
+    "sources": [
+      "https://github.com/connectbot/connectbot/blob/78cca0c0010f72ea9ff70b9b10edffd095983fab/app/src/main/res/values-de/strings.xml",
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/de.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/de.po",
+      "https://github.com/KDE/konsole/blob/master/po/de/konsole.po",
+      "https://github.com/xpipe-io/xpipe/blob/master/lang/strings/translations_de.properties",
+      "https://github.com/FreeRDP/Remmina/blob/master/po/de.po"
+    ]
+  },
+  "el": {
+    "writtenForm": "Standard Modern Greek",
+    "active": 113,
+    "draft": 0,
+    "note": "Matched ConnectBot’s forwarding plural and direction labels. Nominal actions follow Konsole and GNOME.",
+    "sources": [
+      "https://github.com/connectbot/connectbot/blob/78cca0c0010f72ea9ff70b9b10edffd095983fab/app/src/main/res/values-el/strings.xml",
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/el.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/el.po",
+      "https://github.com/KDE/konsole/blob/master/po/el/konsole.po"
+    ]
+  },
+  "es": {
+    "writtenForm": "Neutral Spanish",
+    "active": 113,
+    "draft": 0,
+    "note": "Neutral infinitive controls fit GNOME and ConnectBot. Used ConnectBot’s forwarding title rather than its ambiguous menu phrase. XPipe confirms Identidades for SSH identities.",
+    "sources": [
+      "https://github.com/connectbot/connectbot/blob/78cca0c0010f72ea9ff70b9b10edffd095983fab/app/src/main/res/values-es/strings.xml",
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/es.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/es.po",
+      "https://github.com/KDE/konsole/blob/master/po/es/konsole.po",
+      "https://github.com/xpipe-io/xpipe/blob/master/lang/strings/translations_es.properties",
+      "https://github.com/FreeRDP/Remmina/blob/master/po/es.po"
+    ]
+  },
+  "et": {
+    "writtenForm": "Standard Estonian",
+    "active": 106,
+    "draft": 3,
+    "note": "Konsole confirms Masin and selection verbs. MediaWiki corroborates account fields. Verify remote port terminology.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/et.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/et.po",
+      "https://github.com/KDE/konsole/blob/master/po/et/konsole.po"
+    ]
+  },
+  "eu": {
+    "writtenForm": "Standard Basque (Euskara Batua)",
+    "active": 113,
+    "draft": 0,
+    "note": "ConnectBot and Konsole agree on host, port, and hyphenated username. Verb-first controls follow Konsole.",
+    "sources": [
+      "https://github.com/connectbot/connectbot/blob/78cca0c0010f72ea9ff70b9b10edffd095983fab/app/src/main/res/values-eu/strings.xml",
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/eu.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/eu.po",
+      "https://github.com/KDE/konsole/blob/master/po/eu/konsole.po"
+    ]
+  },
+  "fa": {
+    "writtenForm": "Standard Iranian Persian",
+    "active": 113,
+    "draft": 0,
+    "note": "GNOME confirms the terminal and paste forms. ConnectBot confirms host, port and forwarding terminology.",
+    "sources": [
+      "https://github.com/connectbot/connectbot/blob/78cca0c0010f72ea9ff70b9b10edffd095983fab/app/src/main/res/values-fa/strings.xml",
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/fa.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/fa.po",
+      "https://github.com/KDE/konsole/blob/master/po/fa/konsole.po"
+    ]
+  },
+  "fa-af": {
+    "writtenForm": "Formal written Dari Persian",
+    "active": 0,
+    "draft": 44,
+    "note": "Available Persian examples do not verify Dari usage of account and network terms in Afghanistan.",
+    "sources": [
+      "https://github.com/connectbot/connectbot/blob/78cca0c0010f72ea9ff70b9b10edffd095983fab/app/src/main/res/values-fa/strings.xml",
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/fa.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/fa.po",
+      "https://github.com/KDE/konsole/blob/master/po/fa/konsole.po"
+    ]
+  },
+  "ff": {
+    "writtenForm": "Pulaar in the Latin script",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki supports Yiylo and Finnde in Latin Pulaar. Verify server, forwarding and reconnection clauses with a fluent speaker.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/ff.json"
+    ]
+  },
+  "fi": {
+    "writtenForm": "Standard Finnish",
+    "active": 113,
+    "draft": 0,
+    "note": "Used ConnectBot’s concise direction pair and port label. Konsole supports the quick commands and SSH fields.",
+    "sources": [
+      "https://github.com/connectbot/connectbot/blob/78cca0c0010f72ea9ff70b9b10edffd095983fab/app/src/main/res/values-fi/strings.xml",
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/fi.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/fi.po",
+      "https://github.com/KDE/konsole/blob/master/po/fi/konsole.po"
+    ]
+  },
+  "fil": {
+    "writtenForm": "Standard Filipino",
+    "active": 113,
+    "draft": 0,
+    "note": "Standard Filipino, shared with tl. Android help confirms connection verbs and natural English loanwords. Firefox confirms the prefixed paste action. Aspera uses Pagkakakilanlan for SSH records, Google Home uses Pag-forward ng port and Google Ads uses snippet ng code with the English technical loan.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/master/languages/i18n/tl.json",
+      "https://github.com/mozilla-l10n/firefox-l10n/blob/main/tl/toolkit/toolkit/global/textActions.ftl",
+      "https://support.google.com/android/answer/9075847?hl=fil",
+      "https://support.google.com/youtube/answer/3070607?hl=fil",
+      "https://support.google.com/googlehome/answer/6274503?hl=fil",
+      "https://support.google.com/google-ads/answer/2476688?hl=fil"
+    ]
+  },
+  "fj": {
+    "writtenForm": "Standard written iTaukei Fijian",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki supports searching and deleting. Verify the technical borrowings and Fijian command construction.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/fj.json"
+    ]
+  },
+  "fo": {
+    "writtenForm": "Standard Faroese",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki confirms login fields, cancel and edit. No reliable terminal or networking controls found in Faroese.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/fo.json"
+    ]
+  },
+  "fr": {
+    "writtenForm": "Standard French",
+    "active": 113,
+    "draft": 0,
+    "note": "Konsole uses Hôte and Commandes rapides, ConnectBot the forwarding plural. Kept infinitive action labels. XPipe confirms Identités for SSH identities.",
+    "sources": [
+      "https://github.com/connectbot/connectbot/blob/78cca0c0010f72ea9ff70b9b10edffd095983fab/app/src/main/res/values-fr/strings.xml",
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/fr.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/fr.po",
+      "https://github.com/KDE/konsole/blob/master/po/fr/konsole.po",
+      "https://github.com/xpipe-io/xpipe/blob/master/lang/strings/translations_fr.properties",
+      "https://github.com/FreeRDP/Remmina/blob/master/po/fr.po"
+    ]
+  },
+  "fy": {
+    "writtenForm": "Standard West Frisian",
+    "active": 105,
+    "draft": 3,
+    "note": "Konsole confirms host, username, settings and command wording. Check specialized forwarding and identity terms.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/fy.json",
+      "https://github.com/KDE/konsole/blob/master/po/fy/konsole.po"
+    ]
+  },
+  "ga": {
+    "writtenForm": "Standard Irish",
+    "active": 106,
+    "draft": 3,
+    "note": "Konsole confirms the SSH manager’s host and port fields. GNOME confirms terminal and imperative clipboard actions.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/ga.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/ga.po",
+      "https://github.com/KDE/konsole/blob/master/po/ga/konsole.po"
+    ]
+  },
+  "gd": {
+    "writtenForm": "Standard Scottish Gaelic",
+    "active": 98,
+    "draft": 6,
+    "note": "GNOME and MediaWiki agree on imperative controls. Terminal and appearance are supported, SSH terminology needs review.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/gd.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/gd.po"
+    ]
+  },
+  "gl": {
+    "writtenForm": "Standard Galician",
+    "active": 113,
+    "draft": 0,
+    "note": "Used ConnectBot’s Máquina, Porto and Redirección de portos and GNOME’s infinitive controls.",
+    "sources": [
+      "https://github.com/connectbot/connectbot/blob/78cca0c0010f72ea9ff70b9b10edffd095983fab/app/src/main/res/values-gl/strings.xml",
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/gl.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/gl.po",
+      "https://github.com/KDE/konsole/blob/master/po/gl/konsole.po"
+    ]
+  },
+  "gn": {
+    "writtenForm": "Paraguayan Guarani; Latin script",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki supports login and deletion. No clear app precedent for technical SSH or forwarding terms in Paraguayan Guarani.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/gn.json"
+    ]
+  },
+  "gu": {
+    "writtenForm": "Standard Gujarati",
+    "active": 106,
+    "draft": 3,
+    "note": "Followed Konsole’s username spacing and appearance noun. GNOME and MediaWiki corroborate respectful action verbs.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/gu.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/gu.po",
+      "https://github.com/KDE/konsole/blob/master/po/gu/konsole.po"
+    ]
+  },
+  "ha": {
+    "writtenForm": "Standard Hausa (Boko)",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki confirms login fields and cancellation. Check Hausa network labels and the use of borrowed technical nouns.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/ha.json"
+    ]
+  },
+  "haw": {
+    "writtenForm": "Modern written Hawaiian; Latin script with ʻokina and kahakō",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki confirms password, edit and search forms. Verify technical compounds and macrons for commands and port forwarding.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/haw.json"
+    ]
+  },
+  "he": {
+    "writtenForm": "Modern Hebrew",
+    "active": 113,
+    "draft": 0,
+    "note": "ConnectBot and Konsole agree on the host and port terms. Used GNOME’s terminal noun and nominal action labels.",
+    "sources": [
+      "https://github.com/connectbot/connectbot/blob/78cca0c0010f72ea9ff70b9b10edffd095983fab/app/src/main/res/values-iw/strings.xml",
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/he.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/he.po",
+      "https://github.com/KDE/konsole/blob/master/po/he/konsole.po"
+    ]
+  },
+  "hi": {
+    "writtenForm": "Standard Hindi",
+    "active": 106,
+    "draft": 3,
+    "note": "Konsole confirms host and command terminology. GNOME and MediaWiki support polite button forms. Specialized SSH labels need review.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/hi.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/hi.po",
+      "https://github.com/KDE/konsole/blob/master/po/hi/konsole.po"
+    ]
+  },
+  "hil": {
+    "writtenForm": "Standard Hiligaynon",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki confirms cancellation and some actions. Check borrowed networking vocabulary and the Hiligaynon imperatives.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/hil.json"
+    ]
+  },
+  "hmn": {
+    "writtenForm": "White Hmong in the Romanized Popular Alphabet",
+    "active": 0,
+    "draft": 44,
+    "note": "The Hmong application guide offers ordinary prompts only. Verify White Hmong RPA technical terms and connection states.",
+    "sources": [
+      "https://cdnsm5-ss7.sharpschool.com/UserFiles/Servers/Server_341502/File/Translation%20Guides/Guide%20to%20Translation%20Tools%20Available%20for%20Families%20%28Hmong%29.pdf#page=6"
+    ]
+  },
+  "hne": {
+    "writtenForm": "Chhattisgarhi",
+    "active": 0,
+    "draft": 44,
+    "note": "Konsole supports the terminal and करव commands. Need current Chhattisgarhi SSH and account terminology.",
+    "sources": [
+      "https://github.com/KDE/konsole/blob/master/po/hne/konsole.po"
+    ]
+  },
+  "hr": {
+    "writtenForm": "Standard Croatian",
+    "active": 113,
+    "draft": 0,
+    "note": "Used ConnectBot’s host and port forms and its translated forwarding menu. GNOME corroborates the light theme and search action.",
+    "sources": [
+      "https://github.com/connectbot/connectbot/blob/78cca0c0010f72ea9ff70b9b10edffd095983fab/app/src/main/res/values-hr/strings.xml",
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/hr.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/hr.po",
+      "https://github.com/KDE/konsole/blob/master/po/hr/konsole.po"
+    ]
+  },
+  "ht": {
+    "writtenForm": "Standard Haitian Creole",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki corroborates edit, cancel and search. Verify Haitian Creole terminal and forwarding vocabulary.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/ht.json"
+    ]
+  },
+  "hu": {
+    "writtenForm": "Standard Hungarian",
+    "active": 113,
+    "draft": 0,
+    "note": "Matched Konsole’s host label and action nouns, ConnectBot’s direction names, and normalized the forwarding compound.",
+    "sources": [
+      "https://github.com/connectbot/connectbot/blob/78cca0c0010f72ea9ff70b9b10edffd095983fab/app/src/main/res/values-hu/strings.xml",
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/hu.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/hu.po",
+      "https://github.com/KDE/konsole/blob/master/po/hu/konsole.po"
+    ]
+  },
+  "hy": {
+    "writtenForm": "Standard Eastern Armenian",
+    "active": 92,
+    "draft": 6,
+    "note": "GNOME supports the terminal, clipboard verbs and font label. MediaWiki confirms imperative buttons. SSH labels remain uncertain.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/hy.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/hy.po"
+    ]
+  },
+  "id": {
+    "writtenForm": "Standard Indonesian",
+    "active": 113,
+    "draft": 0,
+    "note": "ConnectBot uses Setelan, Kata sandi and Penerusan port. Prefer action verbs for buttons and distinguish clearing from deleting.",
+    "sources": [
+      "https://github.com/connectbot/connectbot/blob/78cca0c0010f72ea9ff70b9b10edffd095983fab/app/src/main/res/values-in/strings.xml",
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/id.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/id.po",
+      "https://support.google.com/android/answer/9075847?hl=id",
+      "https://learn.microsoft.com/id-id/visualstudio/extensibility/walkthrough-implementing-code-snippets?view=visualstudio",
+      "https://github.com/xpipe-io/xpipe/blob/master/lang/strings/translations_id.properties"
+    ]
+  },
+  "ig": {
+    "writtenForm": "Standard Igbo",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki confirms edit and search verbs. No reliable SSH terms or idiomatic connection states found.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/ig.json",
+      "https://commonvoice.mozilla.org/ig/about"
+    ]
+  },
+  "ilo": {
+    "writtenForm": "Standard Ilocano",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki supports Urnosen, Ikkaten and Idulin. Verify borrowed host terms and verb aspect in connection states.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/ilo.json"
+    ]
+  },
+  "is": {
+    "writtenForm": "Standard Icelandic",
+    "active": 112,
+    "draft": 0,
+    "note": "Follow ConnectBot for Hýsill, Port and the reconnect action. Skjáhermir agrees with Terminal usage in GNOME.",
+    "sources": [
+      "https://github.com/connectbot/connectbot/blob/78cca0c0010f72ea9ff70b9b10edffd095983fab/app/src/main/res/values-is/strings.xml",
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/is.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/is.po",
+      "https://visionlab.is/r_ggplot2_icelandic/"
+    ]
+  },
+  "it": {
+    "writtenForm": "Standard Italian",
+    "active": 113,
+    "draft": 0,
+    "note": "ConnectBot supports Inoltro porte and Scorciatoie da tastiera. Use short imperatives and distinguish application exit from signing out.",
+    "sources": [
+      "https://github.com/connectbot/connectbot/blob/78cca0c0010f72ea9ff70b9b10edffd095983fab/app/src/main/res/values-it/strings.xml",
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/it.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/it.po",
+      "https://learn.microsoft.com/it-it/azure/virtual-machines/workloads/oracle/oracle-oci-applications",
+      "https://learn.microsoft.com/it-it/visualstudio/ide/code-snippets?view=visualstudio",
+      "https://github.com/xpipe-io/xpipe/blob/master/lang/strings/translations_it.properties",
+      "https://support.microsoft.com/it-it/authenticator/about-microsoft-authenticator"
+    ]
+  },
+  "ja": {
+    "writtenForm": "Standard Japanese",
+    "active": 113,
+    "draft": 0,
+    "note": "ConnectBot confirms 再接続 and ポート転送. Use noun labels and the theme names in GNOME. Windows Terminal supports ターミナル.",
+    "sources": [
+      "https://github.com/connectbot/connectbot/blob/78cca0c0010f72ea9ff70b9b10edffd095983fab/app/src/main/res/values-ja/strings.xml",
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/ja.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/ja.po",
+      "https://learn.microsoft.com/ja-jp/windows/terminal/tutorials/ssh",
+      "https://learn.microsoft.com/ja-jp/visualstudio/ide/visual-csharp-code-snippets?view=visualstudio",
+      "https://github.com/xpipe-io/xpipe/blob/master/lang/strings/translations_ja.properties",
+      "https://support.microsoft.com/ja-jp/authenticator/how-to-add-your-accounts-to-microsoft-authenticator"
+    ]
+  },
+  "jv": {
+    "writtenForm": "Javanese in the Latin script",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki confirms Wurung and Golèk. Verify Javanese register and loanword spellings in network commands.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/jv.json"
+    ]
+  },
+  "ka": {
+    "writtenForm": "Standard Georgian, Mkhedruli script",
+    "active": 108,
+    "draft": 2,
+    "note": "Use Georgian verbal nouns for actions and the ConnectBot terms for host, port and keyboard shortcuts. Check SSH profile and snippet labels.",
+    "sources": [
+      "https://github.com/connectbot/connectbot/blob/78cca0c0010f72ea9ff70b9b10edffd095983fab/app/src/main/res/values-ka/strings.xml",
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/ka.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/ka.po"
+    ]
+  },
+  "kk": {
+    "writtenForm": "Kazakh in the Cyrillic script",
+    "active": 105,
+    "draft": 3,
+    "note": "GNOME supports Терминал, Көшіру and Кірістіру. Verify names for SSH-specific collections and forwarding.",
+    "sources": [
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/kk.po",
+      "https://support.google.com/youtube/answer/9024948?hl=kk"
+    ]
+  },
+  "km": {
+    "writtenForm": "Standard Khmer",
+    "active": 96,
+    "draft": 7,
+    "note": "GNOME and Gemini support terminal, clipboard, settings and connection verbs. Check networking and SSH-specific labels.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/km.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/km.po",
+      "https://support.google.com/gemini/answer/15456140?hl=km"
+    ]
+  },
+  "kn": {
+    "writtenForm": "Standard Kannada",
+    "active": 96,
+    "draft": 7,
+    "note": "GNOME confirms terminal and clipboard wording. Use polite verbal endings as in MediaWiki. Check SSH and network terms.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/kn.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/kn.po"
+    ]
+  },
+  "ko": {
+    "writtenForm": "Standard Korean",
+    "active": 113,
+    "draft": 0,
+    "note": "Follow ConnectBot for 호스트, 포트 포워딩 and 연결 끊기. Keep labels short and distinguish actions from completed states. Distinguish the XPipe passphrase label from a password.",
+    "sources": [
+      "https://github.com/connectbot/connectbot/blob/78cca0c0010f72ea9ff70b9b10edffd095983fab/app/src/main/res/values-ko/strings.xml",
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/ko.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/ko.po",
+      "https://learn.microsoft.com/ko-kr/system-center/orchestrator/standard-activities/run-ssh-command?view=sc-orch-2025",
+      "https://learn.microsoft.com/ko-kr/visualstudio/ide/walkthrough-creating-a-code-snippet?view=visualstudio",
+      "https://github.com/xpipe-io/xpipe/blob/master/lang/strings/translations_ko.properties",
+      "https://support.microsoft.com/ko-kr/authenticator/how-to-add-your-accounts-to-microsoft-authenticator"
+    ]
+  },
+  "ku": {
+    "writtenForm": "Kurmanji in the Latin script",
+    "active": 0,
+    "draft": 44,
+    "note": "GNOME confirms clipboard verbs and Termînal but does not establish connection vocabulary in Kurmanji.",
+    "sources": [
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/ku.po"
+    ]
+  },
+  "ku-arab": {
+    "writtenForm": "Standard Sorani Kurdish",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki and Telegram support Sorani action labels. Neither verifies SSH session states. Keep aligned with ckb.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/ckb.json",
+      "https://translations.telegram.org/1kurdish/macos/private_chats/"
+    ]
+  },
+  "ky": {
+    "writtenForm": "Standard Kyrgyz, Cyrillic script",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki confirms Сырсөз and login fields. No reliable Kyrgyz SSH or terminal usage established.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/ky.json"
+    ]
+  },
+  "la": {
+    "writtenForm": "Modern Latin for technical interface text",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki uses infinitives for commands. Need contemporary Latin software evidence for SSH terms.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/la.json"
+    ]
+  },
+  "lb": {
+    "writtenForm": "Standard Luxembourgish",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki supports infinitives and credentials. Check idiomatic connection commands and forwarding compounds.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/lb.json"
+    ]
+  },
+  "lg": {
+    "writtenForm": "Standard Luganda",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki confirms direct commands and a password term. Verify the terminal vocabulary and noun classes in status strings.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/lg.json"
+    ]
+  },
+  "ln": {
+    "writtenForm": "Standard Lingala",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki supports infinitive commands and French loanwords. Lingala technical labels need further review.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/ln.json"
+    ]
+  },
+  "lo": {
+    "writtenForm": "Standard Lao",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki and Google support the account and save actions. Check Lao transliterations for host, port and terminal.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/lo.json",
+      "https://support.google.com/accounts/answer/7158477?hl=lo-US"
+    ]
+  },
+  "lt": {
+    "writtenForm": "Standard Lithuanian",
+    "active": 108,
+    "draft": 2,
+    "note": "Use GNOME-style infinitives, Prievadas from ConnectBot and the account labels in MediaWiki. Check snippets and SSH identities.",
+    "sources": [
+      "https://github.com/connectbot/connectbot/blob/78cca0c0010f72ea9ff70b9b10edffd095983fab/app/src/main/res/values-lt/strings.xml",
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/lt.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/lt.po",
+      "https://support.google.com/android/answer/2651367?hl=lt"
+    ]
+  },
+  "lv": {
+    "writtenForm": "Standard Latvian",
+    "active": 108,
+    "draft": 2,
+    "note": "Follow ConnectBot for reconnect and shortcuts, GNOME for editing and theme vocabulary. Verify names for saved identities and snippets.",
+    "sources": [
+      "https://github.com/connectbot/connectbot/blob/78cca0c0010f72ea9ff70b9b10edffd095983fab/app/src/main/res/values-lv/strings.xml",
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/lv.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/lv.po",
+      "https://support.google.com/android/answer/2651367?hl=lv"
+    ]
+  },
+  "mad": {
+    "writtenForm": "Madurese in the Latin script",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki confirms spelling of account labels and editing verbs. SSH terminology and Madurese morphology need review.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/mad.json"
+    ]
+  },
+  "mai": {
+    "writtenForm": "Maithili in the Devanagari script",
+    "active": 0,
+    "draft": 44,
+    "note": "GNOME supports साटू and कॉपी करू. Verify Maithili network loanwords and honorific forms in longer commands.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/mai.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/mai.po"
+    ]
+  },
+  "mg": {
+    "writtenForm": "Standard Malagasy",
+    "active": 0,
+    "draft": 44,
+    "note": "GNOME and MediaWiki attest basic clipboard and save actions. Check Malagasy technical terms and action mood.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/mg.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/mg.po"
+    ]
+  },
+  "mi": {
+    "writtenForm": "Standard written New Zealand Māori with macrons",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki confirms Tiaki and Whakakore. No solid Māori evidence for forwarding or credential terminology.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/mi.json"
+    ]
+  },
+  "mk": {
+    "writtenForm": "Standard Macedonian",
+    "active": 107,
+    "draft": 2,
+    "note": "ConnectBot supports Порт and Проследување на порти. Use singular imperatives for controls. Verify SSH identity and snippet nouns.",
+    "sources": [
+      "https://github.com/connectbot/connectbot/blob/78cca0c0010f72ea9ff70b9b10edffd095983fab/app/src/main/res/values-mk/strings.xml",
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/mk.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/mk.po"
+    ]
+  },
+  "ml": {
+    "writtenForm": "Standard Malayalam",
+    "active": 106,
+    "draft": 3,
+    "note": "GNOME confirms terminal and theme names. Follow modern app usage for network loanwords. Review the three SSH-specific categories.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/ml.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/ml.po",
+      "https://support.google.com/youtube/answer/10232409?co=GENIE.Platform%3DAndroid&hl=ml"
+    ]
+  },
+  "mn": {
+    "writtenForm": "Standard Mongolian in the Cyrillic script",
+    "active": 96,
+    "draft": 7,
+    "note": "GNOME supports Хуулах and Буулгах. MediaWiki confirms login fields. Verify specialized remote-host terminology.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/mn.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/mn.po"
+    ]
+  },
+  "mr": {
+    "writtenForm": "Standard Marathi",
+    "active": 106,
+    "draft": 3,
+    "note": "Android uses नेटवर्क and कनेक्ट with standard polite commands. GNOME confirms टर्मिनल. Verify the SSH categories separately.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/mr.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/mr.po",
+      "https://support.google.com/android/answer/9075847?hl=mr"
+    ]
+  },
+  "ms": {
+    "writtenForm": "Standard Malay (Rumi)",
+    "active": 107,
+    "draft": 3,
+    "note": "Android supports Sambung and rangkaian. GNOME confirms Cerah, Gelap and Sunting. Verify forwarding and credential terms.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/ms.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/ms.po",
+      "https://support.google.com/android/answer/9075847?hl=ms"
+    ]
+  },
+  "mt": {
+    "writtenForm": "Standard Maltese",
+    "active": 0,
+    "draft": 44,
+    "note": "YouTube confirms konnessjonijiet and MediaWiki supports basic commands. Check the mix of English technical loans and Maltese noun forms.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/mt.json",
+      "https://support.google.com/youtube/answer/74663?hl=mt"
+    ]
+  },
+  "my": {
+    "writtenForm": "Standard Burmese",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki confirms the account fields and verb-final action style. Additional evidence needed for Burmese terminal terminology.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/my.json"
+    ]
+  },
+  "nb": {
+    "writtenForm": "Norwegian Bokmål",
+    "active": 113,
+    "draft": 0,
+    "note": "ConnectBot supports Vert, Koble fra and Portvideresending. Use imperative commands, distinguishing logs from history.",
+    "sources": [
+      "https://github.com/connectbot/connectbot/blob/78cca0c0010f72ea9ff70b9b10edffd095983fab/app/src/main/res/values-nb/strings.xml",
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/nb.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/nb.po",
+      "https://learn.microsoft.com/nb-no/power-automate/desktop-flows/desktop-flow-connections"
+    ]
+  },
+  "nd": {
+    "writtenForm": "Zimbabwean isiNdebele / Northern Ndebele; Latin script",
+    "active": 0,
+    "draft": 44,
+    "note": "No dependable Zimbabwean isiNdebele app examples for network and login vocabulary. Avoid borrowing a different Ndebele locale.",
+    "sources": []
+  },
+  "ne": {
+    "writtenForm": "Standard Nepali",
+    "active": 107,
+    "draft": 2,
+    "note": "ConnectBot confirms प्रयोगकर्ता नाम, पासवर्ड and the polite action style. GNOME confirms the theme pair. Check saved credentials and snippets.",
+    "sources": [
+      "https://github.com/connectbot/connectbot/blob/78cca0c0010f72ea9ff70b9b10edffd095983fab/app/src/main/res/values-ne/strings.xml",
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/ne.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/ne.po"
+    ]
+  },
+  "nl": {
+    "writtenForm": "Standard Dutch",
+    "active": 113,
+    "draft": 0,
+    "note": "ConnectBot supports Opnieuw verbinden and SSH field names. Use infinitives for actions, as in GNOME and MediaWiki.",
+    "sources": [
+      "https://github.com/connectbot/connectbot/blob/78cca0c0010f72ea9ff70b9b10edffd095983fab/app/src/main/res/values-nl/strings.xml",
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/nl.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/nl.po",
+      "https://learn.microsoft.com/nl-nl/powershell/module/Microsoft.PowerShell.Core/Enter-PSSession",
+      "https://learn.microsoft.com/nl-nl/visualstudio/ide/code-snippets?view=visualstudio",
+      "https://github.com/xpipe-io/xpipe/blob/master/lang/strings/translations_nl.properties"
+    ]
+  },
+  "nn": {
+    "writtenForm": "Norwegian Nynorsk",
+    "active": 107,
+    "draft": 3,
+    "note": "Follow GNOME for Innstillingar, Allment and Tilbakestill. Keep Nynorsk spellings distinct from Bokmål. Check the SSH categories.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/nn.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/nn.po"
+    ]
+  },
+  "no": {
+    "writtenForm": "Norwegian Bokmål",
+    "active": 113,
+    "draft": 0,
+    "note": "X4B specifies Bokmål. Reuse nb after checking ConnectBot connection labels and GNOME action verbs.",
+    "sources": [
+      "https://github.com/connectbot/connectbot/blob/78cca0c0010f72ea9ff70b9b10edffd095983fab/app/src/main/res/values-nb/strings.xml",
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/nb.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/nb.po",
+      "https://learn.microsoft.com/nb-no/power-automate/desktop-flows/desktop-flow-connections"
+    ]
+  },
+  "nso": {
+    "writtenForm": "Standard Sepedi",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki confirms Fetola and Boloka. Check Sepedi terminal and SSH terms before enabling.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/nso.json"
+    ]
+  },
+  "ny": {
+    "writtenForm": "Standard Chichewa",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki attests search and edit only. Chichewa terminal words and connection states need more evidence.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/ny.json"
+    ]
+  },
+  "om": {
+    "writtenForm": "Afaan Oromo (Qubee)",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki supports imperative actions and Jecha darbii. Verify Afaan Oromo networking terminology and compounds.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/om.json"
+    ]
+  },
+  "or": {
+    "writtenForm": "Standard Odia",
+    "active": 96,
+    "draft": 7,
+    "note": "Follow GNOME for clipboard verbs and MediaWiki for username. Verify technical loanwords for network and SSH fields.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/or.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/or.po"
+    ]
+  },
+  "pa": {
+    "writtenForm": "Punjabi in the Gurmukhi script",
+    "active": 106,
+    "draft": 3,
+    "note": "GNOME and MediaWiki support short actions, Gurmukhi spelling of user fields and the theme pair. Check SSH terms.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/pa.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/pa.po"
+    ]
+  },
+  "pap": {
+    "writtenForm": "Papiamentu; Curaçao/Bonaire orthography; Latin script",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki confirms account and edit labels in Curaçao orthography. Need terminal-specific usage.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/pap.json"
+    ]
+  },
+  "pl": {
+    "writtenForm": "Standard Polish",
+    "active": 113,
+    "draft": 0,
+    "note": "ConnectBot uses Przekierowania portów and Skróty klawiszowe. Use short imperatives consistent with MediaWiki.",
+    "sources": [
+      "https://github.com/connectbot/connectbot/blob/78cca0c0010f72ea9ff70b9b10edffd095983fab/app/src/main/res/values-pl/strings.xml",
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/pl.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/pl.po",
+      "https://learn.microsoft.com/pl-pl/windows-server/administration/openssh/openssh_install_firstuse",
+      "https://learn.microsoft.com/pl-pl/visualstudio/ide/code-snippets?view=visualstudio",
+      "https://github.com/xpipe-io/xpipe/blob/master/lang/strings/translations_pl.properties"
+    ]
+  },
+  "prs": {
+    "writtenForm": "Formal written Dari Persian",
+    "active": 0,
+    "draft": 44,
+    "note": "Standard Persian catalogs do not confirm Afghan Dari usage. Keep terminology aligned with fa-AF pending review.",
+    "sources": [
+      "https://github.com/connectbot/connectbot/blob/78cca0c0010f72ea9ff70b9b10edffd095983fab/app/src/main/res/values-fa/strings.xml",
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/fa.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/fa.po"
+    ]
+  },
+  "ps": {
+    "writtenForm": "Standard written Pashto",
+    "active": 0,
+    "draft": 44,
+    "note": "GNOME and MediaWiki support some basic actions. Check Pashto command register and SSH terminology.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/ps.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/ps.po"
+    ]
+  },
+  "pt": {
+    "writtenForm": "Brazilian Portuguese",
+    "active": 113,
+    "draft": 0,
+    "note": "Use Brazilian Configurações, Senha and Salvar. ConnectBot confirms Redirecionamentos de porta and Atalhos de teclado.",
+    "sources": [
+      "https://github.com/connectbot/connectbot/blob/78cca0c0010f72ea9ff70b9b10edffd095983fab/app/src/main/res/values-pt-rBR/strings.xml",
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/pt-br.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/pt_BR.po",
+      "https://learn.microsoft.com/pt-br/windows/terminal/tutorials/ssh",
+      "https://learn.microsoft.com/pt-br/visualstudio/ide/code-snippets?view=visualstudio",
+      "https://github.com/xpipe-io/xpipe/blob/master/lang/strings/translations_pt.properties",
+      "https://support.microsoft.com/pt-br/authenticator/restore-account-credentials-from-microsoft-authenticator"
+    ]
+  },
+  "qu": {
+    "writtenForm": "Southern Quechua",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki supports infinitive labels and account wording. Check Southern Quechua suffixes and network loanwords.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/qu.json"
+    ]
+  },
+  "raj": {
+    "writtenForm": "Written Rajasthani (Marwari)",
+    "active": 0,
+    "draft": 44,
+    "note": "No reliable application catalog for Marwari surfaced. Review technical spellings, verbs and connection states.",
+    "sources": []
+  },
+  "rn": {
+    "writtenForm": "Standard Kirundi",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki supports the account labels. Verify Kirundi terminology for port, forwarding and host.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/rn.json"
+    ]
+  },
+  "ro": {
+    "writtenForm": "Standard Romanian",
+    "active": 111,
+    "draft": 1,
+    "note": "Follow ConnectBot for Nume de host and imperative buttons. Teams uses fragmente de cod. Check the SSH identity label.",
+    "sources": [
+      "https://github.com/connectbot/connectbot/blob/78cca0c0010f72ea9ff70b9b10edffd095983fab/app/src/main/res/values-ro/strings.xml",
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/ro.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/ro.po",
+      "https://support.google.com/android/answer/9075847?hl=ro",
+      "https://support.microsoft.com/ro-ro/teams/chat/send-code-snippets-in-a-message-in-microsoft-teams",
+      "https://support.microsoft.com/ro-ro/authenticator/restore-account-credentials-from-microsoft-authenticator"
+    ]
+  },
+  "ru": {
+    "writtenForm": "Standard Russian",
+    "active": 113,
+    "draft": 0,
+    "note": "ConnectBot supports Проброс портов and the directional adjectives. Use short infinitives on controls. XPipe uses Удостоверения for reusable SSH login records.",
+    "sources": [
+      "https://github.com/connectbot/connectbot/blob/78cca0c0010f72ea9ff70b9b10edffd095983fab/app/src/main/res/values-ru/strings.xml",
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/ru.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/ru.po",
+      "https://github.com/xpipe-io/xpipe/blob/master/lang/strings/translations_ru.properties",
+      "https://www.rdpzapper.com/manual-ru"
+    ]
+  },
+  "rw": {
+    "writtenForm": "Standard Kinyarwanda",
+    "active": 0,
+    "draft": 44,
+    "note": "Search and deletion agree with MediaWiki. GNOME uses infinitives and the SSH and background terms need local review.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/rw.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/rw.po"
+    ]
+  },
+  "sa": {
+    "writtenForm": "Contemporary written Sanskrit in Devanagari",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki uses impersonal imperatives and कूटशब्दः. Check the choice of command register and the technical compounds.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/sa.json"
+    ]
+  },
+  "sco": {
+    "writtenForm": "Modern written Scots, broadly Central Scots",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki confirms Sairch but mixes Scots and English. Review Dicht and the SSH vocabulary for actual usage.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/sco.json"
+    ]
+  },
+  "sd": {
+    "writtenForm": "Sindhi in the Arabic script",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki supports ڳجهولفظ and سنواريو. Review loanword spelling and the register of the connection verbs.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/sd.json"
+    ]
+  },
+  "si": {
+    "writtenForm": "Standard Sinhala",
+    "active": 0,
+    "draft": 44,
+    "note": "GNOME supports the clipboard imperatives but uses අග්‍රය for terminal. Verify the loanword and forwarding terminology.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/si.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/si.po"
+    ]
+  },
+  "sk": {
+    "writtenForm": "Standard Slovak",
+    "active": 113,
+    "draft": 0,
+    "note": "Prefer Vložiť from both terminal clients. Keep the MediaWiki spelling of Používateľské meno and ConnectBot wording for forwarding. The Slovak Aspera guide calls the SSH identity field Identita.",
+    "sources": [
+      "https://github.com/connectbot/connectbot/blob/78cca0c0010f72ea9ff70b9b10edffd095983fab/app/src/main/res/values-sk/strings.xml",
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/sk.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/sk.po",
+      "https://support.google.com/youtube/answer/3070607?hl=sk-CA"
+    ]
+  },
+  "sl": {
+    "writtenForm": "Standard Slovenian",
+    "active": 113,
+    "draft": 0,
+    "note": "Both terminal clients use Prilepi. ConnectBot supports Vrata and the local and remote forms. Distinguish the list from the process. The localized Aspera instructions call the SSH key record Identiteta.",
+    "sources": [
+      "https://github.com/connectbot/connectbot/blob/78cca0c0010f72ea9ff70b9b10edffd095983fab/app/src/main/res/values-sl/strings.xml",
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/sl.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/sl.po",
+      "https://support.google.com/youtube/answer/3070607?hl=sl-IN",
+      "https://github.com/GNOME/seahorse/blob/main/po/sl.po"
+    ]
+  },
+  "sm": {
+    "writtenForm": "Standard written Samoan",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki supports Teuteu and Tape. Check glottal stops, macrons and technical borrowings before use.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/sm.json"
+    ]
+  },
+  "sn": {
+    "writtenForm": "Standard Shona",
+    "active": 0,
+    "draft": 44,
+    "note": "Tsvaga is supported. Native versus borrowed password, connection and server labels still need review.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/sn.json"
+    ]
+  },
+  "so": {
+    "writtenForm": "Standard Somali",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki supports Raadi and Magaca isticmaalaha. Check whether the status phrases convey a connection rather than a closed window.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/so.json"
+    ]
+  },
+  "sq": {
+    "writtenForm": "Standard Albanian",
+    "active": 0,
+    "draft": 44,
+    "note": "GNOME supports Terminali and toolbar imperatives. Need evidence for the SSH host and forwarding vocabulary.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/sq.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/sq.po"
+    ]
+  },
+  "sr": {
+    "writtenForm": "Serbian in the Cyrillic script",
+    "active": 113,
+    "draft": 0,
+    "note": "Use the ConnectBot forms Домаћин and Прослеђени портови. Keep one script and the GNOME and MediaWiki verb Уреди. The Serbian SSH key guide uses идентитет for the user authenticated by keys.",
+    "sources": [
+      "https://github.com/connectbot/connectbot/blob/78cca0c0010f72ea9ff70b9b10edffd095983fab/app/src/main/res/values-sr/strings.xml",
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/sr-ec.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/sr.po",
+      "https://support.google.com/youtube/answer/3071034?hl=sr_Latn",
+      "https://support.google.com/youtube/answer/3070607?hl=sr__"
+    ]
+  },
+  "sr-latn": {
+    "writtenForm": "Standard Serbian, Latin script (Ekavian)",
+    "active": 113,
+    "draft": 0,
+    "note": "Use Ekavian forms in Latin script. GNOME and MediaWiki confirm Uredi and Sačuvaj. SSH terms follow the Cyrillic ConnectBot catalog. Serbian SSH terminology uses identitet for the user authenticated by keys.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/sr-el.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/sr@latin.po",
+      "https://github.com/connectbot/connectbot/blob/78cca0c0010f72ea9ff70b9b10edffd095983fab/app/src/main/res/values-sr/strings.xml",
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/sr-ec.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/sr.po",
+      "https://support.google.com/youtube/answer/3071034?hl=sr_Latn",
+      "https://support.google.com/youtube/answer/3070607?hl=sr__"
+    ]
+  },
+  "ss": {
+    "writtenForm": "Standard siSwati; Latin script",
+    "active": 0,
+    "draft": 44,
+    "note": "Sesha and Hlela are supported. Too few settings, status and networking examples were found.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/ss.json"
+    ]
+  },
+  "st": {
+    "writtenForm": "Standard Sesotho / Southern Sotho; Latin script",
+    "active": 0,
+    "draft": 44,
+    "note": "Fetola is supported. Verify the distinct delete and cancel actions, network nouns and borrowed terms.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/st.json"
+    ]
+  },
+  "su": {
+    "writtenForm": "Sundanese in the Latin script",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki supports Kecap sandi and Paluruh. Technical verbs and Sundanese loanword spelling need review.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/su.json"
+    ]
+  },
+  "sv": {
+    "writtenForm": "Standard Swedish",
+    "active": 113,
+    "draft": 0,
+    "note": "Use Lokal and Fjärr from ConnectBot and the GNOME infinitive-style controls. Retain the full wording for port forwarding. XPipe uses Identiteter for sign-in records and SSH-identitet in SSH context.",
+    "sources": [
+      "https://github.com/connectbot/connectbot/blob/78cca0c0010f72ea9ff70b9b10edffd095983fab/app/src/main/res/values-sv/strings.xml",
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/sv.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/sv.po",
+      "https://github.com/xpipe-io/xpipe/blob/master/lang/strings/translations_sv.properties",
+      "https://learn.microsoft.com/sv-se/powershell/scripting/security/remoting/ssh-remoting-in-powershell?view=powershell-7.6"
+    ]
+  },
+  "sw": {
+    "writtenForm": "Standard Kiswahili",
+    "active": 0,
+    "draft": 44,
+    "note": "Android supports muunganisho and MediaWiki supports Hariri. Review the terminal, light and dark themes, and port terminology.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/sw.json",
+      "https://support.google.com/android/answer/2651367?hl=sw"
+    ]
+  },
+  "ta": {
+    "writtenForm": "Standard written Tamil",
+    "active": 113,
+    "draft": 0,
+    "note": "ConnectBot supports போர்ட் and the terminal loanword. Use short action forms as in GNOME and Android networking terminology. The Aspera SSH guide uses அடையாளம் for the key record label.",
+    "sources": [
+      "https://github.com/connectbot/connectbot/blob/78cca0c0010f72ea9ff70b9b10edffd095983fab/app/src/main/res/values-ta/strings.xml",
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/ta.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/ta.po",
+      "https://support.google.com/android/answer/12759978?hl=ta",
+      "https://support.google.com/youtube/answer/3070607?hl=ta",
+      "https://github.com/GNOME/seahorse/blob/main/po/ta.po"
+    ]
+  },
+  "te": {
+    "writtenForm": "Standard Telugu",
+    "active": 0,
+    "draft": 44,
+    "note": "Android uses the connection loanword and polite actions. GNOME supports టెర్మినల్ but the mixed register and loanwords need review.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/te.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/te.po",
+      "https://support.google.com/android/answer/2651367?hl=te"
+    ]
+  },
+  "tet": {
+    "writtenForm": "Tetum Prasa, contemporary official orthography",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki supports Buka, Edita and Halakon. Verify contemporary orthography and Portuguese loans for ports and settings.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/tet.json"
+    ]
+  },
+  "tg": {
+    "writtenForm": "Tajik in the Cyrillic script",
+    "active": 0,
+    "draft": 44,
+    "note": "GNOME supports Терминал and infinitive actions. Connection, password and port terms still need corroboration.",
+    "sources": [
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/tg.po"
+    ]
+  },
+  "th": {
+    "writtenForm": "Standard Thai",
+    "active": 113,
+    "draft": 0,
+    "note": "Follow ConnectBot for the theme descriptors and วาง for paste. Keep the descriptive port forwarding label and ordinary action verbs. Crabby Shell lists ข้อมูลประจำตัว alongside saved connections and groups. Cloudzy confirms the qualified SSH expression.",
+    "sources": [
+      "https://github.com/connectbot/connectbot/blob/78cca0c0010f72ea9ff70b9b10edffd095983fab/app/src/main/res/values-th/strings.xml",
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/th.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/th.po",
+      "https://play.google.com/store/apps/details?hl=th&id=com.crabbyshell.crabbyshell",
+      "https://cloudzy.com/th/kb/resolve-ssh-connectivity-issues/",
+      "https://github.com/GNOME/seahorse/blob/main/po/th.po"
+    ]
+  },
+  "ti": {
+    "writtenForm": "Standard written Tigrinya",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki supports the username and password pair. Check command endings, the settings label and networking loans.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/ti.json"
+    ]
+  },
+  "tk": {
+    "writtenForm": "Turkmen in the Latin script",
+    "active": 0,
+    "draft": 44,
+    "note": "Use Parol and Hasapdan çyk from MediaWiki. The network and terminal vocabulary needs more evidence.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/tk.json"
+    ]
+  },
+  "tl": {
+    "writtenForm": "Standard Filipino",
+    "active": 113,
+    "draft": 0,
+    "note": "Same written form as fil. Android help confirms connection verbs and natural English loanwords. Firefox confirms the prefixed paste action. Aspera uses Pagkakakilanlan for SSH records, Google Home uses Pag-forward ng port and Google Ads uses snippet ng code with the English technical loan.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/master/languages/i18n/tl.json",
+      "https://github.com/mozilla-l10n/firefox-l10n/blob/main/tl/toolkit/toolkit/global/textActions.ftl",
+      "https://support.google.com/android/answer/9075847?hl=fil",
+      "https://support.google.com/youtube/answer/3070607?hl=fil",
+      "https://support.google.com/googlehome/answer/6274503?hl=fil",
+      "https://support.google.com/google-ads/answer/2476688?hl=fil"
+    ]
+  },
+  "tn": {
+    "writtenForm": "Standard Setswana; Latin script",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki confirms Senka and Leina la modirisi. Confirm the port loanword and nominal forms with a Setswana reviewer.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/tn.json"
+    ]
+  },
+  "to": {
+    "writtenForm": "Standard written Tongan with fakauʻa and macrons",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki supports Kaniseli and Kumi. Check stress marks, glottal stops and technical loans.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/to.json"
+    ]
+  },
+  "tpi": {
+    "writtenForm": "Written Tok Pisin",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki supports Painim, Senisim and Logaut. Review technical loans and the status aspect markers.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/tpi.json"
+    ]
+  },
+  "tr": {
+    "writtenForm": "Standard Turkish",
+    "active": 113,
+    "draft": 0,
+    "note": "Prefer Port and Port yönlendirme from ConnectBot. The action buttons use short imperatives as in GNOME. XPipe uses Kimlikler for the list and SSH kimliği for an entry.",
+    "sources": [
+      "https://github.com/connectbot/connectbot/blob/78cca0c0010f72ea9ff70b9b10edffd095983fab/app/src/main/res/values-tr/strings.xml",
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/tr.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/tr.po",
+      "https://github.com/xpipe-io/xpipe/blob/master/lang/strings/translations_tr.properties"
+    ]
+  },
+  "ts": {
+    "writtenForm": "Standard Xitsonga; Latin script",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki supports Lava and Lulamisa. Verify noun agreement and the technical nouns throughout.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/ts.json"
+    ]
+  },
+  "tt": {
+    "writtenForm": "Standard Tatar, Cyrillic script",
+    "active": 0,
+    "draft": 44,
+    "note": "The Cyrillic MediaWiki catalog confirms Серсүз and Кулланучы исеме. SSH status and forwarding still need verification.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/tt-cyrl.json"
+    ]
+  },
+  "ug": {
+    "writtenForm": "Uyghur in the Arabic script",
+    "active": 0,
+    "draft": 44,
+    "note": "GNOME confirms تېرمىنال and the short clipboard actions. Need application usage of host, port and key terms.",
+    "sources": [
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/ug.po"
+    ]
+  },
+  "uk": {
+    "writtenForm": "Standard Ukrainian",
+    "active": 113,
+    "draft": 0,
+    "note": "Use ConnectBot’s Переадресація портів and Комбінації клавіш and GNOME clipboard verbs. The Aspera key guide renders the identity field as Ідентифікаційні дані.",
+    "sources": [
+      "https://github.com/connectbot/connectbot/blob/78cca0c0010f72ea9ff70b9b10edffd095983fab/app/src/main/res/values-uk/strings.xml",
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/uk.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/uk.po",
+      "https://support.google.com/youtube/answer/3070607?hl=uk-4",
+      "https://bursucm.com/docs/uk/",
+      "https://vds.guru/uk/blog/post/ssh-two-factor-authentication-google-authenticator/"
+    ]
+  },
+  "ur": {
+    "writtenForm": "Standard Urdu",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki supports صارف نام and پاس ورڈ. Confirm connection statuses and the balance between loanwords and native actions.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/ur.json"
+    ]
+  },
+  "uz": {
+    "writtenForm": "Uzbek in the Latin script",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki supports Foydalanuvchi nomi and Google uses Sozlamalar. Check terminal and SSH loans plus the theme contrast.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/uz.json",
+      "https://support.google.com/youtube/answer/10232409?co=GENIE.Platform%3DAndroid&hl=uz"
+    ]
+  },
+  "uz-cyrl": {
+    "writtenForm": "Standard Uzbek, Cyrillic script",
+    "active": 0,
+    "draft": 44,
+    "note": "Cyrillic telecom usage supports уланиш. Verify script-specific choice of UI loans and the SSH terms.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/uz.json",
+      "https://kun.uz/kr/news/2023/10/21/volteni-buxoroda-kutib-oling"
+    ]
+  },
+  "vi": {
+    "writtenForm": "Standard Vietnamese",
+    "active": 113,
+    "draft": 0,
+    "note": "ConnectBot supports Chuyển tiếp cổng and Ngắt kết nối. Keep Android-style action wording and distinguish logs from history. XPipe uses Danh tính for a saved connection identity. Retain the SSH qualifier here.",
+    "sources": [
+      "https://github.com/connectbot/connectbot/blob/78cca0c0010f72ea9ff70b9b10edffd095983fab/app/src/main/res/values-vi/strings.xml",
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/vi.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/vi.po",
+      "https://support.google.com/android/answer/9075847?hl=vi-VN",
+      "https://github.com/xpipe-io/xpipe/blob/master/lang/strings/translations_vi.properties"
+    ]
+  },
+  "war": {
+    "writtenForm": "Standard written Waray",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki supports Bilnga and Igliwat. Verify the spelling and use of the borrowed button verbs and network terms.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/war.json"
+    ]
+  },
+  "wo": {
+    "writtenForm": "Wolof in the Latin script",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki supports Seet and Turu jëfandikukat. Technical coinages for terminal, forwarding and sync need local review.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/wo.json"
+    ]
+  },
+  "xh": {
+    "writtenForm": "Standard isiXhosa",
+    "active": 0,
+    "draft": 44,
+    "note": "GNOME supports Kopa and Ncamathisela. Review the singular and plural of connections as well as the port terminology.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/xh.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/xh.po"
+    ]
+  },
+  "yo": {
+    "writtenForm": "Standard Yoruba",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki supports Orúkọ olùmúlò. Verify tone marks, the unlock wording and loanwords with a Yoruba reviewer.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/yo.json"
+    ]
+  },
+  "yue": {
+    "writtenForm": "Written Cantonese in Traditional characters, with Hong Kong-style technical vocabulary",
+    "active": 0,
+    "draft": 44,
+    "note": "Hong Kong terminology is supported for written Chinese. Evidence for Cantonese progress and no-result phrasing was insufficient.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/zh-hk.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/zh_HK.po"
+    ]
+  },
+  "zh": {
+    "writtenForm": "Standard written Chinese in simplified characters",
+    "active": 113,
+    "draft": 0,
+    "note": "GNOME confirms 终端 and 粘贴. MediaWiki uses 用户名 and Microsoft uses 端口 for SSH. Use short verb-object actions. XPipe and a Termius walkthrough both distinguish a reusable 身份 from a private key.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/zh-hans.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/zh_CN.po",
+      "https://learn.microsoft.com/zh-cn/troubleshoot/windows-server/system-management-components/troubleshoot-openssh-windows-firewall-port22",
+      "https://github.com/xpipe-io/xpipe/blob/master/lang/strings/translations_zh-Hans.properties",
+      "https://www.vedfolnir.com/sc/termius-ssh-new-identity-add-key/",
+      "https://docs.github.com/zh/authentication/connecting-to-github-with-ssh/working-with-ssh-key-passphrases"
+    ]
+  },
+  "zh-hant": {
+    "writtenForm": "Traditional Chinese, Taiwan standard written usage",
+    "active": 113,
+    "draft": 0,
+    "note": "GNOME and MediaWiki support 終端機 and 使用者名稱. Microsoft confirms 連接埠轉送 and 主機 in Taiwan usage. XPipe uses 身分 for a saved identity. A Termius walkthrough confirms its distinction from a private key.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/zh-hant.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/zh_TW.po",
+      "https://learn.microsoft.com/zh-tw/windows-server/remote/remote-desktop-services/remotepc/remote-desktop-allow-outside-access",
+      "https://github.com/xpipe-io/xpipe/blob/master/lang/strings/translations_zh-Hant.properties",
+      "https://blog.vedfolnir.com/termius-ssh-new-identity-add-key/",
+      "https://learn.microsoft.com/zh-tw/azure/hdinsight/hdinsight-hadoop-linux-use-ssh-unix"
+    ]
+  },
+  "zh-hant-hk": {
+    "writtenForm": "Traditional Chinese with Hong Kong standard written terminology",
+    "active": 113,
+    "draft": 0,
+    "note": "Use MediaWiki’s 用戶名稱 and GNOME’s 終端機. Keep 網絡 for Hong Kong, with conventional Traditional Chinese port wording. Use the 身份 spelling attested in the Traditional Chinese Termius walkthrough for reusable logins.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/zh-hk.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/zh_HK.po",
+      "https://learn.microsoft.com/zh-tw/windows-server/remote/remote-desktop-services/remotepc/remote-desktop-allow-outside-access",
+      "https://github.com/xpipe-io/xpipe/blob/master/lang/strings/translations_zh-Hant.properties",
+      "https://blog.vedfolnir.com/termius-ssh-new-identity-add-key/"
+    ]
+  },
+  "zh-hant-mo": {
+    "writtenForm": "Traditional Chinese with Hong Kong standard written terminology",
+    "active": 113,
+    "draft": 0,
+    "note": "Use MediaWiki’s 用戶名稱 and GNOME’s 終端機. Keep 網絡 for Hong Kong, with conventional Traditional Chinese port wording. Use the 身份 spelling attested in the Traditional Chinese Termius walkthrough for reusable logins.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/zh-hk.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/zh_HK.po",
+      "https://learn.microsoft.com/zh-tw/windows-server/remote/remote-desktop-services/remotepc/remote-desktop-allow-outside-access",
+      "https://github.com/xpipe-io/xpipe/blob/master/lang/strings/translations_zh-Hant.properties",
+      "https://blog.vedfolnir.com/termius-ssh-new-identity-add-key/"
+    ]
+  },
+  "zh-hant-tw": {
+    "writtenForm": "Traditional Chinese, Taiwan standard written usage",
+    "active": 113,
+    "draft": 0,
+    "note": "GNOME and MediaWiki support 終端機 and 使用者名稱. Microsoft confirms 連接埠轉送 and 主機 in Taiwan usage. XPipe uses 身分 for a saved identity. A Termius walkthrough confirms its distinction from a private key.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/zh-hant.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/zh_TW.po",
+      "https://learn.microsoft.com/zh-tw/windows-server/remote/remote-desktop-services/remotepc/remote-desktop-allow-outside-access",
+      "https://github.com/xpipe-io/xpipe/blob/master/lang/strings/translations_zh-Hant.properties",
+      "https://blog.vedfolnir.com/termius-ssh-new-identity-add-key/"
+    ]
+  },
+  "zh-hk": {
+    "writtenForm": "Traditional Chinese with Hong Kong standard written terminology",
+    "active": 113,
+    "draft": 0,
+    "note": "Use MediaWiki’s 用戶名稱 and GNOME’s 終端機. Keep 網絡 for Hong Kong, with conventional Traditional Chinese port wording. Use the 身份 spelling attested in the Traditional Chinese Termius walkthrough for reusable logins.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/zh-hk.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/zh_HK.po",
+      "https://learn.microsoft.com/zh-tw/windows-server/remote/remote-desktop-services/remotepc/remote-desktop-allow-outside-access",
+      "https://github.com/xpipe-io/xpipe/blob/master/lang/strings/translations_zh-Hant.properties",
+      "https://blog.vedfolnir.com/termius-ssh-new-identity-add-key/"
+    ]
+  },
+  "zh-mo": {
+    "writtenForm": "Traditional Chinese with Hong Kong standard written terminology",
+    "active": 113,
+    "draft": 0,
+    "note": "Use MediaWiki’s 用戶名稱 and GNOME’s 終端機. Keep 網絡 for Hong Kong, with conventional Traditional Chinese port wording. Use the 身份 spelling attested in the Traditional Chinese Termius walkthrough for reusable logins.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/zh-hk.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/zh_HK.po",
+      "https://learn.microsoft.com/zh-tw/windows-server/remote/remote-desktop-services/remotepc/remote-desktop-allow-outside-access",
+      "https://github.com/xpipe-io/xpipe/blob/master/lang/strings/translations_zh-Hant.properties",
+      "https://blog.vedfolnir.com/termius-ssh-new-identity-add-key/"
+    ]
+  },
+  "zh-tw": {
+    "writtenForm": "Traditional Chinese, Taiwan standard written usage",
+    "active": 113,
+    "draft": 0,
+    "note": "GNOME and MediaWiki support 終端機 and 使用者名稱. Microsoft confirms 連接埠轉送 and 主機 in Taiwan usage. XPipe uses 身分 for a saved identity. A Termius walkthrough confirms its distinction from a private key.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/zh-hant.json",
+      "https://github.com/GNOME/gnome-terminal/blob/18605d5d69940fc6bf46e563bf193efadd4f7f41/po/zh_TW.po",
+      "https://learn.microsoft.com/zh-tw/windows-server/remote/remote-desktop-services/remotepc/remote-desktop-allow-outside-access",
+      "https://github.com/xpipe-io/xpipe/blob/master/lang/strings/translations_zh-Hant.properties",
+      "https://blog.vedfolnir.com/termius-ssh-new-identity-add-key/"
+    ]
+  },
+  "zu": {
+    "writtenForm": "Standard isiZulu",
+    "active": 0,
+    "draft": 44,
+    "note": "MediaWiki supports Igama lomsebenzisi. Check the connection noun classes, password loan and forwarding vocabulary.",
+    "sources": [
+      "https://github.com/wikimedia/mediawiki/blob/cd74edecede80da8111eaab5149b910f5a375552/languages/i18n/zu.json"
+    ]
+  }
+}

@@ -10,6 +10,9 @@ namespace BoostSSH;
 
 internal static class Ui
 {
+    internal static FlowDirection Direction => System.Globalization.CultureInfo.CurrentUICulture.TextInfo.IsRightToLeft
+            ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+
     internal static readonly FontFamily Monospace = new("Cascadia Mono, Consolas, DejaVu Sans Mono");
 
     // Android permits an empty nickname. Give the row and tab a readable
@@ -118,8 +121,12 @@ internal static class Ui
         return field;
     }
 
-    public static CheckBox Check(string label, string id, bool value) =>
-        new CheckBox { Content = label, IsChecked = value }.Id(id);
+    public static CheckBox Check(string label, string id, bool value)
+    {
+        var check = new CheckBox { Content = Label(label), IsChecked = value }.Id(id);
+        AutomationProperties.SetName(check, label);
+        return check;
+    }
 
     // Forms and prompts keep their intended width. Views with long text or
     // filenames can opt into resizing. SizeToContent still tracks dynamic fields
@@ -127,7 +134,7 @@ internal static class Ui
     public static Window Panel(string title, out StackPanel body, double width = 455, bool resizable = false)
     {
         body = new StackPanel { Margin = new Thickness(20), Spacing = 12 };
-        return new Window { Title = title, Width = width, MaxHeight = 690, MinWidth = 320,
+        return new Window { FlowDirection = Direction, Title = title, Width = width, MaxHeight = 690, MinWidth = 320,
             CanResize = resizable, CanMaximize = resizable, CanMinimize = false,
             SizeToContent = SizeToContent.Height, WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Content = new ScrollViewer { Content = body }, ShowInTaskbar = false };
@@ -152,13 +159,13 @@ internal static class Ui
 
     public static Task<string?> Choose(Window owner, string title, string message, CancellationToken ct, params string[] choices)
     {
-        var dialog = Panel(title, out var body);
+        var dialog = Panel(Strings.Get(title), out var body);
         body.Children.Add(Label(message));
         var row = Actions();
         bool destructive = choices[0] is "Disconnect" or "Delete" or "Remove" or "Exit" or "Leave";
         foreach (var choice in choices)
         {
-            var button = Action(choice, choice.Replace(" ", ""), () => dialog.Close(choice),
+            var button = Action(Strings.Get(choice), choice.Replace(" ", ""), () => dialog.Close(choice),
                 choice == choices[0] && !destructive);
             if (destructive && choice == choices[0]) button.Classes.Add("danger");
             if (choice == "Cancel")
@@ -173,6 +180,13 @@ internal static class Ui
         return ShowModal<string?>(dialog, owner, ct);
     }
 
+    private static TextBlock TechnicalLabel(string text, bool bold = false)
+    {
+        var label = Label(text, bold: bold);
+        label.FlowDirection = FlowDirection.LeftToRight;
+        return label;
+    }
+
     public static Task<string?> ReviewHost(Window owner, string host, int port, string algorithm,
         string fingerprint, bool changed)
     {
@@ -184,16 +198,17 @@ internal static class Ui
             ? "BoostSSH stopped this connection. Confirm the new key with the server administrator before updating the saved key."
             : "Compare this fingerprint with one from the server administrator before connecting."));
         body.Children.Add(UiDivider());
-        body.Children.Add(Across(Label("Host"), Label(host, 14, true).Id("TrustHost"), "94,*"));
-        body.Children.Add(Across(Label("Port"), Label(port.ToString()).Id("TrustPort"), "94,*"));
-        body.Children.Add(Across(Label("Algorithm"), Label(algorithm).Id("TrustAlgorithm"), "94,*"));
+        body.Children.Add(Across(Label(Strings.Get("Host")), TechnicalLabel(host, true).Id("TrustHost"), "94,*"));
+        body.Children.Add(Across(Label(Strings.Get("Port")), TechnicalLabel(port.ToString()).Id("TrustPort"), "94,*"));
+        body.Children.Add(Across(Label("Algorithm"), TechnicalLabel(algorithm).Id("TrustAlgorithm"), "94,*"));
         body.Children.Add(Label("Fingerprint", 13, true));
         var value = Field("Fingerprint", "Fingerprint", fingerprint);
+        value.FlowDirection = FlowDirection.LeftToRight;
         value.IsReadOnly = true;
         value.FontFamily = Monospace;
         value.TextWrapping = TextWrapping.Wrap;
         body.Children.Add(value);
-        var cancel = Action(changed ? "OK" : "Cancel", changed ? "OK" : "Cancel", dialog.Close);
+        var cancel = Action(changed ? "OK" : Strings.Get("Cancel"), changed ? "OK" : "Cancel", dialog.Close);
         cancel.IsCancel = true;
         body.Children.Add(changed ? Actions(cancel) : Actions(
             Action("Trust and save", "Save", () => dialog.Close("Save"), true),
@@ -210,9 +225,9 @@ internal static class Ui
         AutomationProperties.SetName(field, label);
         body.Children.Add(Label(label));
         body.Children.Add(field);
-        var ok = Action("Continue", "Continue", () => dialog.Close(field.Text ?? ""), true);
+        var ok = Action(Strings.Get("Continue"), "Continue", () => dialog.Close(field.Text ?? ""), true);
         ok.IsDefault = true;
-        var cancel = Action("Cancel", "Cancel", dialog.Close);
+        var cancel = Action(Strings.Get("Cancel"), "Cancel", dialog.Close);
         cancel.IsCancel = true;
         body.Children.Add(Actions(ok, cancel));
         dialog.Opened += (_, _) => field.Focus();

@@ -13,6 +13,8 @@ public static class Headless
     [System.Runtime.CompilerServices.ModuleInitializer]
     internal static void IsolateProfile()
     {
+        // Existing UI assertions use English unless a test selects another culture.
+        System.Globalization.CultureInfo.DefaultThreadCurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo("en-US");
         Environment.SetEnvironmentVariable("BOOSTSSH_DATA_DIR",
             Path.Combine(Path.GetTempPath(), "BoostSSH.Tests-" + Guid.NewGuid().ToString("N")));
     }

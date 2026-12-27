@@ -1,5 +1,6 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Media;
 using Avalonia.Input;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
@@ -26,7 +27,9 @@ internal static class AgentPrompt
             $"Allow {app} to list your public SSH keys?"));
         if (signing)
         {
-            body.Children.Add(Label(request.KeyId, 13).Id("AgentFingerprint"));
+            var fingerprint = Label(request.KeyId, 13).Id("AgentFingerprint");
+            fingerprint.FlowDirection = FlowDirection.LeftToRight;
+            body.Children.Add(fingerprint);
             body.Children.Add(Label("Approve only if you started this request. The agent cannot verify the destination.", 13));
         }
         if (request.Wsl)
@@ -60,6 +63,7 @@ internal static class AgentPrompt
         tree.Items.Add(nodes[^1]);
         body.Children.Add(tree);
         var path = Label("", 13).Id("AgentTarget");
+        path.FlowDirection = FlowDirection.LeftToRight;
         var remember = Check("Remember this decision on this PC", "AgentRemember", false);
         remember.IsEnabled = request.CanRemember;
         var hint = Label("", 13);
@@ -190,7 +194,7 @@ internal static class AgentPrompt
         body.Children.Add(Actions(
             Action("Allow app…", "AgentAddAllow", () => _ = Add(true)),
             Action("Block app…", "AgentAddBlock", () => _ = Add(false)),
-            Action("Remove", "AgentRemove", () =>
+            Action(Strings.Get("Remove"), "AgentRemove", () =>
             {
                 if (rules.SelectedItem is ListBoxItem { Tag: AgentCallerRule rule })
                 {
@@ -198,8 +202,8 @@ internal static class AgentPrompt
                     Refresh();
                 }
             })));
-        body.Children.Add(Actions(Action("Cancel", "AgentCancel", dialog.Close),
-            Action("Save", "AgentSave", () => dialog.Close(policy with
+        body.Children.Add(Actions(Action(Strings.Get("Cancel"), "AgentCancel", dialog.Close),
+            Action(Strings.Get("Save"), "AgentSave", () => dialog.Close(policy with
             {
                 Mode = (AgentCallerMode)mode.SelectedIndex, TrustedOnly = trusted.IsChecked == true,
                 BlockAi = ai.IsChecked == true, BlockCodex = codex.IsChecked == true,

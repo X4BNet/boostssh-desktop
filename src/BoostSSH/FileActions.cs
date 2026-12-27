@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using static BoostSSH.Ui;
 
@@ -23,6 +24,7 @@ internal static class FileActions
     {
         var dialog = Panel("Remote files · " + session.Name, out var body, 580, resizable: true);
         var path = Field("Directory", "RemotePath", session.View.Snapshot?.WorkingDirectory ?? ".");
+        path.FlowDirection = FlowDirection.LeftToRight;
         var list = new ListBox { Height = 290 }.Id("RemoteFiles");
         AutomationProperties.SetName(list, "Remote files and folders");
         var row = new FuncDataTemplate<SshFileEntry>((entry, _) =>
@@ -107,7 +109,7 @@ internal static class FileActions
             Action("Up", "Up", () => _ = Run(() => Load(directory.TrimEnd('/') + "/.."))))));
         body.Children.Add(list);
         body.Children.Add(status);
-        var close = Action("Close", "Close", dialog.Close);
+        var close = Action(Strings.Get("Close"), "Close", dialog.Close);
         close.IsCancel = true;
         body.Children.Add(Actions(Action("Open or download", "Download", () => _ = Run(Open), true),
             Action("Upload…", "Upload", () => _ = Run(Upload)), close));
@@ -133,6 +135,7 @@ internal static class FileActions
         var dialog = Panel("Local forwards · " + session.Name, out var body);
         var local = Field("Local port (0 for automatic)", "LocalPort", "0");
         var dest = Field("Destination host:port", "Destination");
+        local.FlowDirection = dest.FlowDirection = FlowDirection.LeftToRight;
         var list = new ListBox { Height = 125 }.Id("ForwardList");
         var status = Label("", 13).Id("ForwardStatus");
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
@@ -142,7 +145,7 @@ internal static class FileActions
         });
         stop.IsEnabled = false;
         list.SelectionChanged += (_, _) => stop.IsEnabled = list.SelectedItem is int;
-        var close = Action("Close", "Close", dialog.Close);
+        var close = Action(Strings.Get("Close"), "Close", dialog.Close);
         close.IsCancel = true;
         async Task Run(Packet? request)
         {
