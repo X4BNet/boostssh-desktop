@@ -1,4 +1,4 @@
-"""Submit one free MSIX update for certification, leaving publication to a person."""
+"""Submit a free, private-audience MSIX update for certification with a manual release hold."""
 import json
 import os
 from pathlib import Path
@@ -19,6 +19,16 @@ def msstore(*args, payload=None):
         return json.loads(result.stdout)
 
 
+def read_private_submission(product, expected_id):
+    # The CLI returns the pending draft if one exists, otherwise the last
+    # published submission. Hidden alone does not guarantee restricted access.
+    data = msstore("submission", "get", product)
+    match data:
+        case {"Id": actual, "Visibility": "Private", "Pricing": {"PriceId": "Free"}} if actual == expected_id:
+            return data
+    raise ValueError("Cannot verify the expected free, private Store submission")
+
+
 def submit(product, package):
     with zipfile.ZipFile(package) as archive:
         identity = ET.fromstring(archive.read("AppxManifest.xml")).find("{*}Identity").get("Name")
@@ -32,6 +42,8 @@ def submit(product, package):
     if not published_id:
         raise ValueError("Missing published submission ID")
 
+    # Refuse to create an update for a public product or change its pricing.
+    read_private_submission(product, published_id)
     msstore("publish", str(package), "--appId", product, "--priceId", "Free", "--noCommit")
 
     def pending_id():
@@ -45,14 +57,11 @@ def submit(product, package):
     draft_id = pending_id()
 
     def draft():
-        # submission get falls back to the last published submission if there
-        # is no pending draft. Verify the ID and payload before each write.
-        data = msstore("submission", "get", product)
+        data = read_private_submission(product, draft_id)
         active = [item["FileName"] for item in data["ApplicationPackages"]
                   if item["FileStatus"] != "PendingDelete"]
-        if (data["Id"] != draft_id or data["Status"] != "PendingCommit"
-                or data["Pricing"]["PriceId"] != "Free" or active != [package.name]):
-            raise ValueError("Unexpected Store draft, status, price or package")
+        if data["Status"] != "PendingCommit" or active != [package.name]:
+            raise ValueError("Unexpected Store draft status or package")
         return data
 
     data = draft()
@@ -66,4 +75,4 @@ def submit(product, package):
 
 if __name__ == "__main__":
     submit(os.environ["PRODUCT_ID"], Path(os.environ["MSIX_PATH"]))
-    print("Submitted for certification. Release manually in Partner Center after certification.")
+    print("Submitted for certification. Verify the private groups and no public release date before releasing manually.")

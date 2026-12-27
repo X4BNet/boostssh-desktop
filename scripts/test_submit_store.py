@@ -17,7 +17,8 @@ class SubmitStoreTests(unittest.TestCase):
             archive.writestr("AppxManifest.xml", '<Package><Identity Name="Example.App"/></Package>')
         self.app = {"Id": "product", "PackageIdentityName": "Example.App",
                     "PendingApplicationSubmission": None, "LastPublishedApplicationSubmission": {"Id": "1"}}
-        self.draft = {"Id": "2", "Status": "PendingCommit", "Pricing": {"PriceId": "Free"},
+        self.published = {"Id": "1", "Visibility": "Private", "Pricing": {"PriceId": "Free"}}
+        self.draft = {"Id": "2", "Status": "PendingCommit", "Visibility": "Private", "Pricing": {"PriceId": "Free"},
                       "ApplicationPackages": [{"FileStatus": "PendingDelete", "FileName": "old.msix"},
                                               {"FileStatus": "PendingUpload", "FileName": self.package.name}],
                       "TargetPublishMode": "Immediate", "NotesForCertification": "Private notes"}
@@ -36,14 +37,16 @@ class SubmitStoreTests(unittest.TestCase):
         elif args[1:3] == ["submission", "update"]:
             self.assertEqual(["product", "-"], args[3:])
             self.assertEqual({**self.draft, "TargetPublishMode": "Manual"}, json.loads(input))
-            self.draft = json.loads(input)
+            self.draft.update(json.loads(input))
             self.on_update()
-        response = self.app if args[1] == "apps" else self.draft
+        response = self.draft if self.app["PendingApplicationSubmission"] else self.published
+        if args[1] == "apps":
+            response = self.app
         return subprocess.CompletedProcess(args, 0, json.dumps(response).encode())
 
     def test_only_verified_manual_draft_is_committed(self):
         submit("product", self.package)
-        self.assertEqual(["apps get", "publish", "apps get", "submission get", "submission update",
+        self.assertEqual(["apps get", "submission get", "publish", "apps get", "submission get", "submission update",
                           "apps get", "submission get", "submission publish"],
                          [" ".join(call[:2]) if call[0] != "publish" else "publish" for call in self.calls])
 
@@ -54,8 +57,29 @@ class SubmitStoreTests(unittest.TestCase):
                 submit("product", self.package)
         self.assertEqual([["apps", "get", "product"]] * 3, self.calls)
 
+    def test_only_existing_free_private_product_can_receive_upload(self):
+        for changes in ({"Id": "other"}, {"Visibility": "Public"}, {"Visibility": "Hidden"},
+                        {"Visibility": None}, {"Visibility": "private"}, {"Pricing": {"PriceId": "Tier2"}},
+                        {"Pricing": None}):
+            with self.subTest(changes=changes), patch.dict(self.published, changes), self.assertRaises(ValueError):
+                submit("product", self.package)
+        with patch.dict(self.published), self.assertRaises(ValueError):
+            del self.published["Visibility"]
+            submit("product", self.package)
+        self.assertTrue(all(call[1] == "get" for call in self.calls))
+
+    def test_unexpected_draft_audience_or_price_stops_before_metadata_change(self):
+        for changes in ({"Visibility": "Public"}, {"Visibility": "Hidden"}, {"Visibility": None},
+                        {"Pricing": {"PriceId": "Base"}}):
+            self.app["PendingApplicationSubmission"] = None
+            with self.subTest(changes=changes), patch.dict(self.draft, changes), self.assertRaises(ValueError):
+                submit("product", self.package)
+        self.assertNotIn(["submission", "update", "product", "-"], self.calls)
+        self.assertNotIn(["submission", "publish", "product"], self.calls)
+
     def test_changed_draft_or_unconfirmed_hold_never_commit(self):
         for changes in ({"Id": "1"}, {"TargetPublishMode": "Immediate"}, {"Pricing": {"PriceId": "Tier2"}},
+                        {"Visibility": "Public"}, {"Visibility": "Hidden"}, {"Visibility": None},
                         {"Status": "PendingPublication"}, {"ApplicationPackages": []}):
             with self.subTest(changes=changes):
                 self.app["PendingApplicationSubmission"] = None
