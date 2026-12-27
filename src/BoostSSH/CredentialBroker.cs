@@ -65,29 +65,35 @@ internal sealed partial class CredentialBroker : IDisposable
 
     internal void Attach(BrokerChannel peer)
     {
-        Detach();
-        channel = peer;
-        locked = store.Get<LockCode>("pin") != null;
-        peer.Closed.Register(() =>
+        lock (gate)
         {
-            lock (gate)
-                if (channel == peer) Lock();
-        });
-        peer.Listen(async (method, argument) =>
-        {
-            if (peer != channel) throw new UnauthorizedAccessException();
-            return await Invoke(method, argument, peer);
-        });
-        if (!locked) ResumeAgent();
-        PublishSearch();
+            Detach();
+            channel = peer;
+            locked = store.Get<LockCode>("pin") != null;
+            peer.Closed.Register(() =>
+            {
+                lock (gate)
+                    if (channel == peer) Lock();
+            });
+            peer.Listen(async (method, argument) =>
+            {
+                if (peer != channel) throw new UnauthorizedAccessException();
+                return await Invoke(method, argument, peer);
+            });
+            if (!locked) ResumeAgent();
+            PublishSearch();
+        }
     }
 
     internal void Detach()
     {
-        var current = channel;
-        channel = null;
-        current?.Dispose();
-        Lock();
+        lock (gate)
+        {
+            var current = channel;
+            channel = null;
+            current?.Dispose();
+            Lock();
+        }
     }
 
     private void Lock()
@@ -190,23 +196,7 @@ internal sealed partial class CredentialBroker : IDisposable
             switch (method)
             {
                 case "edit":
-                    var edits = Read<EditBatch>();
-                    CheckVersion(edits.Revision);
-                    Account.Edit(s =>
-                    {
-                        var retained = SavedCredentialOwners(Account.State).Keys.ToDictionary(id => id,
-                            id => new HashSet<string> { id });
-                        void Retain(string target, string source)
-                        {
-                            if (!retained.TryGetValue(source, out var origins)) return;
-                            if (!retained.TryGetValue(target, out var copies)) retained[target] = copies = [];
-                            // Keep provenance for this entire batch, including intermediate
-                            // copies and overwrites. A fresh identity must not erase approval.
-                            copies.UnionWith(origins);
-                        }
-                        foreach (var edit in edits.Changes) edit.Apply(s, Retain);
-                        ConfirmNewBindings(Account.State, s, retained);
-                    });
+                    await EditAccount(Read<EditBatch>(), source);
                     break;
                 case "backup":
                     var file = Read<BackupRequest>();
@@ -254,6 +244,55 @@ internal sealed partial class CredentialBroker : IDisposable
             return View();
         }
         finally { serial.Release(); }
+    }
+
+    private async Task EditAccount(EditBatch edits, BrokerChannel? source)
+    {
+        SyncState previous;
+        long generation;
+        lock (gate)
+        {
+            RequireUnlocked();
+            CheckVersion(edits.Revision);
+            previous = Account.State;
+            generation = accessGeneration;
+            CheckCaller(previous);
+        }
+        void CheckCaller(SyncState starting)
+        {
+            RequireUnlocked();
+            if (source != channel || source?.Closed.IsCancellationRequested == true ||
+                generation != accessGeneration || starting != previous || previous != Account.State)
+                throw new OperationCanceledException("Edit approval expired. Review the change again.");
+        }
+        // A synchronous confirmation must not occupy the control reader: the
+        // same desktop must still be able to lock while its prompt is open.
+        await Task.Run(() =>
+        {
+            var retained = SavedCredentialOwners(previous).Keys.ToDictionary(id => id,
+                id => new HashSet<string> { id });
+            void Retain(string target, string origin)
+            {
+                if (!retained.TryGetValue(origin, out var origins)) return;
+                if (!retained.TryGetValue(target, out var copies)) retained[target] = copies = [];
+                // Keep provenance for this entire batch, including intermediate
+                // copies and overwrites. A fresh identity must not erase approval.
+                copies.UnionWith(origins);
+            }
+            Account.Edit(next =>
+            {
+                foreach (var edit in edits.Changes) edit.Apply(next, Retain);
+            }, (starting, next, publish) =>
+            {
+                lock (gate) CheckCaller(starting);
+                ConfirmNewBindings(previous, next, retained);
+                lock (gate)
+                {
+                    CheckCaller(starting);
+                    publish();
+                }
+            });
+        });
     }
 
     private void CommitImported(SyncState previous, SyncState next, Action publish,

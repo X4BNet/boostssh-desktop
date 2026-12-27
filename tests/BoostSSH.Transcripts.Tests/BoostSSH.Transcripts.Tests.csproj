@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/BoostSSH.Transcripts/BoostSSH.Transcripts.csproj" />
+    <ProjectReference Include="../../src/BoostSSH.Terminal/BoostSSH.Terminal.csproj" />
     <PackageReference Include="Avalonia.Headless.XUnit" Version="12.2.2" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
     <PackageReference Include="xunit.v3" Version="3.2.2" />
