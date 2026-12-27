@@ -24,6 +24,7 @@ internal sealed partial class CredentialBroker : IDisposable
     private volatile BrokerChannel? channel;
     private volatile bool locked;
     private long revision = 1;
+    private long accessGeneration;
     private SyncState last;
     private readonly ConcurrentDictionary<string, TeamView> teams = new();
     private readonly SemaphoreSlim serial = new(1, 1);
@@ -91,6 +92,7 @@ internal sealed partial class CredentialBroker : IDisposable
         lock (gate)
         {
             locked = true;
+            accessGeneration++;
             changePin = false;
             tickets.Clear();
             teams.Clear();
@@ -186,15 +188,29 @@ internal sealed partial class CredentialBroker : IDisposable
                     CheckVersion(edits.Revision);
                     Account.Edit(s =>
                     {
-                        foreach (var edit in edits.Changes) edit.Apply(s);
-                        ConfirmNewBindings(Account.State, s);
+                        var retained = SavedCredentialOwners(Account.State).Keys.ToDictionary(id => id,
+                            id => new HashSet<string> { id });
+                        void Retain(string target, string source)
+                        {
+                            if (!retained.TryGetValue(source, out var origins)) return;
+                            if (!retained.TryGetValue(target, out var copies)) retained[target] = copies = [];
+                            // Keep provenance for this entire batch, including intermediate
+                            // copies and overwrites. A fresh identity must not erase approval.
+                            copies.UnionWith(origins);
+                        }
+                        foreach (var edit in edits.Changes) edit.Apply(s, Retain);
+                        ConfirmNewBindings(Account.State, s, retained);
                     });
                     break;
                 case "backup":
                     var file = Read<BackupRequest>();
+                    long generation;
+                    lock (gate) generation = accessGeneration;
                     if (file.Export && !Confirm("Export saved credentials to an encrypted file?\n\n" + file.File))
                         throw new OperationCanceledException();
-                    await Account.Backup(file.File, file.Password, file.Export);
+                    await Account.Backup(file.File, file.Password, file.Export,
+                        (previous, next, publish) => CommitImported(previous, next, publish, source, generation),
+                        source?.Closed ?? default);
                     break;
                 case "signout": Account.SignOut(); teams.Clear(); break;
                 case "sync":
@@ -234,23 +250,60 @@ internal sealed partial class CredentialBroker : IDisposable
         finally { serial.Release(); }
     }
 
+    private void CommitImported(SyncState previous, SyncState next, Action publish,
+        BrokerChannel? source, long generation)
+    {
+        void CheckCaller()
+        {
+            RequireUnlocked();
+            if (source != channel || source?.Closed.IsCancellationRequested == true ||
+                generation != accessGeneration || previous != Account.State)
+                throw new OperationCanceledException("Import approval expired. Import the file again.");
+        }
+        lock (gate) CheckCaller();
+        ConfirmNewBindings(previous, next);
+        lock (gate)
+        {
+            CheckCaller();
+            publish();
+        }
+    }
+
     // A connection editor can retain an existing login without seeing it.
     // A destination change for that login needs an independent broker prompt.
-    private void ConfirmNewBindings(SyncState previous, SyncState next)
+    private void ConfirmNewBindings(SyncState previous, SyncState next) =>
+        ConfirmNewBindings(previous, next, null);
+
+    private static Dictionary<string, string> SavedCredentialOwners(SyncState state) =>
+        state.Snapshot.Records.Where(p => VaultSnapshot.Kind(p.Key) == "Identity")
+            .SelectMany(p => p.Value).Select(v => v.Record).OfType<VaultRow>()
+            // A conflict can hide credentials behind a blank row or a deletion.
+            // Resolving it during this batch must not make those credentials new.
+            .Where(row => !string.IsNullOrEmpty(row.Get("password")) ||
+                !string.IsNullOrEmpty(row.Get("privatekey")) || !string.IsNullOrEmpty(row.Get("privatekeyPassword")))
+            .GroupBy(row => row.Id).ToDictionary(group => group.Key,
+                group => group.First().Get("nickname") ?? group.First().Get("username") ?? "");
+
+    private void ConfirmNewBindings(SyncState previous, SyncState next,
+        Dictionary<string, HashSet<string>>? retained)
     {
-        var saved = previous.Identities.Where(i => i.Password.Length > 0 || i.PrivateKey.Length > 0)
-            .ToDictionary(i => i.Id);
+        var saved = SavedCredentialOwners(previous);
         if (saved.Count == 0) return;
         var old = previous.Connections.ToDictionary(c => c.Id);
         foreach (var target in next.Connections)
         {
-            if (target.IdentityId is not { } id || !saved.TryGetValue(id, out var identity)) continue;
-            bool unchanged = old.TryGetValue(target.Id, out var before) && before.Host == target.Host
-                && before.Port == target.Port && before.Protocol == target.Protocol && before.IdentityId == id
-                && before.Username == target.Username && before.ViaId == target.ViaId;
-            if (!unchanged && !Confirm("Use the saved login “" + AgentPrompt.Display(identity.Name) +
-                "” for this destination?\n\n" + AgentPrompt.Display(ConnectionAddress.Format(target.Protocol,
-                    target.Username, target.Host, target.Port)))) throw new OperationCanceledException();
+            if (target.IdentityId is not { } id) continue;
+            IEnumerable<string> origins = retained != null && retained.TryGetValue(id, out var copies) ? copies : [id];
+            foreach (var source in origins)
+            {
+                if (!saved.TryGetValue(source, out var name)) continue;
+                bool unchanged = old.TryGetValue(target.Id, out var before) && before.Host == target.Host
+                    && before.Port == target.Port && before.Protocol == target.Protocol && before.IdentityId == source
+                    && before.Username == target.Username && before.ViaId == target.ViaId;
+                if (!unchanged && !Confirm("Use the saved login “" + AgentPrompt.Display(name) +
+                    "” for this destination?\n\n" + AgentPrompt.Display(ConnectionAddress.Format(target.Protocol,
+                        target.Username, target.Host, target.Port)))) throw new OperationCanceledException();
+            }
         }
     }
 

@@ -140,11 +140,14 @@ internal sealed record EditBatch(long Revision, WindowEdit[] Changes);
 internal sealed record WindowEdit(string Type, JsonElement Value)
 {
     internal static WindowEdit Capture(object value) => new(value.GetType().Name, JsonSerializer.SerializeToElement(value));
-    internal void Apply(SyncState state)
+    internal void Apply(SyncState state, Action<string, string>? retained = null)
     {
         switch (Type)
         {
-            case nameof(SyncedIdentity): state.Upsert(state.RestoreFields(Value.Deserialize<SyncedIdentity>()!)); break;
+            case nameof(SyncedIdentity):
+                var identity = Value.Deserialize<SyncedIdentity>()!;
+                state.Upsert(state.RestoreFields(identity, source => retained?.Invoke(identity.Id, source)));
+                break;
             case nameof(SyncedConnection): state.Upsert(Value.Deserialize<SyncedConnection>()!); break;
             case nameof(SyncedForward): state.Upsert(Value.Deserialize<SyncedForward>()!); break;
             case nameof(SyncedGroup): state.Upsert(Value.Deserialize<SyncedGroup>()!); break;

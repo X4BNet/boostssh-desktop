@@ -99,6 +99,8 @@ For a one-time copy, open **Google Drive sync → Backup settings → Local back
 
 Open **Settings → Encrypted backup files → Import…** on Windows. Select the file, enter its passphrase and check the merged connections. File import leaves Drive sync off if it was off before. Keep the original until you have checked the result.
 
+If the merge would use a login already saved on this PC for a different destination, BoostSSH asks you to approve that destination separately. Declining cancels the entire import. Locking BoostSSH or closing its desktop while approval is pending also cancels the import.
+
 See [sync formats and limitations](../src/BoostSSH.Sync/README.md) for conflict handling, storage and team restrictions.
 
 ## Kubernetes

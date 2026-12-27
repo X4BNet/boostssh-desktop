@@ -226,7 +226,7 @@ internal sealed partial class CredentialBroker
             {
                 if (Interlocked.CompareExchange(ref hop.SignerPhase, 2, 1) != 1 || hop.Signer is not { } signer)
                     return [5];
-                try { Transport.SshShell.ValidateLoginRequest(input, hop.Target.Username, signer.Keys.Single().Blob); }
+                try { Transport.SshShell.ValidateLoginRequest(input, hop.Target.Username, signer.Keys.Single().Blob, hop.PublicKey); }
                 catch (InvalidDataException) { return [5]; }
                 var signed = signer.Reply(input);
                 return CanAuthenticate(message.B, out _) ? signed : [5];

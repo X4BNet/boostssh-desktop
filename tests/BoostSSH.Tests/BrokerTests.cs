@@ -36,10 +36,15 @@ public sealed class BrokerTests
         public bool Accept = true;
         public object? Answer;
         public int Asks;
+        public readonly List<string> Confirmations = [];
         public string Folder => data.Folder;
         public Fixture(Func<AgentOrigin, CancellationToken, Task<NativeAgent>>? connect = null)
         {
-            Broker = new(data.Store, Clock) { Confirm = _ => Accept, ConnectAgent = connect ?? NativeAgent.Connect };
+            Broker = new(data.Store, Clock)
+            {
+                Confirm = message => { Confirmations.Add(message); return Accept; },
+                ConnectAgent = connect ?? NativeAgent.Connect
+            };
             Broker.Attach(new(pipe.A));
             Client = new(pipe.B);
             Client.Listen((_, _) => { Asks++; return Task.FromResult(Answer); });
@@ -176,6 +181,155 @@ public sealed class BrokerTests
         Assert.True(f.Broker.Redeem(f.Ticket(host)).Start!.PqOnly);
         f.Window.Remove("options");
         Assert.Null(f.Window.Get<Preferences>("options"));
+    }
+
+    [Theory]
+    [InlineData("password")]
+    [InlineData("privatekey")]
+    [InlineData("privatekeyPassword")]
+    public void RetainedCredentialCopiesRequireApprovalBeforeBindingANewDestination(string field)
+    {
+        using var f = new Fixture();
+        var original = Identity() with { Name = "Original saved login", Passphrase = "fixture-phrase" };
+        var existing = f.Save(original);
+        var shown = Assert.Single(f.Account.State.Identities);
+        var copy = new SyncedIdentity(Id(), "Copy", original.Username,
+            Password: field == "password" ? shown.Password : "",
+            PrivateKey: field == "privatekey" ? shown.PrivateKey : "",
+            Passphrase: field == "privatekeyPassword" ? shown.Passphrase : "");
+        var target = new SyncedConnection(Id(), "New destination", "new.invalid", IdentityId: copy.Id);
+        var edits = new EditBatch(f.Account.Revision, [WindowEdit.Capture(copy), WindowEdit.Capture(target)]);
+        var before = f.Broker.Account.State.Export();
+        Assert.Empty(f.Confirmations);
+        f.Accept = false;
+        Assert.Throws<InvalidOperationException>(() => f.Client.Call<AccountView>("edit", edits));
+        Assert.Equal(before, f.Broker.Account.State.Export());
+        Assert.Equal(existing, Assert.Single(f.Broker.Account.State.Connections));
+        var message = Assert.Single(f.Confirmations);
+        Assert.Contains(original.Name, message);
+        Assert.Contains(target.Host, message);
+
+        f.Accept = true;
+        f.Client.Call<AccountView>("edit", edits);
+        var stored = f.Broker.Account.State.Identities.Single(i => i.Id == copy.Id);
+        Assert.Equal(copy with
+        {
+            Password = field == "password" ? original.Password : "",
+            PrivateKey = field == "privatekey" ? original.PrivateKey : "",
+            Passphrase = field == "privatekeyPassword" ? original.Passphrase : ""
+        }, stored);
+        Assert.Equal(2, f.Confirmations.Count);
+    }
+
+    [Fact]
+    public void SavedIdentityCopiesAndSameIdentityRetentionRemainAvailable()
+    {
+        using var f = new Fixture();
+        var original = Identity() with { Passphrase = "fixture-phrase" };
+        f.Save(original);
+        var shown = Assert.Single(f.Account.State.Identities);
+        var copy = shown with { Id = Id(), Name = "Copy" };
+        f.Account.Edit(s => s.Upsert(copy));
+        Assert.Equal(original with { Id = copy.Id, Name = copy.Name },
+            f.Broker.Account.State.Identities.Single(i => i.Id == copy.Id));
+        f.Account.Edit(s => s.Upsert(shown with { Name = "Renamed" }));
+        Assert.Empty(f.Confirmations);
+
+        f.Accept = false;
+        var target = new SyncedConnection(Id(), "Copy destination", "copy.invalid", IdentityId: copy.Id);
+        Assert.Throws<InvalidOperationException>(() => f.Account.Edit(s => s.Upsert(target)));
+        Assert.Single(f.Confirmations);
+        Assert.DoesNotContain(f.Broker.Account.State.Connections, c => c.Id == target.Id);
+    }
+
+    [Fact]
+    public void IntermediateCopiesCannotHideTheSourceWhenFillingAnExistingBlankLogin()
+    {
+        using var f = new Fixture();
+        var original = Identity() with { Name = "Original saved login" };
+        f.Save(original);
+        var blank = new SyncedIdentity(Id(), "Blank", original.Username);
+        var target = f.Save(blank);
+        var shown = f.Account.State.Identities.Single(i => i.Id == original.Id);
+        var intermediate = shown with { Id = Id(), Name = "Intermediate" };
+        // A desktop can predict a row's next revision from its projected clock.
+        // The second marker therefore refers to a row created by this same batch.
+        var preview = f.Account.State.Copy();
+        preview.Upsert(intermediate);
+        var marker = preview.WindowProjection().Identities.Single(i => i.Id == intermediate.Id);
+        var edits = new EditBatch(f.Account.Revision,
+        [
+            WindowEdit.Capture(intermediate),
+            WindowEdit.Capture(marker with { Id = blank.Id, Name = blank.Name })
+        ]);
+        var before = f.Broker.Account.State.Export();
+        f.Accept = false;
+        Assert.Throws<InvalidOperationException>(() => f.Client.Call<AccountView>("edit", edits));
+        Assert.Equal(before, f.Broker.Account.State.Export());
+        var message = Assert.Single(f.Confirmations);
+        Assert.Contains(original.Name, message);
+        Assert.Contains(target.Host, message);
+
+        f.Accept = true;
+        f.Client.Call<AccountView>("edit", edits);
+        var stored = f.Broker.Account.State.Identities.Single(i => i.Id == blank.Id);
+        Assert.Equal(original with { Id = blank.Id, Name = blank.Name }, stored);
+        Assert.Equal(2, f.Confirmations.Count);
+    }
+
+    [Fact]
+    public void ResolvingHiddenCredentialsThenCopyingThemStillRequiresDestinationApproval()
+    {
+        using var f = new Fixture();
+        var original = Identity() with { Name = "Original saved login" };
+        f.Save(original);
+        string key = "Identity:" + original.Id;
+        f.Broker.Account.Edit(s =>
+        {
+            var secret = s.Snapshot.Get(key)!;
+            var blank = secret with { Values = new(secret.Values) { ["nickname"] = "Blank branch" } };
+            blank.Values.Remove("password");
+            blank.Values.Remove("privatekey");
+            blank.Values.Remove("privatekeyPassword");
+            const string hiddenDevice = "00000000-0000-0000-0000-000000000001";
+            const string visibleDevice = "ffffffff-ffff-ffff-ffff-ffffffffffff";
+            s.Snapshot.Clock[hiddenDevice] = s.Snapshot.Clock[visibleDevice] = 1;
+            s.Snapshot.Records[key] =
+            [
+                new(hiddenDevice, 1, [], false, secret),
+                new(visibleDevice, 1, [], false, blank)
+            ];
+        });
+        f.Account.RefreshBroker();
+        var shown = Assert.Single(f.Account.State.Identities);
+        Assert.Empty(shown.Password);
+        Assert.Empty(shown.PrivateKey);
+        var review = Assert.Single(f.Account.State.ReviewConflicts());
+        string chosen = review.Choices.Single(c => c.Label.StartsWith(original.Name, StringComparison.Ordinal)).Dot;
+        var preview = f.Account.State.Copy();
+        preview.Resolve(review, chosen);
+        var copy = Assert.Single(preview.WindowProjection().Identities) with { Id = Id(), Name = "Copy" };
+        var target = new SyncedConnection(Id(), "New destination", "new.invalid", IdentityId: copy.Id);
+        var edits = new EditBatch(f.Account.Revision,
+        [
+            WindowEdit.Capture(new ConflictDecision(review, chosen)),
+            WindowEdit.Capture(copy),
+            WindowEdit.Capture(target)
+        ]);
+        var before = f.Broker.Account.State.Export();
+        f.Accept = false;
+        Assert.Throws<InvalidOperationException>(() => f.Client.Call<AccountView>("edit", edits));
+        Assert.Equal(before, f.Broker.Account.State.Export());
+        var message = Assert.Single(f.Confirmations);
+        Assert.Contains(original.Name, message);
+        Assert.Contains(target.Host, message);
+
+        f.Accept = true;
+        f.Client.Call<AccountView>("edit", edits);
+        Assert.Empty(f.Broker.Account.State.Conflicts);
+        Assert.Equal(original with { Id = copy.Id, Name = copy.Name },
+            f.Broker.Account.State.Identities.Single(i => i.Id == copy.Id));
+        Assert.Equal(2, f.Confirmations.Count);
     }
 
     [Fact]
@@ -615,6 +769,37 @@ public sealed class BrokerTests
             Assert.Throws<InvalidOperationException>(() =>
                 f.Client.Call<AgentPicker>("forward.get", new RequestForwarding(target.Id, Id())));
         }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HostboundLoginSignsOnlyForTheApprovedServerAndRemainsSingleUse(bool matchingHost)
+    {
+        using var f = new Fixture();
+        var identity = Identity();
+        var target = f.Save(identity);
+        var login = new CredentialBroker.BrokerLogin(f.Broker, new(Guid.NewGuid(), target, f.Account.Revision));
+        Assert.True(login.Prepare().LoginAgent);
+        byte[] server = "approved server public key"u8.ToArray();
+        var host = Challenge(Guid.NewGuid(), target, key: Convert.ToBase64String(server));
+        Assert.True(login.ObserveHost(host));
+        Assert.True(login.Approve(Approve(host)));
+        Assert.Equal(12, (await login.Reply(new(Op.AgentLogin, Data: [11])))[0]);
+        byte[] key = AgentCodec.Create([identity], _ => identity).Keys.Single().Blob;
+        static byte[] Field(ReadOnlySpan<byte> value)
+        {
+            byte[] bytes = new byte[value.Length + 4];
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(bytes, value.Length);
+            value.CopyTo(bytes.AsSpan(4));
+            return bytes;
+        }
+        byte[] payload = [..Field(new byte[32]), 50, ..Field("test"u8), ..Field("ssh-connection"u8),
+            ..Field("publickey-hostbound-v00@openssh.com"u8), 1, ..Field("rsa-sha2-512"u8), ..Field(key),
+            ..Field(matchingHost ? server : "another server public key"u8)];
+        var request = new Packet(Op.AgentLogin, Data: AgentCodecTests.Request(key, 4, payload));
+        Assert.Equal(matchingHost ? 14 : 5, (await login.Reply(request))[0]);
+        Assert.Equal(5, (await login.Reply(request))[0]);
     }
 
     [Fact]

@@ -12,6 +12,7 @@ public sealed class NativeWorkerTests
     [Theory]
     [InlineData("password")]
     [InlineData("agent-login")]
+    [InlineData("agent-login-hostbound")]
     [InlineData("agent")]
     public async Task PublishedWorkerHandlesHostTrustShellAndFiles(string mode)
     {
@@ -40,7 +41,7 @@ public sealed class NativeWorkerTests
         string ticket = broker.Issue(new(id, host, broker.View().Revision));
         var start = broker.Redeem(new(Op.Open, id, ticket));
         Assert.DoesNotContain("PRIVATE KEY", JsonSerializer.Serialize(start));
-        Assert.Equal(mode == "agent-login", start.Start!.LoginAgent);
+        Assert.Equal(mode.StartsWith("agent-login", StringComparison.Ordinal), start.Start!.LoginAgent);
         Assert.Equal(mode == "agent", start.Start.ForwardAgent);
         string name = "BoostSSH.Test." + Guid.NewGuid().ToString("N");
         using var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
