@@ -37,6 +37,7 @@ internal sealed partial class Launcher
             general.Children.Add(UiDivider());
             general.Children.Add(Section("PowerToys"));
             general.Children.Add(searchConnections);
+            PowerToysSettings(dialog, general, searchConnections);
         }
         static WrapPanel Options(params Control[] buttons)
         {

@@ -633,10 +633,11 @@ public sealed class WindowTests
         tabs.SelectedItem = Find<TabItem>(settings, "SettingsGeneral");
         Pump();
         Assert.DoesNotContain(settings.GetVisualDescendants().OfType<Button>(), b => AutomationProperties.GetAutomationId(b) == "Logs");
+        Assert.Equal(OperatingSystem.IsWindows(), settings.GetVisualDescendants().OfType<Button>()
+            .Any(b => AutomationProperties.GetAutomationId(b) == "InstallPowerToys"));
         tabs.SelectedItem = Find<TabItem>(settings, "SettingsSecurity");
         Pump();
         Assert.True(Find<Button>(settings, "Security").IsEnabled);
-        Assert.Equal(OperatingSystem.IsWindows(), Find<Button>(settings, "InstallPowerToys").IsVisible);
         tabs.SelectedItem = Find<TabItem>(settings, "SettingsGeneral");
         Pump();
         Find<CheckBox>(settings, "Tabs").IsChecked = true;

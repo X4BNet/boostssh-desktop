@@ -540,46 +540,6 @@ internal sealed partial class Launcher : Window
         app.Exit();
     }
 
-    private async void Settings()
-    {
-        var dialog = Panel(Strings.Get("Settings"), out var body).Id("SettingsDialog");
-        body.Spacing = 8;
-        var general = new StackPanel { Spacing = 8, Margin = new Thickness(0, 10, 0, 0) };
-        general.Children.Add(Section(Strings.Get("Terminal")));
-        var tabs = Check(Strings.Get("Open connections as tabs"), "Tabs", app.Options.Tabs);
-        var compact = Check("Show only icons on inactive tabs when space is tight", "CompactTabs", app.Options.CompactTabs);
-        ToolTip.SetTip(compact, "The active tab always keeps its label. Hover over any tab to see its destination.");
-        var ask = Check(Strings.Get("Ask before disconnecting"), "AskBeforeClosing", app.Options.Ask);
-        var pq = Check("Require post-quantum SSH key exchange", "PQ", app.Options.PqOnly);
-        var dark = Check(Strings.Get("Use dark theme"), "Dark", app.ActualThemeVariant == Avalonia.Styling.ThemeVariant.Dark);
-        var size = new NumericUpDown { Minimum = 8, Maximum = 42, Value = (decimal)app.Options.Font };
-        AutomationProperties.SetName(size, Strings.Get("Terminal font size"));
-        var font = Across(Label(Strings.Get("Terminal font size")), size, "*,135");
-        foreach (Control c in new Control[] { tabs, compact, ask, pq, dark, font })
-            general.Children.Add(c);
-        static WrapPanel Options(params Control[] buttons)
-        {
-            var panel = Actions(buttons);
-            panel.HorizontalAlignment = HorizontalAlignment.Left;
-            panel.Margin = default;
-            return panel;
-        }
-        var safety = Options(Action(Strings.Get("Security…"), "Security", () => Security(dialog)), Action(Strings.Get("Logs"), "Logs", Logs));
-        if (Account.Broker != null && OperatingSystem.IsWindows())
-            safety.Children.Add(Action(Strings.Get("SSH agent…"), "SshAgent", async () =>
-            {
-                try { await AgentWindows.Settings(dialog, Account); }
-                catch (Exception ex) { await Warn(dialog, ex.Message); }
-            }));
-        body.Children.Add(safety);
-        var searchConnections = Check("Show saved connections in PowerToys search", "SearchConnections", app.Options.SearchConnections);
-        searchConnections.IsVisible = OperatingSystem.IsWindows();
-        ToolTip.SetTip(searchConnections, "Publishes connection names, destinations, usernames and groups on this PC. Credentials stay in BoostSSH. Hidden while PIN-locked.");
-        general.Children.Add(searchConnections);
-        PowerToysSettings(dialog, general, searchConnections);
-        general.Children.Add(UiDivider());
-
-
     internal Func<bool,Task<string?>>? SelectBackupPath { get; set; }
 
     private async void Backup(Window owner, bool export)
