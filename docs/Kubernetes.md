@@ -1,0 +1,50 @@
+# Kubernetes on Windows and Linux
+
+## Before connecting
+
+1. Install kubectl using the upstream instructions for [Windows](https://kubernetes.io/docs/tasks/tools/install-kubectl-windows/) or [Linux](https://kubernetes.io/docs/tasks/tools/install-kubectl-linux/). Put its containing directory on PATH. Restart BoostSSH, including any background tray instance, so it inherits the new PATH.
+2. In a new terminal run `kubectl version --client -o json`. Use a client compatible with the server's [version skew policy](https://kubernetes.io/releases/version-skew-policy/). A terminal alias or a command only available inside WSL does not provide a native Windows executable.
+3. For **Quick query → Helm releases** and **Helm history**, install the [Helm CLI](https://helm.sh/docs/intro/install/) on PATH too. The workspace's Applications page uses the packaged Helm library.
+4. Select **Kubernetes…** beside Saved connections or **Manage… → Kubernetes…**. Choose **Import kubeconfig…** for a trusted file, or **Set up…** for context selection, paste or manual entry. Review the server, credentials, access route and namespace. Choose **Save locally** to keep a profile.
+5. Select **Open workspace** for the cluster browser. For a direct connection you can also pick **Pods → Run query** to get a text snapshot. Open **Info…** for the installed client and server versions.
+
+BoostSSH does not download or install CLI tools. It resolves fixed native executable names using absolute PATH directories. Use trusted installation directories. Only the selected cluster's settings apply to the operation. Arbitrary kubeconfig credential programs, inherited kubeconfig contexts and Helm plugins are disabled.
+
+## Profiles and access
+
+- Use a bearer token, a client certificate with its key or a configured OpenID Connect provider. An OIDC login requires your provider to allow the desktop redirect. A separate profile passphrase can protect credentials on this device. Keep a recoverable copy of your original config.
+- The trusted CA and server identity apply on both direct and SSH routes. Leave verification enabled. A manual verification exception removes server authentication and should not be used with a production cluster.
+- For an API reachable only through a bastion, first save the SSH connection, including any jump hosts, in BoostSSH. Use the Kubernetes API address as seen from the SSH server. Select that SSH connection under **Access route**. Verify its fingerprint through a trusted channel. The SSH server must allow forwarding. The workspace preserves the upstream API authority through the loopback tunnel. A missing route requires a new selection.
+- Auto detects the server using its version endpoint. If access to the endpoint is restricted, select a compatible API version. The packaged API engine and your PATH client are versioned independently.
+- Cluster profiles and history stay local to this BoostSSH installation. A Drive sync or encrypted address book restore can carry shared group definitions and icons, but does not create a Kubernetes connection. Import the profile separately on each device.
+
+## Everyday use
+
+**Overview** shows workload health, warning events and available metrics. Change the namespace at the top, or select all namespaces for a broader view. **Metrics** requires access to a Prometheus service and the applicable service proxy. Empty or unavailable sections can indicate restricted permissions.
+
+**Resources** uses API discovery, including custom resources. Select a kind, enter label or field selectors, and choose **Load**. The text filter and sort order apply to loaded rows. Narrow the selection if the list reaches 2,000 objects. Enable **Watch** for live updates. Open details with Enter or double-click, then inspect YAML, events, related objects and permissions. Use **History** for bookmarks, recent objects and operation outcomes.
+
+**Pods** expose per-container logs, interactive exec and attach, one-shot commands, remote files and TCP forwarding. Some file actions require utilities inside the container. Workloads expose logs across matching pods. Service and pod forwards listen locally. Close a forward to stop it. Closing a workspace ends the connections it owns.
+
+**kubectl…** opens a broker-managed command console. Type `help` for supported commands. Use Tab for completion and the arrow keys for history. It accepts a restricted subset of kubectl commands, including entry into interactive container sessions. General shell scripting, redirection and arbitrary plugins are unavailable. This keeps the stored kubeconfig out of the console process.
+
+**Applications** exposes Helm releases and GitOps resources when authorized. Review the exact chart, release and namespace before installing, upgrading, rolling back or uninstalling. Argo CD and Flux require their respective controllers.
+
+**Changes** can affect running services. Inspect the current target and review the preview before confirming a change. If an operation is interrupted, refresh server state and check history before trying again. Never infer success or failure from a lost connection. An interactive command can change the cluster immediately.
+
+## Build and test
+
+Install the .NET SDK from `global.json`, Python 3.11+, Git and Go 1.26+ with the build prerequisites for the target OS. CI uses Go 1.27.4. The desktop build fetches a specific [engine source revision](https://github.com/X4BNet/android-boostssh-kubernetes/tree/68eff8a3df7a2cea54870711f8eee4133fde110a) at build time. Its original code is covered by the [engine GPL license](https://github.com/X4BNet/android-boostssh-kubernetes/blob/196e3f3/README.md#license). Its versioned client-go and Helm libraries are independent of the kubectl executable.
+
+Run from the desktop repository root. Set the RID to `win-x64`, `win-arm64` (build only) or `linux-x64`.
+
+```text
+python -B native/kubernetes/package.py win-x64 artifacts/kubernetes/win-x64
+dotnet build src/BoostSSH/BoostSSH.csproj -p:KubeEngineDirectory=ABSOLUTE_PATH_TO_ENGINE_DIRECTORY
+dotnet test tests/BoostSSH.Kubernetes.Tests
+dotnet test tests/BoostSSH.Tests --filter FullyQualifiedName~BrokerKubernetesTests
+```
+
+Use the normal publish scripts to prepare distribution builds. Windows embeds the workers in the standalone executable. MSIX stages them inside the package. Linux archives preserve executable permissions beside the launcher. The broker checks the selected worker against its build-time hash. The [IPC description](../native/kubernetes/PROTOCOL.md) documents the shared engine calls.
+
+Tests use synthetic profiles and loopback fixtures. For release qualification, additionally verify all four engine versions against disposable clusters. Include restricted users, an SSH-only API, expiring OIDC credentials, interrupted writes, a replaced pod mid-transfer, controller reconciliation and a Helm release changed after review. Exercise both Windows package types and a Linux desktop. A source build without the engine property can run the PATH-based quick queries only.

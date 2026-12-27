@@ -8,7 +8,7 @@ namespace BoostSSH.Tests;
 public sealed class BrokerKubernetesTests
 {
     private static QueryProgress Progress(Action<string>? report = null) =>
-        new(report ?? (_ => { }), (_, _) => throw new InvalidOperationException("Unexpected download."));
+        new(report ?? (_ => { }));
 
     private const string Yaml = """
         clusters:
@@ -30,9 +30,13 @@ public sealed class BrokerKubernetesTests
         internal readonly BrokerChannel Channel;
         internal readonly BrokerKubernetes Window;
         internal Account Account => broker.Account;
-        internal Fixture(RunQuery execute)
+        internal Fixture(RunQuery execute, string? engine = null, Func<string, CancellationToken, Task>? verify = null)
         {
-            broker = new(profile.Store) { OpenKubernetes = () => new(profile.Folder, execute) };
+            broker = engine == null
+                ? new(profile.Store) { OpenKubernetes = () => new(profile.Folder, execute) }
+                : new(profile.Store) { OpenKubernetes = () => new(profile.Folder, execute),
+                    CheckWorkspaceClient = verify ?? ((_, _) => Task.CompletedTask),
+                    WorkspaceImage = release => release.Minor == 37 ? File.OpenRead(engine) : throw new FileNotFoundException() };
             broker.Attach(new(pair.A));
             Channel = new(pair.B);
             Channel.Listen((_, _) => throw new InvalidOperationException());
@@ -53,6 +57,66 @@ public sealed class BrokerKubernetesTests
             pair.Dispose();
             profile.Dispose();
         }
+    }
+
+    [Fact]
+    public async Task WorkspaceSessionChecksClientBeforeIssuingPrivateHandle()
+    {
+        using var f = new Fixture((_, _, _, _, _) => throw new Exception(), "unused",
+            (_, _) => throw new ToolUnavailableException("Please install kubectl on PATH."));
+        var edit = f.Import();
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => f.Window.ConnectAsync(edit, TestContext.Current.CancellationToken));
+        Assert.Contains("kubectl", error.Message);
+        Assert.DoesNotContain("fixture-token", error.Message);
+    }
+
+    [Fact]
+    public async Task WorkspaceBrokerOwnsEngineRevokesHandleOnProfileRemovalAndRejectsControlInjection()
+    {
+        var repo = new DirectoryInfo(AppContext.BaseDirectory);
+        while (repo != null && !File.Exists(Path.Combine(repo.FullName, "BoostSSH.sln"))) repo = repo.Parent;
+        var engine = Environment.GetEnvironmentVariable("BOOSTSSH_TEST_KUBE_HOST") ?? Path.Combine(repo!.FullName,
+            "artifacts/kubernetes", System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier,
+            "boostssh-kube-engine-1.37" + (OperatingSystem.IsWindows() ? ".exe" : ""));
+        Assert.SkipUnless(File.Exists(engine), "Publish the Kubernetes engine to exercise the workspace broker.");
+        using var f = new Fixture((_, _, _, _, _) => throw new Exception(), engine);
+        const string yaml = """
+            clusters:
+            - name: fixture
+              cluster: {server: 'https://127.0.0.1:1'}
+            contexts:
+            - name: offline
+              context: {cluster: fixture, user: tester}
+            users:
+            - name: tester
+              user: {token: synthetic-private}
+            """;
+        var profile = f.Window.Import(Encoding.UTF8.GetBytes(yaml));
+        var edit = new KubeEdit(profile.Id, "Test", profile.Context, "alpha", "1.37");
+        var token = TestContext.Current.CancellationToken;
+        f.Window.Save(edit);
+        Assert.Empty(f.Window.Routes());
+        var bad = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            f.Window.ConnectAsync(edit with { SshConnectionId = "removed" }, token));
+        Assert.Contains("SSH", bad.Message);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => f.Window.ConnectAsync(edit with { Pin = "1.35" }, token));
+        var session = await f.Window.ConnectAsync(edit, token);
+        Assert.NotEqual(Guid.Empty, session);
+        var client = new WorkspaceClient(f.Window, session);
+        f.Window.Close();
+        var details = await client.Call("info", new(), token);
+        Assert.Equal("v0.37.4", details.Str("k8s.io/client-go"));
+        Assert.DoesNotContain("synthetic-private", details!.ToJsonString());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => client.Call("open", new(), token));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => client.Call("parse", new(), token));
+        await client.Preferences(new() { ["pinned"] = "pods" }, token);
+        Assert.Equal("pods", (await client.Preferences(null, token)).Str("pinned"));
+        await client.DisposeAsync();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => client.Call("info", new(), token));
+        await using var next = new WorkspaceClient(f.Window, await f.Window.ConnectAsync(edit, token));
+        Assert.Equal("pods", (await next.Preferences(null, token)).Str("pinned"));
+        f.Window.Remove(edit.Id);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => next.Call("info", new(), token));
     }
 
     [Fact]
@@ -117,57 +181,16 @@ public sealed class BrokerKubernetesTests
         Assert.Throws<InvalidOperationException>(() => f.Channel.Call<bool>("kube.unknown"));
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task OnlyTheActiveQueryCanAcceptTheDisplayedTool(bool allow)
-    {
-        var tool = new ToolDownload("kubectl", "1.38.0", "dl.k8s.io");
-        using var f = new Fixture(async (_, _, _, progress, token) =>
-        {
-            if (!await progress.ConfirmDownload(tool, token)) throw new OperationCanceledException(token);
-            return "ok";
-        });
-        var edit = f.Import();
-        var prompts = 0;
-        var progress = new QueryProgress(_ => { }, (pending, _) =>
-        {
-            Assert.Equal(tool, pending);
-            Assert.False(f.Channel.Call<bool>("kube.download", new KubeDecision(Guid.NewGuid(), true)));
-            prompts++;
-            return Task.FromResult(allow);
-        });
-        var running = f.Window.RunAsync(edit, new(Operation.Pods, "testing"), progress, TestContext.Current.CancellationToken);
-        if (allow) Assert.Equal("ok", await running);
-        else await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running);
-        Assert.Equal(1, prompts);
-        Assert.False(f.Channel.Call<bool>("kube.download", new KubeDecision(Guid.NewGuid(), true)));
-    }
-
     [Fact]
-    public async Task BrokerCancellationDismissesPendingConsentWithoutDownloading()
+    public async Task MissingClientInstructionsCrossTheControlPipeAndFormerDownloadRequestIsRejected()
     {
-        var prompted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var f = new Fixture(async (_, _, _, progress, token) =>
-        {
-            await progress.ConfirmDownload(new("Helm", "4.3.3", "get.helm.sh"), token);
-            throw new InvalidOperationException("Unexpected approval.");
-        });
+        using var f = new Fixture((_, _, _, _, _) =>
+            throw new ToolUnavailableException("Install kubectl on PATH and restart BoostSSH."));
         var edit = f.Import();
-        var test = TestContext.Current.CancellationToken;
-        var dismissed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var progress = new QueryProgress(_ => { }, async (_, token) =>
-        {
-            prompted.SetResult();
-            using var registration = token.Register(() => dismissed.TrySetResult());
-            await dismissed.Task.WaitAsync(test);
-            return false;
-        });
-        var running = f.Window.RunAsync(edit, new(Operation.HelmReleases, "testing"), progress, test);
-        await prompted.Task.WaitAsync(TimeSpan.FromSeconds(4), test);
-        f.Window.Close();
-        await dismissed.Task.WaitAsync(TimeSpan.FromSeconds(4), test);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running);
+        var error = await Assert.ThrowsAsync<ToolUnavailableException>(() => f.Window.RunAsync(edit,
+            new(Operation.Pods, "testing"), Progress(), TestContext.Current.CancellationToken));
+        Assert.Contains("kubectl on PATH", error.Message);
+        Assert.Throws<InvalidOperationException>(() => f.Channel.Call<bool>("kube.download"));
     }
 
     [Fact]

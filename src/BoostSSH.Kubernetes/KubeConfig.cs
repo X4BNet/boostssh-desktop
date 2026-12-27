@@ -5,18 +5,25 @@ using YamlDotNet.Core.Events;
 
 namespace BoostSSH.Kubernetes;
 
-internal sealed record ClusterContext(string Name, string Namespace, string Server, string? Authority,
+internal sealed partial record ClusterContext(string Name, string Namespace, string Server, string? Authority,
                                       string? Token, string? Certificate, string? Key)
 {
     // UI controls may call ToString. Never include credential fields.
     public override string ToString() => Name;
+    public string? TlsName { get; init; }
+    public bool Insecure { get; init; }
+    public ClusterOidc? Oidc { get; init; }
 
     /// <summary>Construct a new, single-context config. Never pass imported YAML to a process.</summary>
-    internal byte[] ForClient(string ns)
+    internal byte[] ForClient(string ns, string? brokerProxy = null)
     {
         var cluster = new JsonObject { ["server"] = Server };
+        // Set exclusively by the broker while reusing an active SSH route.
+        if (brokerProxy != null) cluster["proxy-url"] = brokerProxy;
         var user = new JsonObject();
         if (Authority != null) cluster["certificate-authority-data"] = Authority;
+        if (TlsName != null) cluster["tls-server-name"] = TlsName;
+        if (Insecure) cluster["insecure-skip-tls-verify"] = true;
         if (Token != null) user["token"] = Token;
         if (Certificate != null)
         {
@@ -38,7 +45,11 @@ internal sealed record KubeConfig(ClusterContext[] Contexts, string Current)
     internal const int MaxBytes = 2 * 1024 * 1024;
 
     /// <summary>Only plain maps, arrays and scalar data are accepted. No object construction or alias expansion.</summary>
-    internal static KubeConfig Parse(string yaml)
+    internal static KubeConfig Parse(string yaml) => ParseCore(yaml, null);
+
+    internal static KubeConfig Preview(string yaml, List<string> issues) => ParseCore(yaml, issues);
+
+    private static KubeConfig ParseCore(string yaml, List<string>? issues)
     {
         if (yaml.Length > MaxBytes) throw new InvalidDataException("The kubeconfig is too large.");
         var parser = new Parser(new StringReader(yaml));
@@ -57,6 +68,22 @@ internal sealed record KubeConfig(ClusterContext[] Contexts, string Current)
         int remaining = MaxBytes * 8;
         foreach (var (name, context) in contexts)
         {
+            ClusterContext entry;
+            try { entry = ParseEntry(name, context); }
+            catch (Exception ex) when (issues != null && ex is InvalidDataException or FormatException or InvalidOperationException)
+            {
+                issues.Add(name + " — " + (ex is InvalidDataException ? ex.Message : "Check the context and its embedded data."));
+                continue;
+            }
+            entries.Add(entry);
+            remaining -= JsonSerializer.SerializeToUtf8Bytes(entry).Length;
+            if (remaining < 0) throw new InvalidDataException("Expanded contexts exceed the local profile size limit.");
+        }
+        string current = Value(root, "current-context");
+        return new(entries.ToArray(), entries.Any(c => c.Name == current) ? current : entries.FirstOrDefault()?.Name ?? "");
+
+        ClusterContext ParseEntry(string name, JsonObject context)
+        {
             if (!clusters.TryGetValue(Value(context, "cluster"), out var cluster))
                 throw new InvalidDataException("A context refers to an unknown cluster.");
             string userName = Value(context, "user");
@@ -66,7 +93,7 @@ internal sealed record KubeConfig(ClusterContext[] Contexts, string Current)
             if (user.Any(pair => pair.Key is not ("token" or "client-certificate-data" or "client-key-data" or "extensions")))
                 throw new InvalidDataException("Use an embedded token or certificate. Credential plugins and file references are disabled.");
             if (cluster.Any(pair => pair.Key is not ("server" or "certificate-authority-data" or
-                  "insecure-skip-tls-verify" or "disable-compression" or "extensions")) ||
+                  "tls-server-name" or "insecure-skip-tls-verify" or "disable-compression" or "extensions")) ||
                 !bool.TryParse(Value(cluster, "insecure-skip-tls-verify", "false"), out bool skipTls) || skipTls)
                 throw new InvalidDataException("Use a verified HTTPS server and an embedded CA, without proxies or local files.");
 
@@ -80,14 +107,14 @@ internal sealed record KubeConfig(ClusterContext[] Contexts, string Current)
                 throw new InvalidDataException("Supply both client certificate and key.");
             string token = Value(user, "token");
             if (token.Any(char.IsWhiteSpace)) throw new InvalidDataException("The token contains whitespace.");
-            entries.Add(new(name, Value(context, "namespace", "default"), uri.AbsoluteUri.TrimEnd('/'),
-                Data(cluster, "certificate-authority-data"), token == "" ? null : token, certificate, key));
-            remaining -= JsonSerializer.SerializeToUtf8Bytes(entries[^1]).Length;
-            if (remaining < 0) throw new InvalidDataException("Expanded contexts exceed the local profile size limit.");
+            var tls = Value(cluster, "tls-server-name");
+            if (tls.Length > 253 || tls.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('.' or '-' or ':')) ||
+                tls.Length != 0 && Uri.CheckHostName(tls) == UriHostNameType.Unknown)
+                throw new InvalidDataException("Enter a DNS name or IP address for the TLS server name.");
+            return new ClusterContext(name, Value(context, "namespace", "default"), uri.AbsoluteUri.TrimEnd('/'),
+                Data(cluster, "certificate-authority-data"), token == "" ? null : token, certificate, key)
+                { TlsName = tls == "" ? null : tls };
         }
-
-        string current = Value(root, "current-context");
-        return new(entries.ToArray(), contexts.ContainsKey(current) ? current : entries[0].Name);
     }
 
     private static JsonNode? Read(IParser parser, int depth)

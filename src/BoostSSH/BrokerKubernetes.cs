@@ -5,14 +5,13 @@ using BoostSSH.Sync;
 namespace BoostSSH;
 
 internal sealed record KubeRun(Guid Id, KubeEdit Profile, Query Action);
-internal sealed record KubeStatus(string? Message, ToolDownload? Pending);
-internal sealed record KubeDecision(Guid Id, bool Allow);
+internal sealed record KubeStatus(string? Message);
 internal enum KubeOutcome { Completed, Cancelled, ToolUnavailable }
 internal sealed record KubeReply(KubeOutcome Outcome, string? Output = null);
 
 // The launcher sees only display metadata and results. A newly selected file is
 // sent once on import. It is never requested again for an edit or query.
-internal sealed class BrokerKubernetes(BrokerChannel broker, Action? changed = null) : IKubeProfiles
+internal sealed partial class BrokerKubernetes(BrokerChannel broker, Action? changed = null) : IKubeProfiles
 {
     public KubeGroupView[] Groups() => broker.Call<KubeGroupView[]>("kube.groups");
     public KubeProfileView[] List() => broker.Call<KubeProfileView[]>("kube.list");
@@ -52,27 +51,6 @@ internal sealed class BrokerKubernetes(BrokerChannel broker, Action? changed = n
             }
             var status = await broker.Request<KubeStatus?>("kube.progress", run.Id);
             if (status?.Message is { } message && last != message) progress.Report(last = message);
-            if (status?.Pending is { } tool)
-            {
-                using var question = CancellationTokenSource.CreateLinkedTokenSource(token, broker.Closed);
-                bool allow = false;
-                try
-                {
-                    var decision = progress.ConfirmDownload(tool, question.Token);
-                    // Dismiss the prompt if the broker locks or ends this query.
-                    if (await Task.WhenAny(decision, result) == result)
-                    {
-                        await question.CancelAsync();
-                        break;
-                    }
-                    allow = await decision;
-                }
-                finally
-                {
-                    if (!result.IsCompleted)
-                        await broker.Request<bool>("kube.download", new KubeDecision(run.Id, allow && !question.IsCancellationRequested));
-                }
-            }
         }
         try
         {
@@ -80,6 +58,7 @@ internal sealed class BrokerKubernetes(BrokerChannel broker, Action? changed = n
             {
                 { Outcome: KubeOutcome.Completed, Output: { } text } => text,
                 { Outcome: KubeOutcome.Cancelled } => throw new OperationCanceledException(token),
+                { Outcome: KubeOutcome.ToolUnavailable, Output: { } message } => throw new ToolUnavailableException(message),
                 _ => throw new ToolUnavailableException()
             };
         }
@@ -128,14 +107,7 @@ internal sealed partial class CredentialBroker
         internal readonly Guid Id = id;
         internal readonly CancellationTokenSource Stop = CancellationTokenSource.CreateLinkedTokenSource(token);
         internal volatile string? Message;
-        internal volatile ToolDownload? Pending;
-        internal readonly TaskCompletionSource<bool> Decision = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        internal QueryProgress Callbacks => new(value => Message = value, (tool, cancel) =>
-        {
-            // Each read-only query can need a single tool. No approval persists between queries.
-            Pending = tool;
-            return Decision.Task.WaitAsync(cancel);
-        });
+        internal QueryProgress Callbacks => new(value => Message = value);
         public void Dispose() => Stop.Dispose();
     }
 
@@ -144,11 +116,13 @@ internal sealed partial class CredentialBroker
     private KubeProgress? kubeRun;
     internal Func<KubeProfiles> OpenKubernetes { get; init; } = () => new(Paths.Root);
 
-    private void ResetKubernetes()
+    private void ResetKubernetes(bool preserve)
     {
         lock (kubeGate)
         {
             kubeRun?.Stop.Cancel();
+            if (preserve) DetachWorkspaces();
+            else CloseWorkspaces();
             kubeProfiles?.Close();
         }
     }
@@ -158,7 +132,11 @@ internal sealed partial class CredentialBroker
         bool editing = method == "kube.save";
         if (editing && !await serial.WaitAsync(0))
             throw new InvalidOperationException("Sync in progress. Please try again when it completes.");
-        try { return await KubernetesCommandCore(method, value, source); }
+        try
+        {
+            var work = await KubernetesCommandCore(method, value, source);
+            return work is Task<object?> pending ? await pending : work;
+        }
         finally { if (editing) serial.Release(); }
     }
 
@@ -174,25 +152,20 @@ internal sealed partial class CredentialBroker
             closed.ThrowIfCancellationRequested();
             if (method == "kube.close")
             {
-                ResetKubernetes();
+                kubeRun?.Stop.Cancel();
+                kubeProfiles?.Close();
                 return true;
             }
             RequireUnlocked();
+            if (method == "kube.resume") return ResumeWorkspaces();
             if (method == "kube.progress")
-                return kubeRun?.Id == value.GetGuid() ? new KubeStatus(kubeRun.Message, kubeRun.Pending) : null;
-            if (method == "kube.download")
-            {
-                var answer = value.Deserialize<KubeDecision>()!;
-                if (kubeRun?.Id != answer.Id || kubeRun.Pending == null) return false;
-                kubeRun.Pending = null;
-                return kubeRun.Decision.TrySetResult(answer.Allow);
-            }
+                return kubeRun?.Id == value.GetGuid() ? new KubeStatus(kubeRun.Message) : null;
             if (method == "kube.cancel")
             {
                 if (kubeRun?.Id == value.GetGuid()) kubeRun.Stop.Cancel();
                 return true;
             }
-            if (kubeRun != null && method is not ("kube.list" or "kube.groups"))
+            if (kubeRun != null && method is not ("kube.list" or "kube.groups" or "kube.routes" or "kube.exchange"))
                 throw new InvalidOperationException("A Kubernetes query is already running.");
             if (kubeProfiles == null)
             {
@@ -210,13 +183,30 @@ internal sealed partial class CredentialBroker
             closed.ThrowIfCancellationRequested();
             switch (method)
             {
+                case "kube.routes": return KubernetesRoutes();
+                case "kube.connect": return StartWorkspace(kubeProfiles, value.Deserialize<KubeEdit>()!, source);
+                case "kube.exchange": return ExchangeWorkspace(value.Deserialize<WorkspaceMessage>()!, closed);
                 case "kube.groups": return kubeProfiles.Groups();
                 case "kube.list": return kubeProfiles.List();
+                case "kube.unlock": return UnlockKubernetes(kubeProfiles, value);
+                case "kube.create": return CreateKubernetes(kubeProfiles, value);
+                case "kube.protect": return ProtectKubernetes(kubeProfiles, value);
                 case "kube.import": return kubeProfiles.Import(value.GetBytesFromBase64());
-                case "kube.save": return kubeProfiles.Save(value.Deserialize<KubeEdit>()!);
-                case "kube.remove": return kubeProfiles.Remove(value.GetGuid());
+                case "kube.save":
+                    var edit = value.Deserialize<KubeEdit>()!;
+                    var previous = kubeProfiles.List().FirstOrDefault(p => p.Id == edit.Id);
+                    var saved = kubeProfiles.Save(edit);
+                    if (previous != null && (previous.Context != edit.Context || previous.SshConnectionId != edit.SshConnectionId))
+                        CloseWorkspaces(edit.Id);
+                    return saved;
+                case "kube.remove":
+                    CloseWorkspaces(value.GetGuid());
+                    kubeProfiles.ClearPreferences(value.GetGuid());
+                    return kubeProfiles.Remove(value.GetGuid());
                 case "kube.run":
                     var command = value.Deserialize<KubeRun>()!;
+                    if (command.Profile.SshConnectionId != null)
+                        throw new InvalidDataException("Open the workspace to use an SSH route. Quick queries require direct access.");
                     progress = kubeRun = new(command.Id, closed);
                     progress.Stop.CancelAfter(TimeSpan.FromMinutes(4));
                     result = kubeProfiles.RunAsync(command.Profile, command.Action, progress.Callbacks, progress.Stop.Token);
@@ -232,7 +222,7 @@ internal sealed partial class CredentialBroker
             return new KubeReply(KubeOutcome.Completed, response);
         }
         catch (OperationCanceledException) { return new KubeReply(KubeOutcome.Cancelled); }
-        catch (ToolUnavailableException) { return new KubeReply(KubeOutcome.ToolUnavailable); }
+        catch (ToolUnavailableException error) { return new KubeReply(KubeOutcome.ToolUnavailable, error.Message); }
         catch (Exception)
         {
             // Native clients, TLS and certificate parsers can include private data in errors.

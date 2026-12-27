@@ -51,6 +51,13 @@ public sealed partial class SshShell : IAsyncDisposable
         }, cancellationToken);
     }
 
+    /// <summary>Authenticate without opening a remote shell, for managed API tunnels.</summary>
+    public static Task<SshShell> ConnectTunnelAsync(SshOptions options, ISshPrompts prompts, CancellationToken token)
+    {
+        options.Validate();
+        return Task.Run(() => ConnectRouteAsync(options, prompts, token), token);
+    }
+
     private static async Task<SshShell> ConnectRouteAsync(SshOptions options, ISshPrompts prompts,
         CancellationToken token)
     {

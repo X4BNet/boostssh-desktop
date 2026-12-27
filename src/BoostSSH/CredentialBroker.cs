@@ -73,7 +73,7 @@ internal sealed partial class CredentialBroker : IDisposable
             peer.Closed.Register(() =>
             {
                 lock (gate)
-                    if (channel == peer) Lock();
+                    if (channel == peer) Lock(preserveKubernetes: true);
             });
             peer.Listen(async (method, argument) =>
             {
@@ -92,11 +92,11 @@ internal sealed partial class CredentialBroker : IDisposable
             var current = channel;
             channel = null;
             current?.Dispose();
-            Lock();
+            Lock(preserveKubernetes: true);
         }
     }
 
-    private void Lock()
+    private void Lock(bool preserveKubernetes = false)
     {
         lock (gate)
         {
@@ -106,7 +106,7 @@ internal sealed partial class CredentialBroker : IDisposable
             tickets.Clear();
             teams.Clear();
             PauseAgent();
-            ResetKubernetes();
+            ResetKubernetes(preserveKubernetes);
             foreach (var session in connections.Values) session.Revoke();
             PublishSearch();
         }
@@ -420,6 +420,7 @@ internal sealed partial class CredentialBroker : IDisposable
     public void Dispose()
     {
         Detach();
+        lock (kubeGate) CloseWorkspaces();
         // Keep closed-app search for profiles without an app PIN.
         if (store.Get<LockCode>("pin") == null) { locked = false; PublishSearch(); }
         Account.Dispose();

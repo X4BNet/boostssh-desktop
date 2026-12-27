@@ -80,14 +80,16 @@ public sealed class KubernetesWindowTests
         Assert.False(f.Find<TextBox>("Output").IsEffectivelyVisible);
         f.Click("Import");
         Assert.DoesNotContain("accent", f.Find<Button>("Import").Classes);
-        Assert.Contains("accent", f.Find<Button>("Run").Classes);
+        Assert.Contains("accent", f.Find<Button>("Workspace").Classes);
+        Assert.True(f.Find<Button>("Workspace").IsEnabled);
         Assert.False(f.Find<Button>("Remove").IsEnabled);
         Assert.True(f.Find<TextBox>("Output").IsReadOnly);
         Assert.Equal("Test", f.Find<TextBox>("Name").Text);
         Assert.Equal("dev", f.Find<TextBox>("Namespace").Text);
         f.Find<ComboBox>("Context").SelectedIndex = 1;
         Assert.Equal("default", f.Find<TextBox>("Namespace").Text);
-        Assert.Equal("https://other.example.invalid", f.Find<TextBlock>("Server").Text);
+        Assert.StartsWith("https://other.example.invalid", f.Find<TextBlock>("Server").Text);
+        Assert.Contains("Client certificate", f.Find<TextBlock>("Server").Text);
         f.Find<TextBox>("Name").Text = " ";
         f.Click("Save");
         Assert.Contains("name", f.Status);
@@ -216,58 +218,24 @@ public sealed class KubernetesWindowTests
     }
 
     [AvaloniaFact]
-    public async Task DownloadPromptNamesTheToolDefaultsToCancelAndHonorsApproval()
+    public void MissingClientIsExplainedInPlaceWithoutAnInstallPrompt()
     {
-        int downloads = 0;
-        using var f = new Fixture(async (_, _, _, progress, token) =>
-        {
-            if (!await progress.ConfirmDownload(new("kubectl", "1.38.0", "dl.k8s.io"), token))
-                throw new OperationCanceledException(token);
-            downloads++;
-            return "done";
-        }, seed: true);
+        using var f = new Fixture((_, _, _, _, _) =>
+            throw new ToolUnavailableException("Install kubectl and add it to PATH."), seed: true);
         f.Click("Run");
-        var prompt = Assert.Single(f.Window.OwnedWindows);
-        Assert.False(prompt.CanResize);
-        Assert.Contains(prompt.GetVisualDescendants().OfType<TextBlock>(),
-            text => text.Text?.Contains("kubectl 1.38.0 from dl.k8s.io") == true);
-        Assert.True(prompt.GetVisualDescendants().OfType<Button>().Single(x =>
-            AutomationProperties.GetAutomationId(x) == "Kube.CancelDownload").IsFocused);
-        prompt.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.None, null);
-        Fixture.Pump();
-        await Task.Yield();
-        Assert.Equal(0, downloads);
-        Assert.Contains("cancelled", f.Status);
-        f.Click("Run");
-        var confirm = Assert.Single(f.Window.OwnedWindows).GetVisualDescendants().OfType<Button>().Single(x =>
-            AutomationProperties.GetAutomationId(x) == "Kube.ConfirmDownload");
-        Assert.Equal("Download and run", confirm.Content);
-        confirm.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Fixture.Pump();
-        await Task.Yield();
-        Assert.Equal(1, downloads);
-        Assert.Equal("done", f.Output);
+        Assert.Empty(f.Window.OwnedWindows);
+        Assert.Contains("kubectl", f.Status);
+        Assert.Contains("PATH", f.Status);
+        Assert.Empty(f.Output);
+        Assert.True(f.Find<Button>("Run").IsEnabled);
     }
 
     [AvaloniaFact]
-    public async Task CancellingRequestClosesPromptAndDeviceRestrictionsAreExplained()
+    public void DeviceRestrictionsAreExplained()
     {
-        using var stop = new CancellationTokenSource();
-        using var f = new Fixture(async (_, _, _, progress, token) =>
-        {
-            if (stop.IsCancellationRequested) throw new ToolUnavailableException();
-            if (!await progress.ConfirmDownload(new("Helm", "4.3.3", "get.helm.sh"), stop.Token))
-                throw new OperationCanceledException(token);
-            return "unexpected";
-        }, seed: true);
+        using var f = new Fixture((_, _, _, _, _) => throw new ToolUnavailableException(), seed: true);
         f.Click("Run");
-        Assert.Single(f.Window.OwnedWindows);
-        stop.Cancel();
-        Fixture.Pump();
-        await Task.Yield();
         Assert.Empty(f.Window.OwnedWindows);
-        Assert.Empty(f.Output);
-        f.Click("Run");
         Assert.Contains("device restrictions", f.Status);
     }
 

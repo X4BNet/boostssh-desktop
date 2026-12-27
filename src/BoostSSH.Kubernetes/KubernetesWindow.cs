@@ -11,13 +11,13 @@ using Avalonia.Threading;
 
 namespace BoostSSH.Kubernetes;
 
-public sealed class KubernetesWindow : Window
+public sealed partial class KubernetesWindow : Window
 {
     private readonly IKubeProfiles store;
     private readonly Func<Task<Stream?>> pick;
     private readonly ComboBox profiles = Combo("Profiles", "Saved profile");
     private readonly ComboBox contexts = Combo("Context", "Context");
-    private readonly ComboBox clients = Combo("Client", "Client version");
+    private readonly ComboBox clients = Combo("Client", "API compatibility");
     private readonly ComboBox operations = Combo("Operation", "Operation");
     private readonly TextBox name = Field("Name", "Profile name", "Profile name");
     private readonly TextBox ns = Field("Namespace", "Namespace", "default");
@@ -34,6 +34,8 @@ public sealed class KubernetesWindow : Window
     private readonly Button remove = Button("Remove", "Remove…");
     private readonly Button runButton = Button("Run", "Run query");
     private readonly Button infoButton = Button("Info", "Info…");
+    private readonly Button workspace = Button("Workspace", "Open workspace");
+    private readonly ComboBox route = Combo("Route", "Access route");
     private readonly Button cancel = Button("Cancel", "Cancel");
     private readonly StackPanel editor = new() { Spacing = 8, Margin = new Thickness(20, 16, 20, 4) };
     private readonly StackPanel details = new() { Spacing = 8 };
@@ -70,7 +72,7 @@ public sealed class KubernetesWindow : Window
         ShowInTaskbar = false;
         CanMinimize = false;
         clients.ItemsSource = new[] { Release.Auto }.Concat(Release.All.Select(x => x.Label)).ToArray();
-        ToolTip.SetTip(clients, "Auto chooses a client version for the selected cluster.");
+        ToolTip.SetTip(clients, "Cluster API compatibility preference. BoostSSH uses kubectl on PATH.");
         contexts.ItemTemplate = new FuncDataTemplate<KubeContextView>((context, _) => context == null ? null : Choice(context.Name));
         operations.ItemsSource = Enum.GetValues<Operation>().Where(op => op != Operation.ConnectionInfo).ToArray();
         operations.ItemTemplate = new FuncDataTemplate<Operation>((operation, _) => Choice(Caption(operation)));
@@ -98,7 +100,7 @@ public sealed class KubernetesWindow : Window
         {
             if (contexts.SelectedItem is not KubeContextView selected) return;
             ClearResults();
-            server.Text = selected.Server;
+            server.Text = ServerLabel(selected);
             ns.Text = selected.Namespace;
         };
 
@@ -110,6 +112,8 @@ public sealed class KubernetesWindow : Window
                 Change(selected);
         };
         runButton.Click += async (_, _) => await Run();
+        workspace.Click += async (_, _) => await OpenWorkspace();
+        workspace.Classes.Add("accent");
         infoButton.Click += async (_, _) => await ShowInformation();
         cancel.IsEnabled = cancel.IsVisible = false;
         cancel.Click += (_, _) => request?.Cancel();
@@ -138,7 +142,7 @@ public sealed class KubernetesWindow : Window
         selector = Row("*,Auto", profiles, changeIcon);
         profileTools = Row("*,Auto,Auto", selector, import, remove);
         profileTools.RowDefinitions = new("Auto,Auto");
-        actions = Row("*,Auto,Auto,Auto", Heading("Results"), infoButton, cancel, runButton);
+        actions = Row("*,Auto,Auto,Auto,Auto", Heading("Results"), infoButton, cancel, runButton, workspace);
         Content = BuildContent();
         profiles.ItemsSource = store.List();
         if (selected != null && profiles.Items.OfType<KubeProfileView>().FirstOrDefault(p => p.Id == selected) is { } chosen)
@@ -154,10 +158,11 @@ public sealed class KubernetesWindow : Window
         var title = Heading("Browse a Kubernetes cluster");
         title.FontSize = 20;
         welcome.Children.Add(title);
-        welcome.Children.Add(Label("Choose a trusted kubeconfig file to view pods, logs and Helm releases. You can review the server before running a query."));
+        welcome.Children.Add(Label("Import a trusted kubeconfig or set up a cluster manually. Install kubectl on PATH before connecting. Helm queries also require helm on PATH. Profiles stay on this device."));
         editor.Children.Add(welcome);
         editor.Children.Add(profileHeading);
         editor.Children.Add(profileTools);
+        editor.Children.Add(SetupButton());
 
         AutomationProperties.SetAutomationId(server, "Kube.Server");
         server.Classes.Add("muted");
@@ -165,8 +170,16 @@ public sealed class KubernetesWindow : Window
         var endpoint = Label("Server");
         endpoint.FontSize = 13;
         details.Children.Add(Row("*,*,136", Labeled(Label("Profile name"), name),
-            Labeled(Label("Context"), contexts), Labeled(Label("Client version"), clients)));
+            Labeled(Label("Context"), contexts), Labeled(Label("API compatibility"), clients)));
         details.Children.Add(Row("Auto,*,Auto", endpoint, server, save));
+        details.Children.Add(Row("Auto,*", Label("Access route"), route));
+        route.SelectionChanged += (_, _) =>
+        {
+            bool direct = route.SelectedItem is KubeRoute { Id.Length: 0 };
+            infoButton.IsEnabled = runButton.IsEnabled = current != null && direct && request == null;
+            ClearResults();
+            if (!direct && current != null) ShowStatus("Open the workspace to use your SSH route.");
+        };
         var groupEditor = new StackPanel { Spacing = 8 };
         groupEditor.Children.Add(Label("Use the same groups for SSH and Kubernetes. Cluster credentials stay on this device."));
         groupEditor.Children.Add(groupChoices);
@@ -283,6 +296,12 @@ public sealed class KubernetesWindow : Window
     private void SetCurrent(KubeProfileView? profile)
     {
         current = profile;
+        var routes = new List<KubeRoute> { new("", "Direct / VPN") };
+        if (profile != null) routes.AddRange(store.Routes());
+        if (profile?.SshConnectionId is { } idRoute && !routes.Any(r => r.Id == idRoute))
+            routes.Add(new(idRoute, "Missing SSH connection — select a route"));
+        route.ItemsSource = routes;
+        route.SelectedItem = routes.Single(r => r.Id == (profile?.SshConnectionId ?? ""));
         groupChecks.Clear();
         groupChoices.Children.Clear();
         newGroups.Text = "";
@@ -302,9 +321,10 @@ public sealed class KubernetesWindow : Window
         contexts.SelectedItem = profile?.Selected;
         ns.Text = profile?.Namespace ?? "default";
         clients.SelectedItem = profile?.Pin ?? Release.Auto;
-        server.Text = profile?.Selected.Server;
+        server.Text = ServerLabel(profile?.Selected);
         resource.Text = container.Text = output.Text = "";
         bool empty = profile == null;
+        protection.IsVisible = !empty && profiles.SelectedItem != null;
         welcome.IsVisible = empty;
         profileHeading.IsVisible = selector.IsVisible = remove.IsVisible = !empty;
         actions.IsVisible = output.IsVisible = !empty;
@@ -319,10 +339,14 @@ public sealed class KubernetesWindow : Window
         runButton.IsEnabled = details.IsVisible = !empty;
         infoButton.IsEnabled = !empty;
         import.Classes.Set("accent", empty);
-        runButton.Classes.Set("accent", !empty);
+        workspace.IsEnabled = !empty;
+        runButton.IsEnabled = infoButton.IsEnabled = !empty && profile?.SshConnectionId == null;
         ShowStatus(empty ? "Import a trusted kubeconfig to get started."
-            : "BoostSSH asks before downloading kubectl or Helm for a query.");
+            : "Using kubectl on PATH. Check the cluster and namespace before connecting.");
     }
+
+    private static string? ServerLabel(KubeContextView? context) =>
+        context?.AuthStatus is { Length: > 0 } hint ? $"{context.Server} · {hint}" : context?.Server;
 
     private void ClearResults()
     {
@@ -351,6 +375,7 @@ public sealed class KubernetesWindow : Window
     private void BeginRequest(CancellationTokenSource stop)
     {
         request = stop;
+        workspace.IsEnabled = false;
         editor.IsEnabled = runButton.IsEnabled = false;
         infoButton.IsEnabled = false;
         cancel.IsEnabled = cancel.IsVisible = true;
@@ -360,8 +385,8 @@ public sealed class KubernetesWindow : Window
     {
         if (request != stop) return;
         editor.IsEnabled = true;
-        runButton.IsEnabled = current != null;
-        infoButton.IsEnabled = current != null;
+        workspace.IsEnabled = current != null;
+        runButton.IsEnabled = infoButton.IsEnabled = current != null && route.SelectedItem is KubeRoute { Id.Length: 0 };
         cancel.IsEnabled = cancel.IsVisible = false;
         request = null;
         if (closing) Close();
@@ -431,7 +456,9 @@ public sealed class KubernetesWindow : Window
         if (clients.SelectedItem is not string pin) throw Invalid(clients, "Choose an available client version.");
         return new(current.Id, name.Text.Trim(), context.Name, Identifier(ns, "namespace"), pin)
         {
+            Generation = current.Generation,
             GroupIds = groupChecks.Where(g => g.Value.IsChecked == true).Select(g => g.Key).ToArray(),
+            SshConnectionId = (route.SelectedItem as KubeRoute)?.Id is { Length: > 0 } id ? id : null,
             NewGroupNames = (newGroups.Text ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)
         };
     }
@@ -443,11 +470,6 @@ public sealed class KubernetesWindow : Window
         if (!result) remove.Focus();
         return result;
     }
-
-    private Task<bool> ConfirmDownload(ToolDownload tool, CancellationToken token) =>
-        Confirm("Download", "Download Kubernetes tool", $"Download {tool.Name} {tool.Version} from {tool.Host}?",
-            "BoostSSH needs this tool for the selected query. It checks the SHA-256 hash before running the tool and keeps a verified copy on this PC.",
-            "Download and run", "accent", token);
 
     private async Task<bool> Confirm(string id, string title, string question, string explanation,
         string action, string style, CancellationToken token)
@@ -504,17 +526,48 @@ public sealed class KubernetesWindow : Window
         catch (Exception) { ShowStatus("Could not save local profiles. Check access to the data folder.", true); }
     }
 
+    private async Task OpenWorkspace()
+    {
+        if (request != null) return;
+        using var stop = new CancellationTokenSource(TimeSpan.FromMinutes(4));
+        WorkspaceClient? client = null;
+        KubeWorkspaceWindow? window = null;
+        try
+        {
+            if (!await EnsureUnlocked()) return;
+            var edit = Edited();
+            BeginRequest(stop);
+            ShowStatus("Opening the Kubernetes workspace…");
+            client = new(store, await store.ConnectAsync(edit, stop.Token));
+            stop.Token.ThrowIfCancellationRequested();
+            window = new(client, edit, server.Text ?? "", route.SelectedItem?.ToString() ?? "");
+            window.Show();
+            client = null;
+        }
+        catch (OperationCanceledException) { ShowStatus("Connection cancelled.", true); }
+        catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException or ToolUnavailableException)
+        { ShowStatus(ex.Message, true); }
+        catch (Exception) { ShowStatus("Could not start the Kubernetes workspace.", true); }
+        finally
+        {
+            if (client != null) await client.DisposeAsync();
+            EndRequest(stop);
+        }
+        if (window?.IsVisible == true && !closing) Close();
+    }
+
     private async Task ShowInformation()
     {
         if (request != null) return;
-        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var stop = new CancellationTokenSource(TimeSpan.FromMinutes(3));
         try
         {
+            if (!await EnsureUnlocked()) return;
             var profile = Edited();
             BeginRequest(stop);
             ShowStatus("Checking cluster connection…");
             var details = await store.RunAsync(profile, new Query(Operation.ConnectionInfo, profile.Namespace),
-                new QueryProgress(_ => { }, (_, _) => Task.FromResult(false)), stop.Token);
+                new QueryProgress(_ => { }), stop.Token);
             stop.Token.ThrowIfCancellationRequested();
             var dialog = new Window { Title = "Kubernetes session info", Width = 560, Height = 340,
                 MinWidth = 360, MinHeight = 240, WindowStartupLocation = WindowStartupLocation.CenterOwner,
@@ -537,6 +590,7 @@ public sealed class KubernetesWindow : Window
         }
         catch (OperationCanceledException) { ShowStatus("Request cancelled or timed out."); }
         catch (InvalidDataException error) { ShowStatus(error.Message, true); }
+        catch (ToolUnavailableException error) { ShowStatus(error.Message, true); }
         catch (Exception) { ShowStatus("Unable to check this cluster connection.", true); }
         finally { EndRequest(stop); }
     }
@@ -547,6 +601,7 @@ public sealed class KubernetesWindow : Window
         using var stop = new CancellationTokenSource(TimeSpan.FromMinutes(4));
         try
         {
+            if (!await EnsureUnlocked()) return;
             var profile = Edited();
             if (operations.SelectedItem == null) throw Invalid(operations, "Choose an operation.");
             bool logs = Action is Operation.Logs or Operation.PreviousLogs;
@@ -561,7 +616,7 @@ public sealed class KubernetesWindow : Window
             var progress = new QueryProgress(message =>
             {
                 if (request == stop) ShowStatus(message);
-            }, ConfirmDownload);
+            });
             var result = await store.RunAsync(profile, query, progress, stop.Token);
             stop.Token.ThrowIfCancellationRequested();
             output.Text = result;

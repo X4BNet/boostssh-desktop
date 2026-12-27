@@ -30,7 +30,7 @@ tar -xzf BoostSSH-linux-x64.tar.gz -C boostssh
 2. Right-click the terminal for **Files**, **Ports** and **Move to window**. Turn on tabs in **Settings** or keep each connection in a separate window.
 3. For a local terminal, choose **Local** and enter `bash` or `sh`. Blank selects Bash. A synced local profile that names a Windows shell needs editing before use on Linux. Arbitrary commands and paths are rejected as shell names.
 
-Mosh uses the system `/usr/bin/mosh-client` and requires a compatible server. The host’s libssh version determines available SSH algorithms. If a required algorithm is unavailable, the connection fails. Kubernetes tools are fetched on demand from the upstream Kubernetes and Helm release sites with pinned digests. See [tool selection](../src/BoostSSH.Kubernetes/ToolCatalog.cs).
+Mosh uses the system `/usr/bin/mosh-client` and requires a compatible server. The host’s libssh version determines available SSH algorithms. If a required algorithm is unavailable, the connection fails. Install kubectl on PATH before using [Kubernetes workspaces](Kubernetes.md).
 
 For [SSH agent forwarding](Agent.md#forward-keys-to-one-remote-terminal), edit a saved SSH connection and choose **Forward SSH keys…**. Use **BoostSSH identities** to host a separate agent for each terminal, or **System SSH agent** to use the agent at `SSH_AUTH_SOCK`. Both use the selected keys only. Forwarding starts off. If your system agent changes sockets, exit BoostSSH and start it again from the updated environment.
 

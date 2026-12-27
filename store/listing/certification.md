@@ -15,7 +15,7 @@ BoostSSH is a free SSH client. No BoostSSH login or subscription is required. Us
 
 Local SSH agent access is optional and off by default. An approved trusted shell opens PowerShell. WSL integration requires a configured Linux distribution. Mosh requires a compatible server.
 
-Optional Kubernetes browsing is under **Manage… → Kubernetes**. Importing a trusted kubeconfig keeps it on this PC. Running a query may require kubectl from dl.k8s.io or Helm from get.helm.sh. BoostSSH asks before downloading, checks the pinned SHA-256 hash and caches a verified copy for subsequent queries. Canceling the download stops the query. Device policy may prevent execution.
+Open **Kubernetes…** next to Saved connections or use **Manage… → Kubernetes**. A trusted kubeconfig can be imported and reviewed without connecting. Cluster profiles stay on this device. The user must install kubectl on PATH before connecting. A missing client produces instructions. Quick Helm queries require helm on PATH. BoostSSH does not install either client. The signed desktop package includes version-matched BoostSSH Go workers for interactive workspaces. Verify read-only access with a disposable namespace. Changes require appropriate permissions and review.
 
 ## Maintainer checks before submission
 

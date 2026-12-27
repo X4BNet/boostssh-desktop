@@ -11,6 +11,12 @@ internal sealed record LocalProfile(Guid Id, string Name, KubeConfig Config, str
 {
     [System.Text.Json.Serialization.JsonPropertyName("groupIds")]
     public string[] GroupIds { get; init; } = [];
+    public string? SshConnectionId { get; init; }
+    public ProtectedCluster? Protection { get; init; }
+    // Guid.Empty is the stable generation for profiles saved before this field existed.
+    public Guid Generation { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal bool UsesOidc { get; init; }
     public override string ToString() => Name;
     internal ClusterContext Selected => Config.Contexts.Single(c => c.Name == Context);
 }

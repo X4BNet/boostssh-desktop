@@ -24,5 +24,10 @@
   "TerminalSettingsPage.cs": 1,
   "Ui.cs": 4,
   "KubernetesWindow.cs": 3,
+  "KubeWorkspaceWindow.cs": 2,
+  "KubeWorkspaceWindow.Explorer.cs": 1,
+  "KubeWorkspaceWindow.Mutations.cs": 1,
+  "KubeWorkspaceWindow.Bulk.cs": 1,
+  "KubeWorkspaceWindow.Streams.cs": 1,
   "TranscriptWindow.cs": 1
 }

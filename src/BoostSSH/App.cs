@@ -68,6 +68,13 @@ internal sealed partial class App : Application
         await Unlock();
         if (quitting) return;
         Account.RefreshBroker();
+        var clusterStore = new BrokerKubernetes(control, Account.RefreshBroker);
+        foreach (var saved in control.Call<BoostSSH.Kubernetes.LiveWorkspace[]>("kube.resume"))
+        {
+            var workspace = new BoostSSH.Kubernetes.KubeWorkspaceWindow(
+                new(clusterStore, saved.Session), saved.Profile, saved.Server, saved.Route, saved.Streams);
+            workspace.Show();
+        }
         Assistant.Start();
         if (OperatingSystem.IsWindows())
             UpdateAgentTray(control.Call<AgentSettings>("agent.get"));
@@ -170,6 +177,8 @@ internal sealed partial class App : Application
     public void CheckExit()
     {
         if (quitting) return;
+        if (lifetime?.Windows.OfType<BoostSSH.Kubernetes.KubeWorkspaceWindow>().Any(w => w.IsVisible) == true)
+            return;
         if (launcher == null && Windows.Count == 0 && live.Count == 0 && pendingGroups.Count == 0)
         {
             if (!AgentTrayActive) Exit();

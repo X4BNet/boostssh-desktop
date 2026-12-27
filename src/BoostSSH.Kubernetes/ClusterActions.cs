@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using BoostSSH.Protection;
 using System.Net.Http.Headers;
-using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
@@ -55,9 +54,31 @@ internal static class VersionProbe
     internal static async Task<Release> ResolveAsync(ClusterContext context, CancellationToken token) =>
         (await ProbeAsync(context, token)).Release;
 
-    private static async Task<ServerDetails> ProbeAsync(ClusterContext context, CancellationToken token)
+    internal static async Task<ServerDetails> ProbeAsync(ClusterContext context, CancellationToken token,
+        int? tunnelPort = null)
     {
         using var handler = new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false, UseCookies = false };
+        if (tunnelPort is { } port)
+        {
+            handler.ConnectCallback = async (_, stop) =>
+            {
+                var tcp = new System.Net.Sockets.TcpClient();
+                try
+                {
+                    await tcp.ConnectAsync(System.Net.IPAddress.Loopback, port, stop);
+                    return tcp.GetStream();
+                }
+                catch { tcp.Dispose(); throw; }
+            };
+        }
+        if (context.Insecure)
+        {
+            // Manual, per-profile exception only. Imported configs cannot select this.
+            if (context.Authority != null || context.TlsName != null)
+                throw new InvalidDataException("Review the conflicting TLS settings.");
+            handler.SslOptions.RemoteCertificateValidationCallback = static (_, _, _, _) => true;
+        }
+        if (context.TlsName is { } name) handler.SslOptions.TargetHost = name;
         if (context.Authority != null)
         {
             var policy = new X509ChainPolicy { TrustMode = X509ChainTrustMode.CustomRootTrust,
@@ -98,10 +119,12 @@ internal static class VersionProbe
     internal static async Task<ServerDetails> RequestDetailsAsync(HttpClient client, ClusterContext context, CancellationToken token)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, context.Server + "/version");
+        // SocketsHttpHandler derives the TLS host from the HTTP host when opening a connection.
+        if (context.TlsName is { } name) request.Headers.Host = name.Contains(':') ? $"[{name}]" : name;
         if (context.Token != null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", context.Token);
         using var response = await client.SendAsync(request, token);
         response.EnsureSuccessStatusCode();
-        const string invalid = "Unable to detect the Kubernetes version. Choose a client version manually.";
+        const string invalid = "Unable to detect the Kubernetes server version.";
         ServerVersion? version;
         try { version = JsonSerializer.Deserialize<ServerVersion>(await response.Content.ReadAsByteArrayAsync(token)); }
         catch (JsonException) { throw new InvalidDataException(invalid); }
@@ -115,11 +138,12 @@ internal static class VersionProbe
         return new(Release.Closest(major, number), display);
     }
 
-    internal static Task<string> InformationAsync(ClusterContext context, string pin, CancellationToken token) =>
-        InformationCore(context, pin, token, ProbeAsync);
+    internal static Task<string> InformationAsync(ClusterContext context, string pin, CancellationToken token,
+        string kubectl, string helm) => InformationCore(context, pin, token,
+            (selected, stop) => ProbeAsync(selected, stop), kubectl, helm);
 
     internal static async Task<string> InformationCore(ClusterContext context, string pin, CancellationToken token,
-        Func<ClusterContext, CancellationToken, Task<ServerDetails>> probe)
+        Func<ClusterContext, CancellationToken, Task<ServerDetails>> probe, string kubectl, string helm)
     {
         Release? selected = pin == Release.Auto ? null : Release.Pin(pin);
         string server = "Unavailable", status = "Unavailable (connection, trust or authorization failed)";
@@ -137,10 +161,9 @@ internal static class VersionProbe
         catch (Exception) { /* Do not display server bodies, TLS errors or credentials. */ }
         string latency = connected ? $"{elapsed.Elapsed.TotalMilliseconds:F0} ms" : "Unavailable";
         return $"Connection status: {status}\nServer version: {server}\n" +
-            $"kubectl client version: {selected?.Kubectl ?? "Auto (not resolved)"}\n" +
-            $"Helm client version: {selected?.Helm ?? "Auto (not resolved)"}\n" +
-            $"Version request latency: {latency}\n\nClient versions are the selected pinned tools. " +
-            "This check does not download tools or verify access to every resource.";
+            $"API compatibility: {selected?.Label ?? "Auto (not resolved)"}\n" +
+            $"kubectl on PATH: {kubectl}\nHelm on PATH: {helm}\n" +
+            $"Version request latency: {latency}\n\nThis check does not verify access to every resource.";
     }
 }
 
@@ -160,9 +183,9 @@ internal sealed class OperationFolder : IDisposable
         lease = File.Open(Path.Combine(DirectoryName, "lease"), FileMode.CreateNew, FileAccess.Write, FileShare.None);
     }
 
-    internal void Write(ClusterContext context, string ns)
+    internal void Write(ClusterContext context, string ns, string? brokerProxy = null)
     {
-        byte[] data = context.ForClient(ns);
+        byte[] data = context.ForClient(ns, brokerProxy);
         try
         {
             var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
@@ -196,50 +219,56 @@ internal sealed class OperationFolder : IDisposable
     }
 }
 
-internal sealed class ToolUnavailableException() : Exception(
-    "This device could not start the Kubernetes tool. Check app permissions and device restrictions.");
-
 internal static class ClusterActions
 {
     internal static Task<string> RunAsync(string root, LocalProfile profile, Query query,
-                                         QueryProgress progress, CancellationToken token)
-    {
-        if (query.Operation == Operation.ConnectionInfo)
-        {
-            _ = query.Arguments();
-            token.ThrowIfCancellationRequested();
-            return VersionProbe.InformationAsync(profile.Selected, profile.Pin, token);
-        }
-        var tools = new VerifiedTools(Path.Combine(root, "clients"), VerifiedTools.Official, progress.ConfirmDownload);
-        return RunCore(root, profile, query, progress, token, VersionProbe.ResolveAsync, tools.OpenAsync, Execute);
-    }
+                                         QueryProgress progress, CancellationToken token) =>
+        RunCore(root, profile, query, progress, token, InstalledTools.Open, Execute);
 
     internal static async Task<string> RunCore(string root, LocalProfile profile, Query query, IProgress<string> progress,
                                               CancellationToken token,
-                                              Func<ClusterContext, CancellationToken, Task<Release>> resolve,
-                                              Func<ToolPackage, CancellationToken, Task<FileStream>> open,
+                                              Func<bool, FileStream> open,
                                               Func<ProcessStartInfo, CancellationToken, Task<string>> execute)
     {
         string[] args = query.Arguments();
-        progress.Report("Resolving client version…");
+        token.ThrowIfCancellationRequested();
         var context = profile.Selected;
-        var release = profile.Pin == Release.Auto
-            ? await resolve(context, token) : Release.Pin(profile.Pin);
-
-        var package = release.Package(query.IsHelm, RuntimeInformation.ProcessArchitecture);
-        progress.Report($"Checking {package.Address.Host} package for Kubernetes {release.Label}…");
-        await using var tool = await open(package, token);
+        progress.Report("Checking kubectl on PATH…");
+        using var kubectl = open(false);
         using var run = new OperationFolder(root);
-        run.Write(context, query.Namespace);
-        progress.Report($"Querying {context.Name} with Kubernetes {release.Label}…");
-        try { return await execute(StartInfo(VerifiedExecutable.LaunchPath(tool), run, args), token); }
+        try
+        {
+            string version = await InstalledTools.VersionAsync(kubectl, false, run, execute, token);
+            if (query.Operation == Operation.ConnectionInfo)
+            {
+                string optional;
+                try
+                {
+                    using var helmClient = open(true);
+                    optional = await InstalledTools.VersionAsync(helmClient, true, run, execute, token);
+                }
+                catch (Exception error) when (error is ToolUnavailableException or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
+                {
+                    optional = "Unavailable (optional)";
+                }
+                return await VersionProbe.InformationAsync(context, profile.Pin, token, version, optional);
+            }
+            if (context.Token == null && context.Certificate == null)
+                throw new ToolUnavailableException("This context has no credentials. Choose a context with a token or client certificate.");
+            using var helm = query.IsHelm ? open(true) : null;
+            if (helm != null) version = await InstalledTools.VersionAsync(helm, true, run, execute, token);
+            token.ThrowIfCancellationRequested();
+            run.Write(context, query.Namespace);
+            progress.Report($"Querying {context.Name} with {(query.IsHelm ? "Helm" : "kubectl")} {version}…");
+            return await execute(StartInfo(VerifiedExecutable.LaunchPath(helm ?? kubectl), run, args), token);
+        }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or UnauthorizedAccessException)
         {
             throw new ToolUnavailableException();
         }
     }
 
-    internal static ProcessStartInfo StartInfo(string executable, OperationFolder run, string[] args)
+    internal static ProcessStartInfo StartInfo(string executable, OperationFolder run, string[] args, bool includeConfig = true)
     {
         var info = new ProcessStartInfo(executable)
         {
@@ -267,8 +296,11 @@ internal static class ClusterActions
         info.Environment["HELM_CONFIG_HOME"] = Path.Combine(run.DirectoryName, "settings");
         info.Environment["HELM_DATA_HOME"] = Path.Combine(run.DirectoryName, "data");
         foreach (string arg in args) info.ArgumentList.Add(arg);
-        info.ArgumentList.Add("--kubeconfig");
-        info.ArgumentList.Add(run.Config);
+        if (includeConfig)
+        {
+            info.ArgumentList.Add("--kubeconfig");
+            info.ArgumentList.Add(run.Config);
+        }
         return info;
     }
 

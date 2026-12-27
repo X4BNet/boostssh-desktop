@@ -123,7 +123,9 @@ internal sealed partial class Launcher : Window
         ToolTip.SetTip(manage, "Identities, groups, port forwards, snippets, shared connections and Kubernetes");
         var create = Action(Strings.Get("New"), "NewProfile", () => Edit(null));
         Decorate(create, "add");
-        var heading = Across(Section(Strings.Get("Saved connections")), Row(manage, create));
+        var clustersButton = Action("Kubernetes…", "NewKubernetes", async () => await OpenKubernetes());
+        clustersButton.Classes.Add("flat");
+        var heading = Across(Section(Strings.Get("Saved connections")), Row(manage, clustersButton, create));
         heading.Margin = new Thickness(0, 8, 0, 0);
         top.Children.Add(heading);
         AutomationProperties.SetName(search, Strings.Get("Search saved connections"));

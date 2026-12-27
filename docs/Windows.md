@@ -105,7 +105,7 @@ See [sync formats and limitations](../src/BoostSSH.Sync/README.md) for conflict 
 
 ## Kubernetes
 
-Use **Manage… → Kubernetes** to configure a local profile. The preview supports read-only queries. Kubeconfigs stay local. When needed, BoostSSH downloads kubectl directly from [Kubernetes](https://dl.k8s.io/) and Helm from [the Helm project](https://get.helm.sh/). It checks the expected SHA-256 digest before use. See the [tool catalog](../src/BoostSSH.Kubernetes/ToolCatalog.cs) for supported versions.
+Choose **Kubernetes…** beside Saved connections or **Manage… → Kubernetes**. Install kubectl on PATH before connecting. See [Kubernetes workspaces](Kubernetes.md) for profile setup, access routes and client requirements.
 
 ## Where session state lives
 

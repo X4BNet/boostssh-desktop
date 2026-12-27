@@ -49,12 +49,17 @@ try {
         "-p:RuntimeFrameworkVersion=$runtime" "-p:LibsshRid=$RuntimeIdentifier" -o $workerDir
     if ($LASTEXITCODE) { throw 'Worker publish failed.' }
     Confirm-BinaryArchitecture $worker
+    $engine = "$root/artifacts/kubernetes/$RuntimeIdentifier"
+    python -B native/kubernetes/package.py $RuntimeIdentifier $engine
+    if ($LASTEXITCODE) { throw 'Kubernetes engine build failed.' }
+    foreach ($minor in 35..38) { Confirm-BinaryArchitecture "$engine/boostssh-kube-engine-1.$minor.exe" }
     $dir = "$root/artifacts/$RuntimeIdentifier"
     if ($payload) {
         $resource = [IO.Path]::GetTempFileName()
         [IO.File]::WriteAllText($resource, $payload)
     }
     dotnet publish src/BoostSSH/BoostSSH.csproj -c Release -r $RuntimeIdentifier --self-contained true `
+        "-p:KubeEngineDirectory=$engine" `
         "-p:RuntimeFrameworkVersion=$runtime" "-p:LibsshRid=$RuntimeIdentifier" "-p:WorkerImage=$worker" `
         "-p:BoostSshDesktopClientResource=$resource" `
         -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=false -p:DebugType=embedded -p:PublishTrimmed=false -o $dir

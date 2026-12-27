@@ -8,8 +8,16 @@ using Xunit;
 
 namespace BoostSSH.Kubernetes.Tests;
 
+internal sealed class SimulatedHttp(Func<HttpRequestMessage, HttpResponseMessage> answer) : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        => Task.FromResult(answer(request));
+}
+
 public sealed class ClusterActionsTests
 {
+    private const string VersionResponse = """{"clientVersion":{"gitVersion":"v1.36.11"}}""";
+
     [Fact]
     public async Task ConnectionInformationReportsSelectedClientsAndUnavailableFieldsWithoutServerErrors()
     {
@@ -21,27 +29,30 @@ public sealed class ClusterActionsTests
                 Assert.Same(context, selected);
                 Assert.Equal(ct, token);
                 return Task.FromResult(new VersionProbe.ServerDetails(Release.Pin("1.37"), "v1.37.4+k3s1"));
-            });
+            }, "v1.36.11", "v4.2.0");
         Assert.Contains("Server version: v1.37.4+k3s1", auto);
-        Assert.Contains("kubectl client version: 1.37.4", auto);
+        Assert.Contains("kubectl on PATH: v1.36.11", auto);
+        Assert.Contains("Helm on PATH: v4.2.0", auto);
+        Assert.Contains("API compatibility: 1.37", auto);
         Assert.Contains("Connected (version endpoint)", auto);
         Assert.DoesNotContain("latency: Unavailable", auto);
         var pinned = await VersionProbe.InformationCore(context, "1.35", ct,
-            (_, _) => Task.FromResult(new VersionProbe.ServerDetails(Release.Pin("1.37"), "v1.37.4")));
-        Assert.Contains("kubectl client version: 1.35", pinned);
+            (_, _) => Task.FromResult(new VersionProbe.ServerDetails(Release.Pin("1.37"), "v1.37.4")), "v1.36.11", "Unavailable");
+        Assert.Contains("API compatibility: 1.35", pinned);
+        Assert.Contains("kubectl on PATH: v1.36.11", pinned);
         var failed = await VersionProbe.InformationCore(context, "1.35", ct,
-            (_, _) => throw new IOException("SECRET server response"));
+            (_, _) => throw new IOException("SECRET server response"), "v1.36.11", "Unavailable");
         Assert.Contains("Server version: Unavailable", failed);
-        Assert.Contains("kubectl client version: 1.35", failed);
+        Assert.Contains("API compatibility: 1.35", failed);
         Assert.DoesNotContain("SECRET", failed);
         var unresolved = await VersionProbe.InformationCore(context, Release.Auto, ct,
-            (_, _) => throw new HttpRequestException("synthetic-token"));
-        Assert.Contains("kubectl client version: Auto (not resolved)", unresolved);
-        Assert.Contains("Helm client version: Auto (not resolved)", unresolved);
+            (_, _) => throw new HttpRequestException("synthetic-token"), "v1.36.11", "Unavailable");
+        Assert.Contains("API compatibility: Auto (not resolved)", unresolved);
+        Assert.Contains("Helm on PATH: Unavailable", unresolved);
         Assert.Contains("Version request latency: Unavailable", unresolved);
         Assert.DoesNotContain("synthetic-token", unresolved);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => VersionProbe.InformationCore(context, Release.Auto, ct,
-            (_, _) => throw new OperationCanceledException()));
+            (_, _) => throw new OperationCanceledException(), "v1.36.11", "Unavailable"));
     }
 
     [Theory]
@@ -65,8 +76,7 @@ public sealed class ClusterActionsTests
     {
         using var folder = new TestFolder();
         var profile = KubeConfigTests.Profile();
-        var progress = new QueryProgress(_ => throw new InvalidOperationException(),
-            (_, _) => throw new InvalidOperationException());
+        var progress = new QueryProgress(_ => throw new InvalidOperationException());
         var cancelled = new CancellationToken(true);
         await Assert.ThrowsAsync<InvalidDataException>(() => ClusterActions.RunAsync(folder.Root, profile,
             new Query(Operation.ConnectionInfo, "bad namespace"), progress, cancelled));
@@ -150,20 +160,14 @@ public sealed class ClusterActionsTests
         var store = new LocalProfiles(folder.Root);
         var profile = KubeConfigTests.Profile() with { Pin = pin };
         var query = new Query((Operation)operation, profile.Namespace);
-        int lookups = 0;
+        var lookups = new List<bool>();
         string? path = null;
 
         var result = await ClusterActions.RunCore(store.Folder, profile, query, new Progress<string>(),
-            TestContext.Current.CancellationToken, (context, _) =>
+            TestContext.Current.CancellationToken, helm =>
             {
-                lookups++;
-                Assert.Same(profile.Selected, context);
-                return Task.FromResult(Release.Pin("1.38"));
-            },
-            (package, _) =>
-            {
-                Assert.Contains(query.IsHelm ? "4.1.4" : "1.38.0", package.Address.AbsoluteUri);
-                return Task.FromResult(File.Open(Path.Combine(store.Folder, "dummy"), FileMode.CreateNew));
+                lookups.Add(helm);
+                return File.Open(Path.Combine(store.Folder, helm ? "helm" : "kubectl"), FileMode.CreateNew);
             },
             (start, _) =>
             {
@@ -171,6 +175,12 @@ public sealed class ClusterActionsTests
                 Assert.True(start.CreateNoWindow);
                 Assert.DoesNotContain("KUBECONFIG", start.Environment.Keys);
                 Assert.DoesNotContain("synthetic-token", string.Join(" ", start.ArgumentList));
+                if (start.ArgumentList[0] == "version")
+                {
+                    Assert.DoesNotContain("--kubeconfig", start.ArgumentList);
+                    Assert.False(File.Exists(Path.Combine(start.WorkingDirectory, "config")));
+                    return Task.FromResult(start.ArgumentList.Contains("--client") ? VersionResponse : "v3.20.1");
+                }
                 Assert.Contains("--kubeconfig", start.ArgumentList);
                 path = start.ArgumentList[^1];
                 var exported = KubeConfig.Parse(File.ReadAllText(path));
@@ -179,7 +189,7 @@ public sealed class ClusterActionsTests
                 return Task.FromResult("done");
             });
         Assert.Equal("done", result);
-        Assert.Equal(pin == "Auto" ? 1 : 0, lookups);
+        Assert.Equal(query.IsHelm ? new[] { false, true } : new[] { false }, lookups);
         Assert.NotNull(path);
         Assert.False(File.Exists(path));
     }
@@ -192,12 +202,11 @@ public sealed class ClusterActionsTests
         var query = new Query(Operation.Events, "dev");
         await Assert.ThrowsAsync<IOException>(() => ClusterActions.RunCore(
             folder.Root, profile, query, new Progress<string>(), TestContext.Current.CancellationToken,
-            (_, _) => throw new InvalidOperationException(),
-            (_, _) => Task.FromResult(File.Open(Path.Combine(folder.Root, "dummy"), FileMode.CreateNew)),
-            (_, _) => throw new IOException()));
+            _ => File.Open(Path.Combine(folder.Root, "dummy"), FileMode.CreateNew),
+            (info, _) => info.ArgumentList.Contains("--client") ? Task.FromResult(VersionResponse) : throw new IOException()));
         Assert.Empty(Directory.GetDirectories(folder.Root));
         await Assert.ThrowsAsync<InvalidDataException>(() => ClusterActions.RunAsync(folder.Root,
-            profile, new Query(Operation.Logs, "dev"), new QueryProgress(_ => { }, (_, _) => Task.FromResult(false)),
+            profile, new Query(Operation.Logs, "dev"), new QueryProgress(_ => { }),
             TestContext.Current.CancellationToken));
     }
 
@@ -212,8 +221,7 @@ public sealed class ClusterActionsTests
             : new UnauthorizedAccessException("synthetic-token");
         var error = await Assert.ThrowsAsync<ToolUnavailableException>(() => ClusterActions.RunCore(
             folder.Root, profile, new Query(Operation.Pods, "dev"), new Progress<string>(), TestContext.Current.CancellationToken,
-            (_, _) => throw new InvalidOperationException(),
-            (_, _) => Task.FromResult(File.Open(Path.Combine(folder.Root, "dummy"), FileMode.CreateNew)),
+            _ => File.Open(Path.Combine(folder.Root, "dummy"), FileMode.CreateNew),
             (_, _) => throw failure));
         Assert.DoesNotContain("synthetic-token", error.Message);
         Assert.Contains("permissions", error.Message);
@@ -244,7 +252,7 @@ public sealed class ClusterActionsTests
     [InlineData("""{"major":"1","minor":"99999999999999"}""")]
     [InlineData("""{"major":"1","minor":"unknown"}""")]
     [InlineData("""{"major":1,"minor":"35"}""")]
-    public async Task InvalidVersionSuggestsSelectingAClient(string body)
+    public async Task InvalidVersionProducesSafeDiagnostic(string body)
     {
         using var client = new HttpClient(new SimulatedHttp(_ => new(HttpStatusCode.OK)
         {
@@ -252,7 +260,7 @@ public sealed class ClusterActionsTests
         }));
         var error = await Assert.ThrowsAsync<InvalidDataException>(() =>
             VersionProbe.RequestAsync(client, KubeConfigTests.Profile().Selected, TestContext.Current.CancellationToken));
-        Assert.Contains("client version", error.Message);
+        Assert.Contains("server version", error.Message);
     }
 
     [Theory]
