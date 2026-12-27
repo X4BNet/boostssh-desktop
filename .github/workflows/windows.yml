@@ -254,6 +254,9 @@ jobs:
       needs.baseline.outputs.submit-update == 'true' &&
       vars.STORE_SUBMIT_UPDATES == 'true'
     environment: microsoft-store
+    permissions:
+      contents: read
+      id-token: write
     concurrency:
       group: microsoft-store-updates
       cancel-in-progress: false
@@ -284,22 +287,12 @@ jobs:
       - uses: microsoft/microsoft-store-apppublisher@0e8bfddbd02f92e490dcefec6466af3439074ae6
         with:
           version: v0.4.5
-      - name: Configure Partner Center
+      - name: Authenticate with OIDC and submit for certification with a manual release hold
         env:
           PRODUCT_ID: ${{ vars.STORE_PRODUCT_ID }}
           TENANT: ${{ secrets.AZURE_AD_TENANT_ID }}
           SELLER: ${{ secrets.SELLER_ID }}
           CLIENT: ${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }}
-          CLIENT_SECRET: ${{ secrets.AZURE_AD_APPLICATION_SECRET }}
-        run: |
-          if (!$env:PRODUCT_ID -or !$env:TENANT -or !$env:SELLER -or !$env:CLIENT -or !$env:CLIENT_SECRET) {
-            throw 'Incomplete Microsoft Store configuration'
-          }
-          msstore reconfigure --tenantId $env:TENANT --sellerId $env:SELLER --clientId $env:CLIENT --clientSecret $env:CLIENT_SECRET
-          if ($LASTEXITCODE) { throw 'Microsoft Store authentication failed' }
-      - name: Submit for certification and hold for manual release
-        env:
-          PRODUCT_ID: ${{ vars.STORE_PRODUCT_ID }}
         run: python -I -B scripts/submit_store.py
 
   interactive:

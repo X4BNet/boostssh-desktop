@@ -1,4 +1,7 @@
+from contextlib import redirect_stdout
+from io import BytesIO, StringIO
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -6,7 +9,7 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
-from submit_store import submit
+from submit_store import main, submit
 
 
 class SubmitStoreTests(unittest.TestCase):
@@ -24,9 +27,29 @@ class SubmitStoreTests(unittest.TestCase):
                       "TargetPublishMode": "Immediate", "NotesForCertification": "Private notes"}
         self.calls = []
         self.on_update = lambda: None
+        self.log = self.enterContext(redirect_stdout(StringIO()))
+        self.enterContext(patch.dict(os.environ, {
+            "GITHUB_ACTIONS": "true", "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "runner-token",
+            "ACTIONS_ID_TOKEN_REQUEST_URL": "https://example.test/token?api-version=2",
+            "TENANT": "tenant", "CLIENT": "client", "SELLER": "123", "PRODUCT_ID": "product",
+            "MSIX_PATH": str(self.package), "MSSTORE_CLIENT_ASSERTION_FILE": "unused",
+        }, clear=True))
+        self.request = self.enterContext(patch("submit_store.urlopen", side_effect=self.oidc))
         self.enterContext(patch("submit_store.subprocess.run", side_effect=self.cli))
 
-    def cli(self, args, *, input, stdout, stderr):
+    def oidc(self, request, *, timeout):
+        self.assertEqual("https://example.test/token?api-version=2&audience=api://AzureADTokenExchange", request.full_url)
+        self.assertEqual("Bearer runner-token", request.get_header("Authorization"))
+        return BytesIO(json.dumps({"value": f"header.payload.signature{self.request.call_count}"}).encode())
+
+    def cli(self, args, *, input, stdout, stderr, env):
+        assertion = f"header.payload.signature{len(self.calls) + 1}"
+        self.assertEqual(assertion, env["MSSTORE_CLIENT_ASSERTION"])
+        self.assertIn(f"::add-mask::{assertion}\n", self.log.getvalue())
+        self.assertNotIn(assertion, str(args))
+        for key in ("ACTIONS_ID_TOKEN_REQUEST_URL", "ACTIONS_ID_TOKEN_REQUEST_TOKEN", "MSSTORE_CLIENT_ASSERTION_FILE",
+                    "TENANT", "SELLER", "CLIENT"):
+            self.assertNotIn(key, env)
         self.assertEqual(subprocess.PIPE, stdout)
         self.assertEqual(subprocess.DEVNULL, stderr)
         self.assertNotIn("Private notes", str(args))
@@ -43,6 +66,47 @@ class SubmitStoreTests(unittest.TestCase):
         if args[1] == "apps":
             response = self.app
         return subprocess.CompletedProcess(args, 0, json.dumps(response).encode())
+
+    def test_fresh_masked_assertion_for_configuration_and_each_command(self):
+        main()
+        self.assertEqual(["reconfigure", "--tenantId", "tenant", "--sellerId", "123", "--clientId", "client",
+                          "--clientAssertion"], self.calls[0])
+        self.assertEqual(["submission", "publish", "product"], self.calls[-1])
+        self.assertEqual(len(self.calls), self.request.call_count)
+        self.assertNotIn("runner-token", self.log.getvalue())
+        self.assertNotIn("MSSTORE_CLIENT_ASSERTION", os.environ)
+
+    def test_no_cli_or_sensitive_output_on_oidc_failure(self):
+        for response in (b"private", b'{"value":"private\\n::error::leak"}', b'{"value":null}', OSError("private")):
+            self.request.side_effect = [BytesIO(response) if isinstance(response, bytes) else response]
+            with self.assertRaisesRegex(RuntimeError, "^Could not obtain a GitHub OIDC assertion for Microsoft Store$"):
+                main()
+        self.assertEqual([], self.calls)
+        self.assertEqual("", self.log.getvalue())
+
+    def test_incomplete_configuration_stops_before_authentication(self):
+        with patch.dict(os.environ, {"CLIENT": ""}), self.assertRaises(ValueError):
+            main()
+        self.request.assert_not_called()
+        self.assertEqual([], self.calls)
+
+    def test_oidc_failure_after_upload_stops_before_commit(self):
+        def lose_runner_token(request, *, timeout):
+            if self.app["PendingApplicationSubmission"]:
+                raise OSError("private")
+            return self.oidc(request, timeout=timeout)
+
+        self.request.side_effect = lose_runner_token
+        with self.assertRaisesRegex(RuntimeError, "GitHub OIDC"):
+            main()
+        self.assertEqual("publish", self.calls[-1][0])
+        self.assertNotIn("private", self.log.getvalue())
+
+    def test_malformed_cli_response_is_not_logged(self):
+        with patch("submit_store.subprocess.run", return_value=subprocess.CompletedProcess([], 0, b"private")):
+            with self.assertRaisesRegex(RuntimeError, "^Invalid JSON from Microsoft Store$"):
+                submit("product", self.package)
+        self.assertNotIn("private", self.log.getvalue())
 
     def test_only_verified_manual_draft_is_committed(self):
         submit("product", self.package)
