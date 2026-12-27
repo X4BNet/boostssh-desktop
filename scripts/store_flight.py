@@ -202,6 +202,7 @@ def wait_for_commit(store, path, status):
 
 def submit(store, package, name, group):
     candidate, notes = check_product(store, package)
+    print("Verified the published product and candidate version.", flush=True)
     flight_id = find_flight(store, name, group)
     path = f"/flights/{flight_id}"
     submissions = path + "/submissions"
@@ -223,6 +224,7 @@ def submit(store, package, name, group):
     deadline = time.monotonic() + 5 * 60 * 60
     delay = 30
     flight = current()
+    print("Verified the internal flight and its single tester group.", flush=True)
     while flight.get("pendingFlightSubmission") is not None:
         pending = read(flight["pendingFlightSubmission"])
         if pending["status"] not in ACCEPTED | {"CommitStarted"}:
@@ -254,6 +256,7 @@ def submit(store, package, name, group):
             raise FlightError("Refusing to reuse or downgrade a published flight version")
 
     draft = store.call("POST", submissions)
+    print("Created an internal flight draft.", flush=True)
     sid = submission_id(draft)
     if (draft["flightId"] != flight_id or draft["status"] != "PendingCommit"
             or previous is not None and sid == previous["id"]):
@@ -274,6 +277,7 @@ def submit(store, package, name, group):
     draft_path = f"{submissions}/{sid}"
     store.call("PUT", draft_path, payload)
     upload_package(draft["fileUploadUrl"], package)
+    print("Uploaded the package. Verifying the draft before commit.", flush=True)
 
     # Re-read the exact draft before committing. Never publish by "latest" or by app ID.
     updated = read(draft)
@@ -287,6 +291,7 @@ def submit(store, package, name, group):
     if not pending or pending["id"] != sid:
         raise FlightError("Internal flight draft changed before commit")
     result = store.call("POST", draft_path + "/commit")
+    print("Requested commit. Checking Microsoft Store ingestion.", flush=True)
     wait_for_commit(store, draft_path, result["status"])
     print("Store accepted the internal flight submission for automatic delivery after certification.")
 
@@ -306,6 +311,10 @@ if __name__ == "__main__":
         main()
     except FlightError as error:
         raise SystemExit(str(error)) from None
-    except Exception:
+    except Exception as error:
         # Never include Store metadata, review notes, signed URLs or credentials in CI logs.
-        raise SystemExit("Could not verify the MSIX, GitHub OIDC or Store response. Check Partner Center.") from None
+        import traceback
+        frames = [f.lineno for f in traceback.extract_tb(error.__traceback__) if f.filename == __file__]
+        line = frames[-1] if frames else "unknown"
+        raise SystemExit(f"Could not verify the MSIX, GitHub OIDC or Store response "
+                         f"({type(error).__name__} at store_flight.py:{line}). Check Partner Center.") from None

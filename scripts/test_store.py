@@ -112,6 +112,11 @@ class StoreTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 store.check_payload(app, worker, None)
             path.write_bytes(original)
-        (app / "extra.pdb").write_bytes(b"symbols")
-        with self.assertRaises(ValueError):
-            store.check_payload(app, worker, None)
+        companion = app / "CommandPalette"
+        companion.mkdir()
+        for name in ("extra.pdb", "extra.pfx", "extra.key", "extra.pem"):
+            path = companion / name
+            path.touch()
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                store.check_payload(app, worker, None)
+            path.unlink()

@@ -52,6 +52,9 @@ def publish(output, rid="win-x64"):
                     "-c", "Release", "-r", rid, "--self-contained", "true",
                     "-p:PublishSingleFile=false", "-p:PublishTrimmed=false", "-p:DebugType=embedded",
                     "-o", str(output)], check=True)
+    # The SDK ships a loose symbol file even when our own symbols are embedded.
+    # Keep the Store's recursive check for all other unexpected files intact.
+    (output / "Microsoft.CommandPalette.Extensions.pdb").unlink(missing_ok=True)
     import json
     runtime = json.loads((output / "BoostSSH.CommandPalette.runtimeconfig.json").read_text(encoding="utf-8"))
     included = runtime["runtimeOptions"].get("includedFrameworks", [])
