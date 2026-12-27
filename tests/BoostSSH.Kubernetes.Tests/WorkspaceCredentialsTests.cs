@@ -7,6 +7,7 @@ using Xunit;
 
 namespace BoostSSH.Kubernetes.Tests;
 
+[Collection(typeof(ClusterProtectionCollection))]
 public sealed class WorkspaceCredentialsTests
 {
     private static ClusterContext Sample => new("dev", "default", "https://cluster.example.invalid", null, "sample", null, null);
@@ -43,6 +44,61 @@ public sealed class WorkspaceCredentialsTests
     }
 
     [Fact]
+    public async Task SwitchingAnImportedContextInvalidatesQueriesAndRedactsOutputForTheNewClient()
+    {
+        using var tmp = new TestFolder();
+        int calls = 0;
+        var profiles = new KubeProfiles(tmp.Root, (_, p, _, _, _) =>
+        {
+            calls++;
+            Assert.Equal("Other", p.Selected.Name);
+            return Task.FromResult("KEY S0VZ Q0VSVA==");
+        });
+        var draft = profiles.Import(Encoding.UTF8.GetBytes(KubeConfigTests.Config));
+        var old = Edit(Assert.Single(profiles.Save(Edit(draft))));
+        Assert.Throws<InvalidDataException>(() => profiles.Save(old with { Context = "unknown" }));
+        Assert.Throws<InvalidDataException>(() => profiles.Save(old with { Name = " " }));
+        var current = Edit(Assert.Single(profiles.Save(old with { Context = "Other" })));
+        Assert.NotEqual(old.Generation, current.Generation);
+        Task<string> Query(KubeEdit edit, string ns) => profiles.RunAsync(edit, new(Operation.ConnectionInfo, ns),
+            new(_ => { }), TestContext.Current.CancellationToken);
+        await Assert.ThrowsAsync<InvalidDataException>(() => Query(old, old.Namespace));
+        await Assert.ThrowsAsync<InvalidDataException>(() => Query(current, "wrong-namespace"));
+        await Assert.ThrowsAsync<InvalidDataException>(() => Query(current with { SshConnectionId = "route" }, current.Namespace));
+        Assert.Equal(0, calls);
+        Assert.Equal("[redacted] [redacted] [redacted]", await Query(current, current.Namespace));
+        Assert.Equal(1, calls);
+    }
+
+    private sealed class Groups : IKubeGroups
+    {
+        internal KubeGroupView[] Available = [new("a", "Personal"), new("b", "Work")];
+        public KubeGroupView[] List() => Available;
+        public string[] Resolve(string[] selected, string[] names)
+        {
+            Assert.Equal("Personal", Assert.Single(names));
+            return [.. selected, "a"];
+        }
+    }
+
+    [Fact]
+    public void GroupCatalogPrunesRemovedAndDuplicateReferencesWithoutChangingTheProfileTarget()
+    {
+        using var tmp = new TestFolder();
+        var catalog = new Groups();
+        var profiles = new KubeProfiles(tmp.Root) { SharedGroups = catalog };
+        var created = profiles.Create(Data(new(Sample)));
+        Assert.Equal(catalog.Available, profiles.Groups());
+        profiles.Save(Edit(created) with { GroupIds = ["b", "a"], NewGroupNames = ["Personal"] });
+        Assert.Equal(new[] { "b", "a" }, Assert.Single(profiles.List()).GroupIds);
+        catalog.Available = [new("a", "Renamed")];
+        var current = Assert.Single(profiles.List());
+        Assert.Equal("a", Assert.Single(current.GroupIds));
+        Assert.Equal(created.Generation, current.Generation);
+        Assert.Equal("a", Assert.Single(Assert.Single(new LocalProfiles(tmp.Root).Load()).GroupIds));
+    }
+
+    [Fact]
     public void PassphraseCanOnlyBeRemovedOrChangedAfterUnlockingTheSameTarget()
     {
         using var tmp = new TestFolder();
@@ -67,6 +123,32 @@ public sealed class WorkspaceCredentialsTests
         profiles.Close();
         Assert.False(Assert.Single(profiles.List()).Locked);
         Assert.Equal("sample", Assert.Single(new LocalProfiles(tmp.Root).Load()).Selected.Token);
+    }
+
+    [Fact]
+    public async Task ConcurrentEditorsDoNotSharePassphrasesOrUnlockedKeys()
+    {
+        using var first = new TestFolder();
+        using var second = new TestFolder();
+        var ct = TestContext.Current.CancellationToken;
+        async Task Exercise(string root, string password)
+        {
+            var source = new KubeProfiles(root);
+            var profile = source.Create(Data(new(Sample, Passphrase: password)));
+            var target = new KubeProfiles(root);
+            Assert.True(Assert.Single(target.List()).Locked);
+            var before = Assert.Single(new LocalProfiles(root).Load()).Protection!;
+            Assert.False(target.Unlock(profile.Id, Encoding.UTF8.GetBytes(password)).Locked);
+            var after = Assert.Single(new LocalProfiles(root).Load());
+            Assert.Equal(before.WrappedKey, after.Protection!.WrappedKey);
+            source.Close();
+            Assert.True(Assert.Single(source.List()).Locked);
+            Assert.Equal("sample", (await target.ResolveCredentialsAsync(after, ct)).Selected.Token);
+            target.Close();
+            Assert.True(Assert.Single(target.List()).Locked);
+        }
+        await Task.WhenAll(Task.Run(() => Exercise(first.Root, "first 🔐"), ct),
+            Task.Run(() => Exercise(second.Root, "second 🔑"), ct));
     }
 
     [Fact]
@@ -128,6 +210,62 @@ public sealed class WorkspaceCredentialsTests
         Assert.Contains("not sent", error.Message);
         Assert.Equal(0, renewed);
         await Assert.ThrowsAsync<InvalidDataException>(() => ClusterOidc.RefreshAsync(Sample with { Token = null, Oidc = oidc }, ct));
+    }
+
+    [Fact]
+    public async Task ClosingAWorkspaceDuringRenewalRevokesTheLeaseAndSkipsThePendingRequest()
+    {
+        byte[] key = RandomNumberGenerator.GetBytes(32);
+        var ct = TestContext.Current.CancellationToken;
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        byte[]? copy = null;
+        var sends = 0;
+        using var lease = new WorkspaceRenewal(DateTimeOffset.MinValue, key, async (bytes, token) =>
+        {
+            copy = bytes;
+            ready.SetResult();
+            await finish.Task.WaitAsync(token);
+            return Sample with { Token = Token(3600) };
+        });
+        var pending = lease.BeforeRequest((_, _) => { sends++; return Task.CompletedTask; }, ct);
+        await ready.Task.WaitAsync(ct);
+        lease.Dispose();
+        Assert.False(key.AsSpan().ContainsAnyExcept((byte)0));
+        Assert.NotSame(key, copy);
+        finish.SetResult();
+        await Assert.ThrowsAsync<InvalidDataException>(() => pending);
+        Assert.NotNull(copy);
+        Assert.False(copy.AsSpan().ContainsAnyExcept((byte)0));
+        Assert.Equal(0, sends);
+    }
+
+    [Fact]
+    public async Task AChangedTargetRejectsAnOutstandingBrowserSignInBeforeSavingAnything()
+    {
+        using var tmp = new TestFolder();
+        var oidc = new ClusterOidc("https://auth.example.invalid", "client", "openid");
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var profiles = new KubeProfiles(tmp.Root)
+        {
+            SignIn = async (context, token) =>
+            {
+                ready.SetResult();
+                await finish.Task.WaitAsync(token);
+                return context with { Token = Token(3600), Oidc = oidc with { Refresh = "old-grant" } };
+            }
+        };
+        var created = profiles.Create(Data(new(Sample with { Token = null, Oidc = oidc })));
+        var ct = TestContext.Current.CancellationToken;
+        var pending = profiles.ResolveCredentialsAsync(profiles.ResolveWorkspace(Edit(created)), ct);
+        await ready.Task.WaitAsync(ct);
+        var changed = profiles.Create(Data(new(Sample with { Token = "new-token" }, Replace: created.Id)));
+        finish.SetResult();
+        await Assert.ThrowsAsync<InvalidDataException>(() => pending);
+        var current = profiles.ResolveWorkspace(Edit(changed)).Selected;
+        Assert.Null(current.Oidc);
+        Assert.Equal("new-token", current.Token);
     }
 
     [Fact]

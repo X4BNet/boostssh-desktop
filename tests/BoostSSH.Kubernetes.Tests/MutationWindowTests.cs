@@ -20,12 +20,13 @@ public sealed class MutationWindowTests
         internal Window? Details;
         internal JsonObject Settings = new();
         internal bool Conflict, Denied, Unavailable, BrokenWrite, RejectPreview, Replace, BlockPersistence;
+        internal bool Empty, Paged, Stalled;
         internal Window Dialog => Assert.Single(Main.OwnedWindows, w => w != Details);
         internal string State => Find<TextBlock>(Main, "Workspace.State").Text!;
         internal IEnumerable<WorkspaceMessage> Writes => Calls.Where(m => m.Operation is "operation" or "delete" or "apply" or "edit" or "debug"
             && m.Args["dryRun"]?.GetValue<bool>() != true);
 
-        internal Scenario(string kind = "Deployment")
+        internal Scenario(string kind = "Deployment", PodToolPanelTests.Files? files = null)
         {
             var (group, type) = kind switch
             {
@@ -42,7 +43,7 @@ public sealed class MutationWindowTests
             if (kind == "Node") Resource["metadata"]!.AsObject().Remove("namespace");
             if (kind == "Pod") Resource["spec"] = Resource["spec"]!["template"]!["spec"]!.DeepClone();
             Main = new KubeWorkspaceWindow(new(this, Guid.NewGuid()), new(Guid.NewGuid(), "Fixture", "demo", "testing", "Auto"),
-                "https://fixture.invalid", "Direct");
+                "https://fixture.invalid", "Direct") { PickWorkspaceFile = files == null ? KubeWorkspaceWindow.PickLocalFile : files.Select };
             Main.Show();
             Dispatcher.UIThread.RunJobs();
         }
@@ -57,9 +58,15 @@ public sealed class MutationWindowTests
 
         private JsonObject DebugPod()
         {
+            if (Type.Resource == "pods")
+            {
+                var current = Resource.Copy();
+                current["spec"]!["ephemeralContainers"] = new JsonArray(new JsonObject { ["name"] = "boostssh-debug-123" });
+                return current;
+            }
             var pod = JsonNode.Parse("""
                 {"kind":"Pod","metadata":{"name":"debug","namespace":"testing","uid":"debug-uid","resourceVersion":"5",
-                "labels":{"app.kubernetes.io/managed-by":"boostssh"}},"spec":{"containers":[{"name":"debugger"}]}}
+                "labels":{"app.kubernetes.io/managed-by":"boostssh"}},"spec":{"nodeName":"web","containers":[{"name":"debugger"}]}}
                 """)!.AsObject();
             if (Replace) pod["metadata"]!["uid"] = "replacement";
             return pod;
@@ -107,6 +114,10 @@ public sealed class MutationWindowTests
                 "discover" => new JsonObject { ["resources"] = new JsonArray(new JsonObject
                     { ["group"] = Type.Group, ["version"] = "v1", ["resource"] = Type.Resource, ["kind"] = Type.Kind,
                         ["namespaced"] = Type.Namespaced, ["verbs"] = new JsonArray("list", "get") }) },
+                "list" when Empty => new JsonObject { ["items"] = new JsonArray() },
+                "list" when Stalled || Paged && args.Str("continue") == "" => new JsonObject
+                    { ["items"] = new JsonArray(item), ["metadata"] = new JsonObject { ["continue"] = "page-two" } },
+                "list" when Paged => new JsonObject { ["items"] = new JsonArray(second) },
                 "list" => new JsonObject { ["items"] = new JsonArray(item, second), ["metadata"] = new JsonObject() },
                 "get" when args.Str("name") == "debug" => DebugPod(),
                 "get" => item,
@@ -213,6 +224,103 @@ public sealed class MutationWindowTests
     }
 
     [AvaloniaFact]
+    public async Task ImportingYamlReplacesOnlyTheEditorAndRequiresReviewBeforeWriting()
+    {
+        using var folder = new TestFolder();
+        var files = new PodToolPanelTests.Files();
+        using var s = new Scenario(files: files);
+        Click(s.Main, "Apply YAML…");
+        var editor = s.Dialog;
+        var field = Find<TextBox>(editor, "Kube.Manifest");
+        field.Text = "unsaved";
+        Click(editor, "Import file…");
+        Assert.Equal("unsaved", field.Text);
+        files.Open = Path.Combine(folder.Root, "manifest.yaml");
+        var yaml = s.Resource.ToJsonString();
+        File.WriteAllText(files.Open, yaml);
+        Click(editor, "Import file…");
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        while (field.Text != yaml) await Task.Delay(10, timeout.Token);
+        Click(editor, "Cancel");
+        Assert.Empty(s.Writes);
+        Assert.DoesNotContain(s.Calls, m => m.Operation == "apply");
+        Assert.Equal("", field.Text);
+    }
+
+    [AvaloniaFact]
+    public void ConflictsCanBeCancelledAndStaleReviewsCannotWrite()
+    {
+        using var s = new Scenario { Conflict = true };
+        Click(s.Main, "Apply YAML…");
+        Find<TextBox>(s.Dialog, "Kube.Manifest").Text = s.Resource.ToJsonString();
+        Click(s.Dialog, "Review changes…");
+        Click(s.Dialog, "Cancel");
+        Assert.Single(s.Calls, m => m.Operation == "apply");
+        Assert.Empty(s.Writes);
+
+        s.Conflict = false;
+        Click(s.Main, "Apply YAML…");
+        var field = Find<TextBox>(s.Dialog, "Kube.Manifest");
+        field.Text = s.Resource.ToJsonString();
+        Click(s.Dialog, "Review changes…");
+        field.Text = "different";
+        Click(s.Dialog, "Apply");
+        Assert.Empty(s.Writes);
+        Assert.Equal("", field.Text);
+    }
+
+    [AvaloniaFact]
+    public void SecretEditingRequiresConsentAndRestoringDraftDoesNotApplyIt()
+    {
+        using var s = new Scenario("Secret");
+        var details = s.Inspect();
+        int earlier = s.Calls.Count(m => m.Operation == "format");
+        Click(details, "Edit YAML…");
+        Click(s.Dialog, "Cancel");
+        Assert.Equal(earlier, s.Calls.Count(m => m.Operation == "format"));
+        Click(details, "Edit YAML…");
+        Click(s.Dialog, "Confirm");
+        var editor = s.Dialog;
+        var field = Find<TextBox>(editor, "Kube.Manifest");
+        field.Text = "draft only";
+        Click(editor, "Save draft");
+        Click(editor, "Cancel");
+        Assert.Empty(s.Writes);
+        Click(details, "Edit YAML…");
+        Click(s.Dialog, "Confirm");
+        editor = s.Dialog;
+        Click(editor, "Restore draft");
+        Assert.Equal("draft only", Find<TextBox>(editor, "Kube.Manifest").Text);
+        Click(editor, "Discard draft");
+        Click(editor, "Cancel");
+        Assert.Empty(s.Settings["manifestDrafts"]!.AsObject());
+        Assert.Empty(s.Writes);
+    }
+
+    [AvaloniaFact]
+    public void InvalidScaleOrReplacedRolloutAndCancelledEditorsNeverChangeAWorkload()
+    {
+        using var s = new Scenario();
+        var details = s.Inspect();
+        Click(details, "Scale…");
+        Only<TextBox>(s.Dialog).Text = "not a count";
+        Click(s.Dialog, "Scale");
+        Assert.Single(details.OwnedWindows).Close();
+        Click(details, "Edit containers…");
+        Click(s.Dialog, "Cancel");
+        Click(details, "Edit containers…");
+        Click(s.Dialog, "Edit");
+        Click(s.Dialog, "Cancel");
+        Click(details, "Bulk actions…");
+        Click(s.Dialog, "Cancel");
+        s.Replace = true;
+        Click(details, "Rollout status…");
+        Assert.Single(details.OwnedWindows).Close();
+        Assert.Empty(s.Writes);
+    }
+
+    [AvaloniaFact]
     public void ScaleRestartRollbackEditAndRolloutUseTheInspectedIdentity()
     {
         using var s = new Scenario();
@@ -286,6 +394,32 @@ public sealed class MutationWindowTests
     }
 
     [AvaloniaFact]
+    public void BulkSelectionUsesContinuationAndNeverApprovesAnEmptyOrStalledList()
+    {
+        using var s = new Scenario("Pod");
+        var details = s.Inspect();
+        s.Empty = true;
+        Click(details, "Bulk actions…");
+        Assert.Single(details.OwnedWindows).Close();
+        s.Empty = false;
+        s.Stalled = true;
+        Click(details, "Bulk actions…");
+        Assert.Single(details.OwnedWindows).Close();
+        s.Stalled = false;
+        s.Paged = true;
+        Click(details, "Bulk actions…");
+        Assert.Equal("page-two", s.Calls.Last(m => m.Operation == "list").Args.Str("continue"));
+        Assert.Equal("Delete", Assert.Single(Only<ComboBox>(s.Dialog).Items));
+        var choices = s.Dialog.GetVisualDescendants().OfType<CheckBox>().ToArray();
+        Assert.Equal(2, choices.Length);
+        choices[1].IsChecked = true;
+        Click(s.Dialog, "Review");
+        Assert.Empty(s.Writes);
+        Click(s.Dialog, "Confirm");
+        Assert.Equal("worker", Assert.Single(s.Writes).Args.Str("name"));
+    }
+
+    [AvaloniaFact]
     public void PodDeletionAndDebugRequireExplicitApprovalAndPermission()
     {
         using var s = new Scenario("Pod");
@@ -309,6 +443,29 @@ public sealed class MutationWindowTests
         Assert.Equal("debug", s.Writes.Last().Operation);
         Assert.Equal("web", s.Writes.Last().Args.Str("container"));
         Assert.Null(s.Settings["debugPods"]);
+    }
+
+    [AvaloniaFact]
+    public void CancelledDebugAndAReplacedDiagnosticPodDoNotOpenAnAttachStream()
+    {
+        using var s = new Scenario("Node");
+        var details = s.Inspect();
+        Click(details, "Debug…");
+        Click(s.Dialog, "Cancel");
+        Click(details, "Debug…");
+        Click(s.Dialog, "Start");
+        Assert.Single(details.OwnedWindows).Close();
+        Assert.Empty(s.Writes);
+        Click(details, "Debug…");
+        s.Dialog.GetVisualDescendants().OfType<TextBox>().First().Text = "local/debug";
+        Click(s.Dialog, "Start");
+        s.Replace = true;
+        Click(s.Dialog, "Confirm");
+        Assert.Contains("debug container changed", s.State);
+        Assert.DoesNotContain(s.Calls, c => c.Operation is "attach" or "exec");
+        Click(details, "Clean up debug pods…");
+        Click(s.Dialog, "Cancel");
+        Assert.Single(s.Writes);
     }
 
     [AvaloniaFact]

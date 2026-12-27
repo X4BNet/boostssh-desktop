@@ -24,7 +24,13 @@ BoostSSH does not download or install CLI tools. It resolves fixed native execut
 
 **Resources** uses API discovery, including custom resources. Select a kind, enter label or field selectors, and choose **Load**. The text filter and sort order apply to loaded rows. Narrow the selection if the list reaches 2,000 objects. Enable **Watch** for live updates. Open details with Enter or double-click, then inspect YAML, events, related objects and permissions. Use **History** for bookmarks, recent objects and operation outcomes.
 
+Select **Save view** to keep the current kind, API version, namespace, selectors, filter and sort order together. Open it from **History → Saved views**. To look for a name across kinds, enter at least two characters and select **Find across kinds…**. The search checks metadata for up to 20 pages per kind and displays the first 200 matches. Restricted kinds can produce partial results.
+
+Under **History → Local workspace**, enter a name and select **Save a copy** to keep a separate set of views, drafts and bookmarks for this context and server. If a second window changes the original, use **Load / reload** to read its changes, or save your local state as another copy. Close open tools before switching copies.
+
 **Pods** expose per-container logs, interactive exec and attach, one-shot commands, remote files and TCP forwarding. Some file actions require utilities inside the container. Workloads expose logs across matching pods. Service and pod forwards listen locally. Close a forward to stop it. Closing a workspace ends the connections it owns.
+
+If the desktop window process crashes while the broker stays alive, unlock BoostSSH to resume active container terminals and forwards. Previous terminal output is not replayed. Reopen logs and watches, check any interrupted transfer and verify the state of a pending change before retrying. Locking the app or removing the profile closes the corresponding sessions.
 
 **kubectl…** opens a broker-managed command console. Type `help` for supported commands. Use Tab for completion and the arrow keys for history. It accepts a restricted subset of kubectl commands, including entry into interactive container sessions. General shell scripting, redirection and arbitrary plugins are unavailable. This keeps the stored kubeconfig out of the console process.
 
@@ -42,9 +48,9 @@ Run from the desktop repository root. Set the RID to `win-x64`, `win-arm64` (bui
 python -B native/kubernetes/package.py win-x64 artifacts/kubernetes/win-x64
 dotnet build src/BoostSSH/BoostSSH.csproj -p:KubeEngineDirectory=ABSOLUTE_PATH_TO_ENGINE_DIRECTORY
 dotnet test tests/BoostSSH.Kubernetes.Tests
-dotnet test tests/BoostSSH.Tests --filter FullyQualifiedName~BrokerKubernetesTests
+dotnet test tests/BoostSSH.Tests --filter FullyQualifiedName~Kubernetes
 ```
 
 Use the normal publish scripts to prepare distribution builds. Windows embeds the workers in the standalone executable. MSIX stages them inside the package. Linux archives preserve executable permissions beside the launcher. The broker checks the selected worker against its build-time hash. The [IPC description](../native/kubernetes/PROTOCOL.md) documents the shared engine calls.
 
-Tests use synthetic profiles and loopback fixtures. For release qualification, additionally verify all four engine versions against disposable clusters. Include restricted users, an SSH-only API, expiring OIDC credentials, interrupted writes, a replaced pod mid-transfer, controller reconciliation and a Helm release changed after review. Exercise both Windows package types and a Linux desktop. A source build without the engine property can run the PATH-based quick queries only.
+Tests use synthetic profiles and loopback fixtures. Install the Python packages used by CI, including Paramiko, before running the SSH tunnel tests. For release qualification, additionally verify all four engine versions against disposable clusters. Include restricted users, an SSH-only API, expiring OIDC credentials, interrupted writes, a replaced pod mid-transfer, controller reconciliation and a Helm release changed after review. Exercise both Windows package types and a Linux desktop. A source build without the engine property can run the PATH-based quick queries only.

@@ -16,7 +16,10 @@ public sealed class WorkspaceTests
     {
         internal readonly List<WorkspaceMessage> Calls = [];
         internal JsonObject Preferences = new();
+        internal KubeProfiles? Local;
+        internal Guid Profile = Guid.NewGuid();
         internal Func<WorkspaceMessage, WorkspaceFrame>? Reply;
+        internal readonly Queue<WorkspaceFrame> Frames = [];
         public KubeProfileView[] List() => [];
         public KubeProfileView Import(byte[] bytes) => throw new NotSupportedException();
         public KubeProfileView[] Save(KubeEdit edit) => throw new NotSupportedException();
@@ -30,8 +33,11 @@ public sealed class WorkspaceTests
             token.ThrowIfCancellationRequested();
             Calls.Add(message with { Args = message.Args.Copy() });
             if (Reply != null) return Task.FromResult(Reply(message));
+            if (message.Operation is "watch" or "next") return Task.FromResult(Frames.Dequeue());
             if (message.Operation == "preferences")
             {
+                if (Local != null)
+                    return Task.FromResult(new WorkspaceFrame("result", Local.WorkspaceSettings(Profile, "qa", "api", message.Args)));
                 if (message.Args["save"] is JsonObject prefs) Preferences = prefs.Copy();
                 return Task.FromResult(new WorkspaceFrame("result", Preferences.Copy()));
             }
@@ -41,7 +47,10 @@ public sealed class WorkspaceTests
                 "discover" => """{"resources":[{"group":"","resource":"pods","version":"v1","kind":"Pod","namespaced":true,"verbs":["list"]},{"group":"apps","resource":"deployments","version":"v1","kind":"Deployment","namespaced":true,"verbs":["list"]}]}""",
                 "list" when message.Args.Str("continue") == "" => """{"metadata":{"continue":"next"},"items":[{"kind":"Pod","metadata":{"name":"gateway","namespace":"alpha","uid":"id","resourceVersion":"1"}}]}""",
                 "list" => """{"metadata":{"resourceVersion":"22"},"items":[{"kind":"Pod","metadata":{"name":"cache","namespace":"alpha","uid":"id2","resourceVersion":"22"}}]}""",
-                "get" => """{"kind":"Pod","apiVersion":"v1","metadata":{"name":"gateway","namespace":"alpha","uid":"id","resourceVersion":"3"},"spec":{"containers":[{"name":"gateway"}]}}""",
+                "get" => """{"kind":"Pod","apiVersion":"v1","metadata":{"name":"gateway","namespace":"alpha","uid":"id","resourceVersion":"3","ownerReferences":[{"apiVersion":"apps/v1","kind":"Deployment","name":"proxy","uid":"d1"},{"kind":"Invisible"}]},"spec":{"containers":[{"name":"gateway"}]}}""",
+                "relations" => """{"items":[{"resource":"pods","name":"child","namespace":"alpha","uid":"p2"}],"warnings":["restricted"]}""",
+                "findResources" when message.Args.Str("resource") == "deployments" =>
+                    """{"items":[{"name":"gateway-controller","namespace":"alpha","uid":"d1"}]}""",
                 "access" => """{"status":{"allowed":true}}""",
                 "prometheus" when message.Args.Count == 0 => """{"items":[{"metadata":{"name":"prom","namespace":"metrics"},"spec":{"ports":[{"port":9090}]}}]}""",
                 "prometheus" => """{"data":{"result":[{"metric":{"name":"a"},"values":[[1,"1"],[2,"4"],[3,"3"]]}]}}""",
@@ -85,6 +94,13 @@ public sealed class WorkspaceTests
             foreach (int index in new[] { 1, 2, 3, 0 }) Find<ComboBox>(window, "Sort").SelectedIndex = index;
             Click(window, "Pin / unpin");
             Assert.Single(api.Preferences["pins"].Items());
+            Click(window, "Save view");
+            Click(window, "Save view");
+            Assert.Equal("gate", Assert.Single(api.Preferences["views"].Items()).Str("filter"));
+            Click(window, "Find across kinds…");
+            Assert.Equal(2, api.Calls.Count(m => m.Operation == "findResources"));
+            Assert.Equal(1, Find<ListBox>(Assert.Single(window.OwnedWindows), "Matches").ItemCount);
+            Assert.Single(window.OwnedWindows).Close();
             list.SelectedIndex = 0;
             Click(window, "Details");
             var details = Assert.Single(window.OwnedWindows);
@@ -92,11 +108,19 @@ public sealed class WorkspaceTests
             foreach (string button in new[] { "Permissions", "YAML", "Related resources", "Events", "Details", "Bookmark" })
                 Click(details, button);
             Assert.Equal(4, api.Calls.Count(m => m.Operation == "access"));
+            var related = window.OwnedWindows.Single(w => w.Title!.StartsWith("Related", StringComparison.Ordinal));
+            Assert.Contains(related.GetVisualDescendants().OfType<Button>(), b => b.Content?.ToString()?.Contains("proxy") == true);
+            related.Close();
             Assert.Equal("3", Assert.Single(api.Preferences["bookmarks"].Items()).Str("resourceVersion"));
             details.Close();
             Click(window, "History");
             Click(window, "Remove");
             Assert.Empty(api.Preferences["bookmarks"].Items());
+            Click(window, "alpha · pods · gate");
+            Assert.Equal("gate", Find<TextBox>(window, "Filter").Text);
+            Click(window, "History");
+            Click(window, "Forget view");
+            Assert.Empty(api.Preferences["views"].Items());
             Click(window, "Overview");
             Click(window, "Refresh");
             Click(window, "Metrics");
@@ -105,6 +129,122 @@ public sealed class WorkspaceTests
         }
         finally { window.Close(); }
         Assert.Equal("close", api.Calls.Last().Operation);
+    }
+
+    [AvaloniaFact]
+    public void WatchDrainsSplitFramesAndRequiresReselectionOfAReplacedObject()
+    {
+        var api = new Cluster();
+        var window = new KubeWorkspaceWindow(new(api, Guid.NewGuid()),
+            new(Guid.NewGuid(), "Testing", "qa", "alpha", "Auto"), "https://example.invalid", "Direct");
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            Click(window, "Resources");
+            var list = Find<ListBox>(window, "List");
+            list.SelectedIndex = 0;
+            Click(window, "Details");
+            Assert.Contains("replaced", Find<TextBlock>(window, "State").Text);
+            Assert.Empty(window.OwnedWindows);
+            api.Frames.Enqueue(new("open"));
+            var added = """{"type":"ADDED","object":{"metadata":{"name":"new","uid":"new-id"}}}""";
+            var removed = """{"type":"DELETED","object":{"metadata":{"uid":"id2"}}}""";
+            foreach (var fragment in new[] { "\n" + added[..7], added[7..] + "\n" + removed + "\n" })
+                api.Frames.Enqueue(new("data", Data: Encoding.UTF8.GetBytes(fragment)));
+            api.Frames.Enqueue(new("result"));
+            var watch = window.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Content?.ToString() == "Watch");
+            watch.IsChecked = true;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty(api.Frames);
+            Assert.Equal("22", api.Calls.Last(m => m.Operation == "watch").Args.Str("resourceVersion"));
+            Assert.Equal(new[] { "id", "new-id" }, list.Items.OfType<JsonNode>().Select(x => x["metadata"].Str("uid")));
+            watch.IsChecked = false;
+            Click(window, "Pin / unpin");
+            Click(window, "Pin / unpin");
+            Assert.Empty(api.Preferences["pins"].Items());
+            Click(window, "Find across kinds…");
+            Assert.Empty(window.OwnedWindows);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void PartialOverviewRestrictedDiscoveryAndMissingMonitoringRemainUsable()
+    {
+        var api = new Cluster();
+        var window = new KubeWorkspaceWindow(new(api, Guid.NewGuid()),
+            new(Guid.NewGuid(), "Testing", "qa", "alpha", "Auto"), "api", "Direct");
+        static WorkspaceFrame Json(string text) => new("result", JsonNode.Parse(text));
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            api.Reply = m => m.Operation switch
+            {
+                "overview" => Json("""
+                {"pods":{"overview":{"complete":false},"items":[{"status":{"phase":"Failed"}}]},
+                 "events":{"items":[]},"nodeMetrics":{"items":[{"metadata":{"name":"worker"},"usage":{"cpu":"5m","memory":"1Gi"}}]}}
+                """),
+                "prometheus" => Json("""{"items":[{}]}"""),
+                _ => Json("{}")
+            };
+            Click(window, "Refresh");
+            Assert.Contains(window.GetVisualDescendants().OfType<Button>(), b => b.Content?.ToString()?.Contains("1 to review") == true);
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), t => t.Text?.Contains("1Gi") == true);
+            Click(window, "View events");
+            Assert.Contains("discovery", Find<TextBlock>(window, "State").Text);
+            Click(window, "Metrics");
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), t => t.Text?.Contains("No Prometheus") == true);
+            api.Reply = _ => new("result");
+            Click(window, "Overview");
+            Assert.Contains("overview unavailable", Find<TextBlock>(window, "State").Text);
+            api.Reply = null;
+            Click(window, "Metrics");
+            foreach (var invalid in new[] { "{}", """{"data":{"result":[{"values":[["time",null],[1,"NaN"]]}]}}""" })
+            {
+                api.Reply = _ => Json(invalid);
+                Click(window, "Run query");
+                Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), t => t.Text?.Contains("No matching") == true);
+            }
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void MetadataSearchHandlesDeniedKindsTruncatedListsAndPaginatedResults()
+    {
+        var api = new Cluster();
+        var window = new KubeWorkspaceWindow(new(api, Guid.NewGuid()),
+            new(Guid.NewGuid(), "Testing", "qa", "alpha", "Auto"), "api", "Direct");
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            Click(window, "Resources");
+            var filter = Find<TextBox>(window, "Filter");
+            filter.Text = "ed";
+            var batch = new JsonArray();
+            for (int i = 0; i < 203; i++) batch.Add(new JsonObject { ["name"] = "edge-" + i, ["uid"] = i.ToString() });
+            api.Reply = m => m.Operation switch
+            {
+                "list" => new("result", new JsonObject { ["items"] = new JsonArray(Enumerable.Range(0, 2002)
+                    .Select(i => (JsonNode)new JsonObject { ["metadata"] = new JsonObject
+                        { ["name"] = "edge-" + i, ["uid"] = i.ToString() }, ["status"] = new JsonObject { ["phase"] = "Running" } }).ToArray()) }),
+                "findResources" when m.Args.Str("resource") == "pods" => new("error", Error: "Access denied."),
+                "findResources" when m.Args.Str("continue") == "" => new("result", new JsonObject { ["continue"] = "next" }),
+                _ => new("result", new JsonObject { ["items"] = batch.DeepClone() })
+            };
+            Click(window, "Load");
+            Assert.Equal(2000, Find<ListBox>(window, "List").ItemCount);
+            Assert.Contains("limit", Find<TextBlock>(window, "State").Text);
+            Click(window, "Find across kinds…");
+            Assert.Equal("next", api.Calls.Last(m => m.Operation == "findResources").Args.Str("continue"));
+            var results = Assert.Single(window.OwnedWindows);
+            Assert.Equal(200, Find<ListBox>(results, "Matches").ItemCount);
+            results.Close();
+        }
+        finally { window.Close(); }
     }
 
     [Fact]
@@ -179,8 +319,83 @@ public sealed class WorkspaceTests
         Assert.Throws<InvalidDataException>(() => Validate("list", new() { ["name"] = "one", ["nAme"] = "two" }));
         Validate("helm", new() { ["action"] = "get" });
         Validate("edit", new() { ["uid"] = "current", ["resourceVersion"] = "123" });
+        var deletion = new JsonObject { ["uid"] = "current", ["resourceVersion"] = "123" };
+        Assert.Throws<InvalidDataException>(() => Validate("delete", deletion));
+        deletion["expectedResourceVersion"] = "123";
+        Validate("delete", deletion);
+        foreach (var verb in new[] { "discover", "test", "info", "overview", "list", "findResources", "workloadPods",
+            "get", "relations", "access", "prometheus", "logs", "watch", "exec", "forward", "command", "files", "download",
+            "upload", "operation", "patch", "apply", "debug", "format", "validate" })
+            Validate(verb, deletion);
+        foreach (var action in new[] { "list", "get", "history", "install", "upgrade", "rollback", "uninstall" })
+            Validate("helm", new() { ["action"] = action });
+        Assert.Throws<InvalidDataException>(() => ClusterProtocol.Validate(new(Guid.NewGuid(), Guid.Empty, "info", new())));
+        Assert.Throws<InvalidDataException>(() => Validate("test", null!));
+        Assert.Throws<InvalidDataException>(() => Validate("edit", new() { ["uid"] = "missing-version" }));
         foreach (string message in new[] { "denied", "expired", "stale", "tls", "not found", "deadline", "cancel", "unknown" })
             Assert.DoesNotContain("fixture-private", EngineSession.Describe("fixture-private " + message));
+    }
+
+    [AvaloniaFact]
+    public void WorkspaceCanForkLoadAndReloadTheDefaultView()
+    {
+        using var folder = new TestFolder();
+        var api = new Cluster { Local = new KubeProfiles(folder.Root) };
+        var client = new WorkspaceClient(api, Guid.NewGuid());
+        var window = new KubeWorkspaceWindow(client,
+            new(api.Profile, "Testing", "qa", "alpha", "Auto"), "api", "Direct");
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            Click(window, "Resources");
+            Click(window, "Save view");
+            Click(window, "History");
+            Find<TextBox>(window, "Copy").Text = "Investigations";
+            Click(window, "Save a copy");
+            Assert.Equal("Investigations", client.WorkspaceName);
+            Assert.Equal(2, Find<ComboBox>(window, "Workspaces").ItemCount);
+            Click(window, "Forget view");
+            Find<ComboBox>(window, "Workspaces").SelectedIndex = 0;
+            Click(window, "Load / reload");
+            Assert.Equal("", client.WorkspaceName);
+            Click(window, "alpha · pods");
+            Assert.Equal(2, Find<ListBox>(window, "List").ItemCount);
+        }
+        finally { window.Close(); }
+    }
+
+    [Fact]
+    public async Task StaleCopyCannotOverwriteAnotherWindowOrASecondCluster()
+    {
+        using var folder = new TestFolder();
+        var store = new KubeProfiles(folder.Root);
+        var api = new Cluster { Local = store };
+        var first = new WorkspaceClient(api, Guid.NewGuid());
+        var second = new WorkspaceClient(api, Guid.NewGuid());
+        var token = TestContext.Current.CancellationToken;
+        var older = await first.Preferences(null, token);
+        var current = new JsonObject { ["draft"] = "first operation" };
+        await second.Preferences(current, token);
+        Assert.Null(store.WorkspaceSettings(api.Profile, "other", "api", new())["draft"]);
+        Assert.Null(store.WorkspaceSettings(api.Profile, "qa", "other", new())["draft"]);
+        await Assert.ThrowsAsync<InvalidDataException>(() => first.Preferences(older, token));
+        foreach (string invalid in new[] { "", " older", "line\nbreak", new string('q', 61) })
+            await Assert.ThrowsAsync<InvalidDataException>(() => first.Preferences(older, token, invalid, fork: true));
+        await first.Preferences(older, token, "work", fork: true);
+        Assert.Equal("work", Assert.Single(first.Copies));
+        await Assert.ThrowsAsync<InvalidDataException>(() => second.Preferences(current, token, "work", fork: true));
+        await Assert.ThrowsAsync<InvalidDataException>(() => second.Preferences(null, token, "unknown"));
+        await Assert.ThrowsAsync<InvalidDataException>(() => second.Preferences(null, token, remove: true));
+        await second.Preferences(null, token, "work");
+        await second.Preferences(current, token);
+        await Assert.ThrowsAsync<InvalidDataException>(() => first.Preferences(null, token, remove: true));
+        Assert.Equal("first operation", (await second.Preferences(null, token, remove: true)).Str("draft"));
+        Assert.Empty(second.Copies);
+        await Assert.ThrowsAsync<InvalidDataException>(() => first.Preferences(older, token));
+        for (int i = 1; i < 16; i++)
+            await second.Preferences(current, token, $"fork-{i}", fork: true);
+        await Assert.ThrowsAsync<InvalidDataException>(() => second.Preferences(current, token, "overflow", fork: true));
     }
 
     [Fact]

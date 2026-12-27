@@ -14,6 +14,7 @@ internal sealed partial class EngineSession : IDisposable
     private readonly Process process;
     private readonly OperationFolder folder;
     private readonly ConcurrentDictionary<Guid, Pending> requests = new();
+    private readonly ManifestReviews reviews = new();
     private readonly SemaphoreSlim write = new(1);
     private readonly CancellationTokenSource closed = new();
     private readonly CancellationToken lifetime;
@@ -28,6 +29,7 @@ internal sealed partial class EngineSession : IDisposable
 
     internal void DisconnectWindow()
     {
+        reviews.Clear();
         foreach (var (id, p) in requests)
         {
             if (p.Open && p.Live != null) continue;
@@ -46,6 +48,7 @@ internal sealed partial class EngineSession : IDisposable
     private sealed class Pending(string kind)
     {
         internal readonly string Kind = kind;
+        internal JsonObject? Draft;
         internal readonly Channel<WorkspaceFrame> Queue = Channel.CreateBounded<WorkspaceFrame>(32);
         internal int Reading;
         internal volatile bool Open;
@@ -149,6 +152,9 @@ internal sealed partial class EngineSession : IDisposable
                         ? new("error", Error: "The server echoed private authentication data. Output suppressed.")
                         : new("result", JsonNode.Parse(payload));
                 }
+                // A detached terminal must stop appearing in recovery as soon as
+                // the worker reports its exit, even when nobody drains the queue.
+                if (frame.Complete) pending.Open = false;
                 // Backpressure is bounded so slow consumers cannot grow an unlimited queue.
                 if (!pending.Queue.Writer.TryWrite(frame))
                 {
@@ -158,6 +164,7 @@ internal sealed partial class EngineSession : IDisposable
                     catch (ChannelClosedException) { continue; }
                     catch (OperationCanceledException) when (!lifetime.IsCancellationRequested)
                     {
+                        pending.Open = false;
                         pending.Queue.Writer.TryComplete(new IOException("Stream fell behind."));
                         await Send(new { id, op = "cancel" }, lifetime);
                     }
@@ -199,6 +206,11 @@ internal sealed partial class EngineSession : IDisposable
     {
         var id = message.Request;
         var pending = new Pending(message.Operation);
+        if (message.Operation is "apply" or "edit")
+        {
+            if (message.Args["dryRun"]?.GetValue<bool>() == true) pending.Draft = message.Args.Copy();
+            else reviews.Consume(message.Operation, message.Args);
+        }
         if (message.Operation is "exec" or "forward")
         {
             var a = message.Args;
@@ -231,6 +243,8 @@ internal sealed partial class EngineSession : IDisposable
             catch (ChannelClosedException)
             { frame = new("error", Error: "The stream was interrupted. Check the target before continuing."); }
             if (frame.Complete) requests.TryRemove(id, out _);
+            if (frame.Event == "result" && pending.Draft != null)
+                reviews.Record(pending.Kind, pending.Draft, frame.Result);
             return frame;
         }
         finally { pending.Reading = 0; }
@@ -281,7 +295,11 @@ internal sealed partial class EngineSession : IDisposable
         if (Interlocked.Exchange(ref stopped, 1) != 0) return;
         closed.Cancel();
         Renewal?.Dispose();
-        foreach (var pending in requests.Values) pending.Queue.Writer.TryComplete();
+        foreach (var pending in requests.Values)
+        {
+            pending.Open = false;
+            pending.Queue.Writer.TryComplete();
+        }
         try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
         catch (Exception) { }
         process.Dispose();

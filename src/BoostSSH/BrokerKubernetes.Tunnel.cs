@@ -31,7 +31,10 @@ internal sealed partial class CredentialBroker
                 return Task.FromResult(trusted && login.Approve(new(Op.Answer, Text: "once", Request: challenge))
                     ? HostKeyDecision.Once : HostKeyDecision.Cancel);
             }
-            public Task<string?> GetPasswordAsync(CancellationToken token) => Task.FromResult(login.Password(index));
+            // An empty broker reply normally asks the interactive terminal for
+            // a password. A tunnel must only use an explicitly saved login.
+            public Task<string?> GetPasswordAsync(CancellationToken token) =>
+                Task.FromResult(login.Password(index) is { Length: > 0 } password ? password : null);
             public Task<string?> GetKeyPassphraseAsync(string path, CancellationToken token) => Task.FromResult<string?>(null);
             public Task<byte[]> ReplyAsync(byte[] packet, CancellationToken token) =>
                 login.Reply(new(Op.AgentLogin, B: index, Data: packet)).WaitAsync(token);
@@ -48,6 +51,12 @@ internal sealed partial class CredentialBroker
                     ?? throw new InvalidDataException("The saved SSH route was removed. Select an access route.");
                 login = new BrokerLogin(owner, new(Guid.NewGuid(), target, owner.revision));
                 spec = login.Prepare();
+                if (string.IsNullOrWhiteSpace(spec.User) ||
+                    spec.JumpHosts?.Any(h => string.IsNullOrWhiteSpace(h.User)) == true)
+                {
+                    login.Revoke();
+                    throw new InvalidDataException("Save a username for the SSH connection and each jump host before using this route.");
+                }
             }
 
             SshShell? shell = null;

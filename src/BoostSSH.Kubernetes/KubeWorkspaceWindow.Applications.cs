@@ -61,8 +61,9 @@ internal sealed partial class KubeWorkspaceWindow
         return field;
     }
 
-    private static string HelmSummary(JsonNode? release) =>
-        $"{release.Str("namespace")} / {release.Str("name")}  ·  revision {release.Str("version")}  ·  {release?["info"].Str("status")}";
+    private static string HelmInput(TextBox field) => field.Text?.Trim() ?? "";
+    private static string HelmSummary(JsonNode release) =>
+        $"{release.Str("namespace")} / {release.Str("name")}  ·  revision {release.Str("version")}  ·  {release["info"].Str("status")}";
 
     private async Task CommitApplication(string operation, JsonObject request, CancellationToken token)
     {
@@ -212,7 +213,7 @@ internal sealed partial class KubeWorkspaceWindow
 
             async Task SaveDraft()
             {
-                var saved = KubernetesApplications.Helm(action, ns.Text?.Trim() ?? "", name.Text?.Trim() ?? "");
+                var saved = KubernetesApplications.Helm(action, HelmInput(ns), HelmInput(name));
                 saved["chart"] = chart.Text;
                 saved["repository"] = repository.Text;
                 saved["version"] = version.Text;
@@ -221,13 +222,18 @@ internal sealed partial class KubeWorkspaceWindow
                 if (current != null) saved["reviewedRelease"] = current["reviewedRelease"]?.DeepClone();
                 if (JsonSerializer.SerializeToUtf8Bytes(saved).Length > 512 * 1024)
                     throw new InvalidDataException("This Helm draft is too large to save.");
-                if (Preferences.ContainsKey("helmDraft") && !await Confirm("Replace the saved Helm draft?",
+                if (Preferences["helmDraft"] != null && !await Confirm("Replace the saved Helm draft?",
                         "Only one draft is saved per connection. Chart archives and repository credentials are excluded.")) return;
                 token.ThrowIfCancellationRequested();
                 var previous = Preferences["helmDraft"];
                 Preferences["helmDraft"] = saved;
                 try { await SavePreferences(); }
-                catch { Preferences["helmDraft"] = previous; throw; }
+                catch
+                {
+                    if (previous == null) Preferences.Remove("helmDraft");
+                    else Preferences["helmDraft"] = previous;
+                    throw;
+                }
                 draft = saved;
                 Status("Draft saved on this device. Reselect local archives before previewing.");
             }
@@ -256,7 +262,7 @@ internal sealed partial class KubeWorkspaceWindow
             async Task Find()
             {
                 matches.Children.Clear();
-                string term = search.Text?.Trim() ?? "";
+                string term = HelmInput(search);
                 if (term.Length is < 1 or > 200) throw new InvalidDataException("Enter a chart name.");
                 var url = "https://artifacthub.io/api/v1/packages/search?kind=0&limit=20&ts_query_web=" + Uri.EscapeDataString(term);
                 var data = await FindCharts(url, token);
@@ -281,15 +287,15 @@ internal sealed partial class KubeWorkspaceWindow
             JsonObject Request()
             {
                 if (archive == "pending") throw new InvalidDataException("Reselect the chart archive or choose a repository.");
-                var request = KubernetesApplications.Helm(action, ns.Text?.Trim() ?? "", name.Text?.Trim() ?? "");
+                var request = KubernetesApplications.Helm(action, HelmInput(ns), HelmInput(name));
                 request["values"] = values.Text ?? "{}";
                 request["dryRun"] = true;
                 if (archive != "") request["archive"] = archive;
                 else
                 {
-                    request["chart"] = chart.Text?.Trim();
-                    request["repository"] = repository.Text?.Trim();
-                    request["version"] = version.Text?.Trim();
+                    request["chart"] = HelmInput(chart);
+                    request["repository"] = HelmInput(repository);
+                    request["version"] = HelmInput(version);
                     request["username"] = username.Text;
                     request["password"] = secret.Text;
                 }

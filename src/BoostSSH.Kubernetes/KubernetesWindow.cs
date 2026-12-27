@@ -454,11 +454,13 @@ public sealed partial class KubernetesWindow : Window
             throw Invalid(current == null ? import : contexts, "Import a kubeconfig and select a context first.");
         if (string.IsNullOrWhiteSpace(name.Text)) throw Invalid(name, "Enter a profile name.");
         if (clients.SelectedItem is not string pin) throw Invalid(clients, "Choose an available client version.");
+        if (route.SelectedItem is not KubeRoute access)
+            throw Invalid(route, "Choose an access route. Select Direct / VPN to connect without SSH.");
         return new(current.Id, name.Text.Trim(), context.Name, Identifier(ns, "namespace"), pin)
         {
             Generation = current.Generation,
             GroupIds = groupChecks.Where(g => g.Value.IsChecked == true).Select(g => g.Key).ToArray(),
-            SshConnectionId = (route.SelectedItem as KubeRoute)?.Id is { Length: > 0 } id ? id : null,
+            SshConnectionId = access.Id.Length > 0 ? access.Id : null,
             NewGroupNames = (newGroups.Text ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)
         };
     }

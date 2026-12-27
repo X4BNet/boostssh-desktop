@@ -1,6 +1,5 @@
 using System.Text;
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 
 namespace BoostSSH.Kubernetes;
 
@@ -66,35 +65,63 @@ internal sealed record PodContainer(string Namespace, string Pod, string Uid, st
 
 // Each stream has its own decoder so split multibyte sequences and partial
 // lines cannot bleed across pods. The shared history evicts complete lines.
+internal readonly record struct LogSpan(int Start, int Length, int Color, bool Bold);
+
 internal sealed class LogHistory(int maxChars = 2 * 1024 * 1024, int maxLines = 10_000)
 {
-    private readonly Queue<string> lines = new();
-    private int length;
+    private readonly Queue<(string Text, LogSpan[] Spans)> lines = new();
+    private int length, styleCount;
     internal int Dropped { get; private set; }
     internal int Revision { get; private set; }
-    internal void Append(string line)
+    internal void Append(string line, LogSpan[]? spans = null)
     {
-        if (line.Length > maxChars) line = line[^maxChars..];
+        if (line.Length > maxChars)
+        {
+            line = line[^maxChars..];
+            spans = null;
+        }
         while (lines.Count >= maxLines || length + line.Length > maxChars)
         {
-            length -= lines.Dequeue().Length;
+            var old = lines.Dequeue();
+            length -= old.Text.Length;
+            styleCount -= old.Spans.Length;
             Dropped++;
         }
-        lines.Enqueue(line);
+        // Keep all text even if a source changes colors on every character.
+        if (spans == null || spans.Length + styleCount > 4096) spans = [];
+        lines.Enqueue((line, spans));
+        styleCount += spans.Length;
         length += line.Length;
         Revision++;
     }
 
-    internal string Text(string search) => string.Join(Environment.NewLine,
-        lines.Where(line => line.Contains(search, StringComparison.OrdinalIgnoreCase)));
+    internal string Text(string search, List<LogSpan>? styles = null)
+    {
+        var text = new StringBuilder(search.Length == 0 ? length : Math.Min(length, 4096));
+        bool first = true;
+        foreach (var line in lines)
+        {
+            if (!line.Text.Contains(search, StringComparison.OrdinalIgnoreCase)) continue;
+            if (!first) text.AppendLine();
+            first = false;
+            if (styles != null)
+                foreach (var span in line.Spans) styles.Add(span with { Start = text.Length + span.Start });
+            text.Append(line.Text);
+        }
+        return text.ToString();
+    }
 }
 
-internal sealed partial class LogSource(LogHistory history, string label)
+internal sealed class LogSource(LogHistory history, string label)
 {
     private readonly Decoder decoder = Encoding.UTF8.GetDecoder();
     private readonly StringBuilder pending = new();
-    [GeneratedRegex(@"\x1b\[[0-9;?]*[ -/]*[@-~]", RegexOptions.NonBacktracking)]
-    private static partial Regex Escapes();
+    private readonly List<LogSpan> spans = [];
+    private readonly StringBuilder control = new();
+    private int start, color;
+    private bool bold;
+    private enum Mode { Text, Escape, Csi, Discard, Terminator }
+    private Mode mode;
 
     internal void Feed(ReadOnlySpan<byte> chunk, bool eof = false)
     {
@@ -106,10 +133,11 @@ internal sealed partial class LogSource(LogHistory history, string label)
             chunk = chunk[bytes..];
             foreach (char ch in chars[..written])
             {
-                if (ch == '\n') Flush();
-                else
+                if (ch == '\n') { mode = Mode.Text; Flush(); }
+                else if (mode != Mode.Text || ch == '\e') Escape(ch);
+                else if (ch == '\t' || !char.IsControl(ch))
                 {
-                    if (ch != '\r') pending.Append(ch);
+                    pending.Append(ch);
                     if (pending.Length >= 32768 && !char.IsHighSurrogate(ch)) Flush();
                 }
             }
@@ -117,10 +145,71 @@ internal sealed partial class LogSource(LogHistory history, string label)
         if (eof && pending.Length != 0) Flush();
     }
 
+    // SGR colors and bold are the only terminal actions allowed in logs.
+    // Never expose OSC hyperlinks, clipboard operations or screen controls.
+    private void Escape(char ch)
+    {
+        switch (mode)
+        {
+            case Mode.Text: mode = Mode.Escape; break;
+            case Mode.Escape:
+                control.Clear();
+                mode = ch switch
+                {
+                    '[' => Mode.Csi, ']' or 'P' or '^' or '_' => Mode.Discard, _ => Mode.Text
+                };
+                break;
+            case Mode.Csi:
+                if (ch is >= '@' and <= '~')
+                {
+                    mode = Mode.Text;
+                    if (ch == 'm' && control.Length < 80) Style(control.ToString().AsSpan());
+                }
+                else if (control.Length < 80) control.Append(ch);
+                break;
+            case Mode.Discard:
+                if (ch == '\a') mode = Mode.Text;
+                if (ch == '\e') mode = Mode.Terminator;
+                break;
+            default: mode = ch == '\\' ? Mode.Text : Mode.Discard; break;
+        }
+    }
+
+    private void Style(ReadOnlySpan<char> codes)
+    {
+        EndSpan();
+        foreach (var range in codes.Split(';'))
+        {
+            var code = codes[range];
+            int n = 0;
+            if (!code.IsEmpty && !int.TryParse(code, out n)) continue;
+            switch (n)
+            {
+                case 0: color = 0; bold = false; break;
+                case 1: bold = true; break;
+                case 22: bold = false; break;
+                case 39: color = 0; break;
+                case >= 30 and <= 37: color = n - 29; break;
+                case >= 90 and <= 97: color = n - 89; break;
+                case 38 or 48: return; // Don't interpret RGB components as standalone codes.
+            }
+        }
+    }
+
+    private void EndSpan()
+    {
+        if (pending.Length > start && (bold || color != 0) && spans.Count < 128)
+            spans.Add(new(label.Length + start, pending.Length - start, color, bold));
+        start = pending.Length;
+    }
+
     private void Flush()
     {
-        history.Append(label + Escapes().Replace(pending.ToString(), ""));
+        EndSpan();
+        history.Append(label + pending, spans.ToArray());
+        start = 0;
         pending.Clear();
+        spans.Clear();
     }
 }
 

@@ -87,7 +87,12 @@ internal sealed partial class KubeProfiles : IKubeProfiles
     }
 
     public KubeGroupView[] Groups() => SharedGroups?.List() ?? [];
-    public KubeProfileView[] List() => Saved().Select(View).ToArray();
+    public KubeProfileView[] List()
+    {
+        // Saved() may prune stale group references and rewrite the catalog.
+        // Keep that write serialized with broker-side credential updates.
+        lock (unlockGate) return Saved().Select(View).ToArray();
+    }
     public void Close() { draft = null; ClearUnlockedProfiles(); }
 
     public KubeProfileView Import(byte[] data)

@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json.Nodes;
 using Avalonia;
 using Avalonia.Automation;
@@ -250,15 +249,11 @@ internal sealed partial class KubeWorkspaceWindow
         tools.Children.Add(discard);
         tools.Children.Add(Action("Import file…", async () =>
         {
-            var owner = TopLevel.GetTopLevel(source);
-            if (owner == null) return;
-            var files = await owner.StorageProvider.OpenFilePickerAsync(new() { Title = "Import YAML", AllowMultiple = false });
-            if (files.Count == 0) return;
-            await using var file = await files[0].OpenReadAsync();
-            byte[] bytes = new byte[2 * 1024 * 1024 + 1];
-            int n = await file.ReadAtLeastAsync(bytes, bytes.Length, false, lifetime.Token);
-            if (n == bytes.Length) throw new InvalidDataException("Choose a manifest up to 2 MiB.");
-            source.Text = new UTF8Encoding(false, true).GetString(bytes, 0, n).TrimStart('\uFEFF');
+            if (TopLevel.GetTopLevel(source) is not Window owner) return;
+            using var chosen = await PickWorkspaceFile(owner, "Import YAML", null);
+            if (chosen == null) return;
+            await using var file = await chosen.Read();
+            source.Text = await KubernetesWindow.ReadText(file, lifetime.Token);
         }));
         tools.Children.Add(Action("Validate", async () =>
         {
@@ -311,6 +306,7 @@ internal sealed partial class KubeWorkspaceWindow
             }
             finally { source.Text = ""; }
         }
+        else source.Text = "";
     }
 
     private async Task CleanupDebugPods()
@@ -365,9 +361,12 @@ internal sealed partial class KubeWorkspaceWindow
         };
         if (!node) args["container"] = container.SelectedItem as string;
         var result = await SendChange("debug", args, "Debug", ClusterChanges.Label(bound));
-        if (result is not JsonObject debug) return;
-        var chosen = PodContainer.From(debug).LastOrDefault();
-        if (chosen == null) return;
+        var chosen = result is JsonObject debug ? ClusterChanges.DebugContainer(args, resource, debug) : null;
+        if (chosen == null)
+        {
+            Status("Debug request accepted. Refresh the pod list to verify the new container before attaching.", true);
+            return;
+        }
         var debugTarget = chosen.Target();
         if (node)
         {
@@ -382,6 +381,7 @@ internal sealed partial class KubeWorkspaceWindow
             var latest = await client.Call("get", debugTarget, lifetime.Token);
             var ready = latest == null ? null : PodContainer.From(latest).FirstOrDefault(p => p.Uid == chosen.Uid && p.Name == chosen.Name);
             if (ready != null) await OpenTerminal(ready, true);
+            else Status("The debug container changed. Review the pod before attaching.", true);
         }
     }
 }

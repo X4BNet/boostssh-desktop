@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using BoostSSH.Terminal;
 using BoostSSH.TerminalView;
 using System.Text.Json.Nodes;
@@ -12,6 +13,24 @@ namespace BoostSSH.Kubernetes;
 
 internal sealed partial class KubeWorkspaceWindow
 {
+    internal sealed record LocalFile(string Name, string? Path, Func<Task<Stream>> Read, Func<Task<Stream>> Write,
+        IDisposable? Handle = null) : IDisposable
+    {
+        public void Dispose() => Handle?.Dispose();
+    }
+
+    internal Func<Window, string, string?, Task<LocalFile?>> PickWorkspaceFile { get; init; } = PickLocalFile;
+
+    internal static async Task<LocalFile?> PickLocalFile(Window owner, string title, string? suggestedName)
+    {
+        var storage = owner.StorageProvider;
+        var file = suggestedName == null
+            ? (await storage.OpenFilePickerAsync(new FilePickerOpenOptions { Title = title, AllowMultiple = false })).FirstOrDefault()
+            : await storage.SaveFilePickerAsync(new FilePickerSaveOptions
+                { Title = title, SuggestedFileName = suggestedName, ShowOverwritePrompt = true });
+        return file == null ? null : new(file.Name, file.TryGetLocalPath(), file.OpenReadAsync, file.OpenWriteAsync, file);
+    }
+
     internal Control PodTools(JsonObject target, JsonObject resource)
     {
         var bar = new WrapPanel();

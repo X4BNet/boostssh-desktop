@@ -28,12 +28,9 @@ public sealed partial class KubernetesWindow
             {
                 try
                 {
-                    var files = await ((Window)TopLevel.GetTopLevel(parent)!).StorageProvider.OpenFilePickerAsync(new()
-                    {
-                        Title = caption, AllowMultiple = false
-                    });
-                    if (files.Count == 0) return;
-                    await using var stream = await files[0].OpenReadAsync();
+                    using var chosen = await PickImportFile((Window)TopLevel.GetTopLevel(parent)!, caption, null);
+                    if (chosen == null) return;
+                    await using var stream = await chosen.Read();
                     field.Text = (await ReadText(stream)).Trim();
                     info.Text = "";
                 }

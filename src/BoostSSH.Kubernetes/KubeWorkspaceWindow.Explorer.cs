@@ -33,12 +33,26 @@ internal sealed partial class KubeWorkspaceWindow
         var pins = Preferences["pins"].Items().Select(x => x.ToString()).ToHashSet();
         var type = new ComboBox { Width = 300, ItemsSource = catalog.OrderByDescending(k => pins.Contains(k.Key))
             .ThenBy(k => k.Kind).ToArray() };
-        type.SelectedItem = catalog.FirstOrDefault(x => x.Group == requestedGroup && x.Resource == requestedKind) ?? catalog[0];
+        var saved = savedFilter;
+        savedFilter = null;
+        var requested = catalog.FirstOrDefault(x => x.Group == requestedGroup && x.Resource == requestedKind
+            && (saved == null || x.Version == saved.Str("version")));
+        if (saved != null && requested == null)
+            throw new InvalidDataException("This saved API version is unavailable. Select the current kind from Resources.");
+        type.SelectedItem = requested ?? catalog[0];
         var labels = new TextBox { PlaceholderText = "Label selector · app=web", Width = 215 };
-        var fields = new TextBox { PlaceholderText = "Field selector · status.phase=Running", Width = 245 };
+        var fields = new TextBox { PlaceholderText = "Field selector", Width = 245 };
+        ToolTip.SetTip(fields, "For example, status.phase=Running");
         var filter = new TextBox { PlaceholderText = "Filter by name, namespace or labels", Width = 265 };
         var sort = new ComboBox { ItemsSource = new[] { "Name", "Namespace", "Newest", "Health" }, SelectedIndex = 0 };
         var watch = new CheckBox { Content = "Watch" };
+        if (saved != null)
+        {
+            fields.Text = saved.Str("fields");
+            labels.Text = saved.Str("labels");
+            filter.Text = saved.Str("filter");
+            if (int.TryParse(saved.Str("sort"), out int choice) && choice is >= 0 and <= 3) sort.SelectedIndex = choice;
+        }
         var all = new ListBox();
         Identify(type, "Kind", "Resource type");
         Identify(all, "List", "Resources");
@@ -149,8 +163,12 @@ internal sealed partial class KubeWorkspaceWindow
         watch.IsCheckedChanged += async (_, _) => await Safe(Load);
         var top = new WrapPanel { Children = { type, pin, labels, fields, Action("Load", Load) } };
         foreach (var child in top.Children) child.Margin = new Thickness(0, 0, 6, 6);
-        var toolbar = new StackPanel { Margin = new Thickness(0, 0, 0, 8), Children =
-            { top, Horizontal(filter, sort, watch, Action("Details", OpenSelected)) } };
+        var actions = new WrapPanel { Children = { filter, sort, watch, Action("Details", OpenSelected),
+            Action("Find across kinds…", () => FindAcross(filter.Text?.Trim() ?? "", ct)),
+            Action("Save view", () => SaveView((ResourceType)type.SelectedItem!, labels.Text ?? "", fields.Text ?? "",
+                filter.Text ?? "", sort.SelectedIndex)) } };
+        foreach (var child in actions.Children) child.Margin = new Thickness(0, 0, 6, 4);
+        var toolbar = new StackPanel { Margin = new Thickness(0, 0, 0, 8), Children = { top, actions } };
         DockPanel.SetDock(toolbar, Dock.Top);
         page.Content = new DockPanel { Children = { toolbar, all } };
         _ = Safe(Load);
@@ -160,28 +178,40 @@ internal sealed partial class KubeWorkspaceWindow
     {
         await using var stream = client.Start("watch", args);
         using var buffer = new MemoryStream();
-        long last = 0;
-        while (true)
+        // Keep draining the worker during bursts. Only one redraw can be queued
+        // and it must not update the next selection after cancellation.
+        IDisposable? redraw = null;
+        try
         {
-            var frame = await stream.Next(token);
-            token.ThrowIfCancellationRequested();
-            if (frame.Complete) return;
-            if (frame.Data == null) continue;
-            foreach (byte b in frame.Data)
+            while (true)
             {
-                if (b == 10)
+                var frame = await stream.Next(token);
+                token.ThrowIfCancellationRequested();
+                if (frame.Complete) return;
+                if (frame.Data == null) continue;
+                foreach (byte b in frame.Data)
                 {
-                    if (buffer.Length > 0 && !WorkspaceResources.Update(items, JsonNode.Parse(
-                        buffer.GetBuffer().AsSpan(0, (int)buffer.Length)))) return;
-                    buffer.SetLength(0);
+                    if (b == 10)
+                    {
+                        if (buffer.Length == 0) continue;
+                        if (!WorkspaceResources.Update(items, JsonNode.Parse(
+                            buffer.GetBuffer().AsSpan(0, (int)buffer.Length)))) return;
+                        buffer.SetLength(0);
+                        redraw ??= Avalonia.Threading.DispatcherTimer.RunOnce(() =>
+                        {
+                            redraw = null;
+                            if (!token.IsCancellationRequested) draw();
+                        }, TimeSpan.FromMilliseconds(120));
+                    }
+                    else if (buffer.Length < 2097152) buffer.WriteByte(b);
+                    else return;
                 }
-                else if (buffer.Length < 2097152) buffer.WriteByte(b);
-                else return;
             }
-            var pause = 120 - (Environment.TickCount64 - last);
-            if (pause > 0) await Task.Delay((int)pause, token);
-            draw();
-            last = Environment.TickCount64;
+        }
+        finally
+        {
+            redraw?.Dispose();
+            if (redraw != null && !token.IsCancellationRequested) draw();
         }
     }
 
@@ -190,6 +220,8 @@ internal sealed partial class KubeWorkspaceWindow
         var resource = await client.Call("get", target, token) as JsonObject
             ?? throw new InvalidDataException("The object could not be read.");
         token.ThrowIfCancellationRequested();
+        if (target.Str("uid") is { Length: > 0 } expected && expected != resource["metadata"].Str("uid"))
+            throw new InvalidDataException("This object was replaced. Refresh the list and select the new object.");
         target["resourceVersion"] = resource["metadata"].Str("resourceVersion");
         target["uid"] = resource["metadata"].Str("uid");
         WorkspaceResources.Remember(Preferences, "recent", target, 40);
@@ -219,7 +251,7 @@ internal sealed partial class KubeWorkspaceWindow
                 ["namespace"] = target.Str("namespace"), ["fieldSelector"] = "involvedObject.uid=" + target.Str("uid") }, token);
             text.Text = Pretty(events);
         });
-        Link("Related resources", async () => text.Text = Pretty(await client.Call("relations", target, token)));
+        Link("Related resources", () => Related(target, resource, lifetime.Token));
         Link("Permissions", async () =>
         {
             var result = new StringBuilder("Permissions for this resource\n");

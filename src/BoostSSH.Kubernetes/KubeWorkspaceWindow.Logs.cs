@@ -1,7 +1,9 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
+using Avalonia.Controls.Primitives;
 using Avalonia.Media;
-using Avalonia.Platform.Storage;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using System.Text;
 
@@ -9,10 +11,42 @@ namespace BoostSSH.Kubernetes;
 
 internal sealed partial class KubeWorkspaceWindow
 {
+    private static readonly IBrush[] LightLogColors = [
+        Brushes.DimGray, Brushes.Firebrick, Brushes.DarkGreen, Brushes.DarkGoldenrod,
+        Brushes.RoyalBlue, Brushes.DarkMagenta, Brushes.DarkCyan, Brushes.DarkSlateGray];
+    private static readonly IBrush[] DarkLogColors = [
+        Brushes.LightSlateGray, Brushes.Salmon, Brushes.LightGreen, Brushes.Gold,
+        Brushes.LightSkyBlue, Brushes.Plum, Brushes.Turquoise, Brushes.WhiteSmoke];
+
+    private static InlineCollection FormatLog(string text, List<LogSpan> spans, bool dark)
+    {
+        var result = new InlineCollection();
+        int position = 0;
+        foreach (var span in spans)
+        {
+            if (span.Start > position) result.Add(new Run(text[position..span.Start]));
+            var run = new Run(text.Substring(span.Start, span.Length));
+            if (span.Color > 0) run.Foreground = (dark ? DarkLogColors : LightLogColors)[span.Color - 1];
+            if (span.Bold) run.FontWeight = FontWeight.Bold;
+            result.Add(run);
+            position = span.Start + span.Length;
+        }
+        if (position < text.Length) result.Add(new Run(text[position..]));
+        return result;
+    }
+
     private Task ShowLogs(PodContainer[] containers, PodContainer selected, bool partial = false)
     {
         var tool = new PodTool(this, $"Logs · {selected.Namespace}");
         var output = PodTool.Output();
+        var styled = new SelectableTextBlock { FontFamily = output.FontFamily, FlowDirection = output.FlowDirection };
+        var scroll = new ScrollViewer
+        {
+            Content = styled, IsVisible = false, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto
+        };
+        var colors = new CheckBox { Content = "ANSI colors", IsChecked = true };
+        var spans = new List<LogSpan>();
+        string visible = "";
         var picker = new ListBox
         {
             ItemsSource = containers,
@@ -30,20 +64,36 @@ internal sealed partial class KubeWorkspaceWindow
         var search = new TextBox { PlaceholderText = "Filter lines", Width = 200 };
         var pause = new CheckBox { Content = "Pause display" };
         var wrap = new CheckBox { Content = "Wrap" };
-        wrap.IsCheckedChanged += (_, _) => output.TextWrapping = wrap.IsChecked == true ? TextWrapping.Wrap : TextWrapping.NoWrap;
+        wrap.IsCheckedChanged += (_, _) =>
+        {
+            bool enabled = wrap.IsChecked == true;
+            output.TextWrapping = styled.TextWrapping = enabled ? TextWrapping.Wrap : TextWrapping.NoWrap;
+            scroll.HorizontalScrollBarVisibility = enabled ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
+        };
         var history = new LogHistory();
         CancellationTokenSource? active = null;
         int last = -1;
-        void Latest() => output.CaretIndex = output.Text?.Length ?? 0;
+        void Latest()
+        {
+            if (scroll.IsVisible) Dispatcher.UIThread.Post(scroll.ScrollToEnd, DispatcherPriority.Loaded);
+            else output.CaretIndex = visible.Length;
+        }
         void Refresh()
         {
             if (last == history.Revision) return;
             last = history.Revision;
-            output.Text = history.Text(search.Text ?? "");
+            spans.Clear();
+            visible = history.Text(search.Text ?? "", colors.IsChecked == true ? spans : null);
+            scroll.IsVisible = spans.Count > 0;
+            output.IsVisible = !scroll.IsVisible;
+            if (scroll.IsVisible) styled.Inlines = FormatLog(visible, spans, tool.ActualThemeVariant == ThemeVariant.Dark);
+            else output.Text = visible;
             Latest();
             if (history.Dropped != 0) tool.Report($"Showing recent lines · {history.Dropped:N0} older lines dropped");
         }
         search.TextChanged += (_, _) => { last = -1; Refresh(); };
+        colors.IsCheckedChanged += (_, _) => { last = -1; Refresh(); };
+        tool.ActualThemeVariantChanged += (_, _) => { last = -1; Refresh(); };
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         timer.Tick += (_, _) => { if (pause.IsChecked != true) Refresh(); };
         tool.Closed += (_, _) => timer.Stop();
@@ -104,22 +154,19 @@ internal sealed partial class KubeWorkspaceWindow
         });
         var export = tool.Button("Export visible lines…", async () =>
         {
-            using var file = await tool.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
-            {
-                Title = "Export visible log lines", SuggestedFileName = "container.log", ShowOverwritePrompt = true
-            });
+            using var file = await PickWorkspaceFile(tool, "Export visible log lines", "container.log");
             if (file == null) return;
-            await using var stream = await file.OpenWriteAsync();
+            await using var stream = await file.Write();
             if (stream.CanSeek) stream.SetLength(0);
-            await stream.WriteAsync(Encoding.UTF8.GetBytes(output.Text ?? ""), tool.Stop);
+            await stream.WriteAsync(Encoding.UTF8.GetBytes(visible), tool.Stop);
             tool.Report("Log saved");
         });
-        tool.Display(output, new TextBlock
+        tool.Display(new Grid { Children = { output, scroll } }, new TextBlock
             {
                 Text = "Select up to 16 containers" + (partial ? " · Partial results, narrow the workload for more" : "")
             }, picker,
             PodTool.Row(new TextBlock { Text = "Tail" }, tail, previous, follow, timestamps, start, stop),
-            PodTool.Row(search, pause, wrap, latest, export));
+            PodTool.Row(search, pause, wrap, colors, latest, export));
         start.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         return Task.CompletedTask;
     }

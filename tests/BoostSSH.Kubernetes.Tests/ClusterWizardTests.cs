@@ -10,6 +10,7 @@ using Xunit;
 
 namespace BoostSSH.Kubernetes.Tests;
 
+[Collection(typeof(ClusterProtectionCollection))]
 public sealed class ClusterWizardTests
 {
     private const string Multiple = """
@@ -97,6 +98,99 @@ public sealed class ClusterWizardTests
             Item<ComboBox>(wizard, "Replace.0").SelectedIndex = 1;
             Click(wizard, "CancelSetup");
             Assert.Equal("rotated", disk.Load().Single(p => p.Id == previous.Id).Selected.Token);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task FolderReviewReadsOnlyOneChosenConfigAndCancellingNeverCreatesAProfile()
+    {
+        using var tmp = new TestFolder();
+        var store = new KubeProfiles(tmp.Root);
+        var opened = new List<string>();
+        string[]? names = null;
+        async IAsyncEnumerable<KubeWorkspaceWindow.LocalFile> Enumerate(string[] entries)
+        {
+            await Task.Yield();
+            foreach (var name in entries)
+            {
+                Task<Stream> Read()
+                {
+                    opened.Add(name);
+                    return Task.FromResult<Stream>(new MemoryStream(Encoding.UTF8.GetBytes(Multiple)));
+                }
+                yield return new(name, null, Read, () => throw new InvalidOperationException());
+            }
+        }
+        var window = new KubernetesWindow(store)
+        {
+            PickImportFolder = _ => Task.FromResult(names == null ? null : Enumerate(names))
+        };
+        try
+        {
+            window.Show();
+            Click(window, "Setup");
+            var wizard = Assert.Single(window.OwnedWindows);
+            Click(wizard, "Folder");
+            Assert.Empty(wizard.OwnedWindows);
+            names = ["launch.exe", "README.md"];
+            Click(wizard, "Folder");
+            await Wait(() => wizard.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text?.Contains("no kubeconfig") == true));
+            names = ["dev.yaml", "config", "prod.json", "no.txt"];
+            Click(wizard, "Folder");
+            await Wait(() => wizard.OwnedWindows.Count > 0);
+            Assert.Single(wizard.OwnedWindows).Close();
+            Assert.Empty(opened);
+            Click(wizard, "Folder");
+            await Wait(() => wizard.OwnedWindows.Count > 0);
+            var choice = Assert.Single(wizard.OwnedWindows);
+            var list = choice.GetVisualDescendants().OfType<ListBox>().Single();
+            Assert.Equal(new[] { "config", "dev.yaml", "prod.json" }, list.Items.Cast<string>());
+            list.SelectedIndex = 1;
+            Click(choice, "OpenFromFolder");
+            await Wait(() => Item<Button>(wizard, "Create").IsEnabled);
+            Assert.Equal("dev.yaml", Assert.Single(opened));
+            Click(wizard, "CancelSetup");
+            Assert.Empty(store.List());
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task FileChooserSupportsConfigAndBearerTokenAndRejectsBinaryData()
+    {
+        using var tmp = new TestFolder();
+        var store = new KubeProfiles(tmp.Root);
+        var picker = new PodToolPanelTests.Files();
+        var window = new KubernetesWindow(store) { PickImportFile = picker.Select };
+        try
+        {
+            window.Show();
+            Click(window, "Setup");
+            var wizard = Assert.Single(window.OwnedWindows);
+            Click(wizard, "Browse");
+            Assert.False(Item<Button>(wizard, "Create").IsEnabled);
+            picker.Open = Path.Combine(tmp.Root, "config");
+            File.WriteAllBytes(picker.Open, [0xfe, 0xff]);
+            Click(wizard, "Browse");
+            await Wait(() => wizard.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text?.Contains("UTF-8") == true));
+            File.WriteAllText(picker.Open, Multiple);
+            Click(wizard, "Browse");
+            await Wait(() => Item<Button>(wizard, "Create").IsEnabled);
+            Assert.Empty(store.List());
+            Click(wizard, "Manual");
+            picker.Open = null;
+            Click(wizard, "BrowseToken");
+            Assert.True(string.IsNullOrEmpty(Item<TextBox>(wizard, "Token").Text));
+            picker.Open = Path.Combine(tmp.Root, "token");
+            File.WriteAllText(picker.Open, " token-from-file\n");
+            Click(wizard, "BrowseToken");
+            await Wait(() => Item<TextBox>(wizard, "Token").Text == "token-from-file");
+            Item<TextBox>(wizard, "ManualName").Text = "manual";
+            Item<TextBox>(wizard, "ManualServer").Text = "https://api.example.invalid";
+            Click(wizard, "Create");
+            await Wait(() => !wizard.IsVisible);
+            Assert.Equal("token-from-file", Assert.Single(new LocalProfiles(tmp.Root).Load()).Selected.Token);
         }
         finally { window.Close(); }
     }

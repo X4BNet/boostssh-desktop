@@ -15,7 +15,7 @@ internal sealed record ClusterOidc(string Issuer, string ClientId, string Scopes
         if (!Uri.TryCreate(Issuer, UriKind.Absolute, out var issuer) || issuer.Scheme != Uri.UriSchemeHttps ||
             !string.IsNullOrEmpty(issuer.UserInfo + issuer.Fragment + issuer.Query) ||
             string.IsNullOrWhiteSpace(ClientId) || ClientId.Any(char.IsControl) ||
-            Scopes.Any(char.IsControl) || !Scopes.Split(' ').Contains("openid"))
+            string.IsNullOrWhiteSpace(Scopes) || Scopes.Any(char.IsControl) || !Scopes.Split(' ').Contains("openid"))
             throw new InvalidDataException("Enter an HTTPS issuer, a client ID and scopes including openid.");
     }
 
@@ -25,7 +25,8 @@ internal sealed record ClusterOidc(string Issuer, string ClientId, string Scopes
     internal static Task<ClusterContext> RefreshAsync(ClusterContext context, CancellationToken token) =>
         Authenticate(context, false, token);
 
-    private static async Task<ClusterContext> Authenticate(ClusterContext context, bool interactive, CancellationToken token)
+    internal static async Task<ClusterContext> Authenticate(ClusterContext context, bool interactive, CancellationToken token,
+        HttpMessageHandler? backchannel = null, Action<Uri>? launch = null)
     {
         var oidc = context.Oidc!;
         oidc.Validate();
@@ -37,7 +38,7 @@ internal sealed record ClusterOidc(string Issuer, string ClientId, string Scopes
         using var loopback = new TcpListener(IPAddress.Loopback, 0);
         loopback.Start();
         var redirect = new Uri($"http://127.0.0.1:{((IPEndPoint)loopback.LocalEndpoint).Port}/callback");
-        using var handler = new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false };
+        using var handler = backchannel ?? new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false };
         var client = new OidcClient(new OidcClientOptions
         {
             Authority = oidc.Issuer, ClientId = oidc.ClientId, Scope = oidc.Scopes,
@@ -61,7 +62,8 @@ internal sealed record ClusterOidc(string Issuer, string ClientId, string Scopes
             if (!Uri.TryCreate(state.StartUrl, UriKind.Absolute, out var url) || url.Scheme != Uri.UriSchemeHttps)
                 throw new InvalidDataException("The sign-in endpoint must use HTTPS.");
             ct.ThrowIfCancellationRequested();
-            using var process = Process.Start(new ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true });
+            if (launch != null) launch(url);
+            else Process.Start(new ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true })?.Dispose();
             string reply = await CallbackAsync(loopback, redirect, ct);
             var result = await client.ProcessResponseAsync(reply, state, cancellationToken: ct);
             if (result.IsError || string.IsNullOrWhiteSpace(result.IdentityToken))
@@ -93,10 +95,13 @@ internal sealed record ClusterOidc(string Issuer, string ClientId, string Scopes
                     if (count == 0) break;
                     used += count;
                 }
-                var headers = Encoding.ASCII.GetString(data, 0, used).Split("\r\n");
+                int end = data.AsSpan(0, used).IndexOf("\r\n\r\n"u8);
+                var headers = Encoding.ASCII.GetString(data, 0, Math.Max(0, end)).Split("\r\n");
                 var parts = headers[0].Split(' ');
-                bool valid = parts.Length == 3 && parts[0] == "GET" && parts[1].StartsWith(redirect.AbsolutePath + "?", StringComparison.Ordinal) &&
-                    headers.Any(h => h.Equals("Host: " + redirect.Authority, StringComparison.OrdinalIgnoreCase));
+                var hosts = headers.Where(h => h.StartsWith("Host:", StringComparison.OrdinalIgnoreCase)).ToArray();
+                bool valid = parts.Length == 3 && parts[0] == "GET" &&
+                    parts[1].StartsWith(redirect.AbsolutePath + "?", StringComparison.Ordinal) &&
+                    hosts.Length == 1 && hosts[0][5..].Trim().Equals(redirect.Authority, StringComparison.OrdinalIgnoreCase);
                 var answer = valid ? "200 OK" : "400 Bad Request";
                 await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 {answer}\r\nContent-Type: text/plain\r\n" +
                     "Cache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\nReturn to BoostSSH to check sign-in."), ct);

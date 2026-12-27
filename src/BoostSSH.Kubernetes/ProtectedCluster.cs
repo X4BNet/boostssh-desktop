@@ -127,11 +127,19 @@ internal sealed partial class KubeProfiles
 
     public KubeProfileView Unlock(Guid id, byte[] password)
     {
+        // Serialize the complete read/verify/remember operation with Close,
+        // replacement and passphrase changes. Otherwise a late unlock can cache
+        // the old key after the window has closed or the profile was re-keyed.
+        lock (unlockGate) return UnlockCore(id, password);
+    }
+
+    private KubeProfileView UnlockCore(Guid id, byte[] password)
+    {
         try
         {
             var profile = store.Load().Single(p => p.Id == id);
             if (profile.Protection == null) return View(profile);
-            var key = profile.Protection.Unwrap(Encoding.UTF8.GetString(password), id);
+            var key = profile.Protection.Unwrap(new UTF8Encoding(false, true).GetString(password), id);
             try
             {
                 var config = profile.Protection.Open(id, key);

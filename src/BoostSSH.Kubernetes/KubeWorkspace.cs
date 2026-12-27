@@ -63,11 +63,24 @@ internal sealed class WorkspaceClient(IKubeProfiles profiles, Guid session) : IA
 {
     internal WorkspaceStream Resume(Guid stream) =>
         new(profiles, new(session, stream, "next", new()), true);
-    internal async Task<JsonObject> Preferences(JsonObject? update, CancellationToken token)
+    private string revision = "";
+    internal string WorkspaceName { get; private set; } = "";
+    internal string[] Copies { get; private set; } = [];
+
+    internal async Task<JsonObject> Preferences(JsonObject? update, CancellationToken token, string? workspace = null,
+        bool fork = false, bool remove = false)
     {
         var frame = await profiles.ExchangeAsync(new(session, Guid.Empty, "preferences",
-            new JsonObject { ["save"] = update?.DeepClone() }), token);
-        return frame.Checked().Result?.AsObject() ?? new();
+            new JsonObject { ["save"] = update?.DeepClone(), ["workspace"] = workspace ?? WorkspaceName,
+                ["revision"] = revision, ["fork"] = fork, ["remove"] = remove }), token);
+        var result = frame.Checked().Result?.AsObject() ?? new();
+        if (result.Remove("_workspace", out var meta))
+        {
+            revision = meta.Str("revision");
+            WorkspaceName = meta.Str("name");
+            Copies = meta!["copies"].Items().Select(n => n.ToString()).ToArray();
+        }
+        return result;
     }
 
     internal async Task<JsonNode?> Call(string operation, JsonObject args, CancellationToken token)
@@ -154,6 +167,8 @@ internal static class ClusterProtocol
         if (message.Operation is "delete" or "operation" or "edit" or "patch" &&
             (args.Str("uid").Length == 0 || args.Str("resourceVersion").Length == 0))
             throw new InvalidDataException("Refresh the target before making changes.");
+        if (message.Operation == "delete" && args.Str("expectedResourceVersion") != args.Str("resourceVersion"))
+            throw new InvalidDataException("Preview deletion of this resource version first.");
         if (message.Operation is "forward" or "command" or "exec" or "files" or "upload" or "download" &&
             args.Str("uid").Length == 0) throw new InvalidDataException("Select a current pod or service.");
         if (message.Operation == "helm" && args.Str("action") is not

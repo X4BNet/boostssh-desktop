@@ -17,8 +17,11 @@ internal sealed partial class KubeWorkspaceWindow
         var kind = new ResourceType(target.Str("group"), target.Str("version"), target.Str("resource"), "",
             target.Str("namespace") != "");
         string next = "";
+        var pages = new HashSet<string>(StringComparer.Ordinal);
         do
         {
+            if (!pages.Add(next) || pages.Count > 2000)
+                throw new InvalidDataException("The server did not finish listing resources. Refresh the list and try again.");
             args["continue"] = next;
             var result = await client.Call("list", args, lifetime.Token);
             foreach (var obj in result.Items().OfType<JsonObject>())

@@ -14,11 +14,34 @@ using Xunit;
 
 namespace BoostSSH.Kubernetes.Tests;
 
+// Avalonia's headless application owns process-wide state during initialization
+// and teardown. Exercise the live credential store in a stable test host,
+// including concurrent operations within a test.
+[CollectionDefinition(DisableParallelization = true)]
+public sealed class ClusterProtectionCollection;
+
+[Collection(typeof(ClusterProtectionCollection))]
 public sealed class ClusterSetupTests
 {
     private static ClusterContext Sample => new("dev", "default", "https://example.invalid", null, "fixture-token", null, null);
     private static byte[] Encode(ClusterSetup request) => JsonSerializer.SerializeToUtf8Bytes(request);
     private static string Token(long exp) => "fixture." + Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new { exp })).TrimEnd('=') + ".fixture";
+
+    [Fact]
+    public async Task ImportedFilesAreBoundedStrictUtf8AndMayBeCancelled()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var text = new MemoryStream(Encoding.UTF8.GetBytes("\uFEFFkind: Config"));
+        Assert.Equal("kind: Config", await KubernetesWindow.ReadText(text, ct));
+        await using var malformed = new MemoryStream([0xff, 0xf8, 0xff]);
+        await Assert.ThrowsAsync<DecoderFallbackException>(() => KubernetesWindow.ReadText(malformed, ct));
+        await using var oversized = new MemoryStream(new byte[KubeConfig.MaxBytes + 20]);
+        await Assert.ThrowsAsync<InvalidDataException>(() => KubernetesWindow.ReadText(oversized, ct));
+        Assert.Equal(KubeConfig.MaxBytes + 1, oversized.Position);
+        oversized.Position = 0;
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => KubernetesWindow.ReadText(oversized, new CancellationToken(true)));
+        Assert.Equal(0, oversized.Position);
+    }
 
     [Fact]
     public void MixedPreviewSkipsExternalProgramsAndKeepsVerifiedSiblings()
@@ -53,6 +76,12 @@ public sealed class ClusterSetupTests
         Assert.Contains("Warning", manual.Validate().AuthStatus);
         Assert.Throws<InvalidDataException>(() => (manual with { Replace = Guid.NewGuid() }).Validate());
         Assert.Throws<InvalidDataException>(() => (manual with { Context = insecure with { TlsName = "example.invalid" } }).Validate());
+        Assert.Throws<InvalidDataException>(() => (manual with { Context = insecure with { Authority = "configured" } }).Validate());
+        var oidc = new ClusterOidc("https://auth.example.invalid", "desktop", "openid");
+        Assert.Throws<InvalidDataException>(() => (manual with { Context = insecure with { Oidc = oidc } }).Validate());
+        Assert.Throws<InvalidDataException>(() => new ClusterSetup(Sample with { Oidc = oidc }).Validate());
+        Assert.Throws<InvalidDataException>(() => new ClusterSetup(Sample with { Name = "one\ntwo" }).Validate());
+        Assert.Throws<InvalidDataException>(() => new ClusterSetup(Sample with { Name = new string('x', 513) }).Validate());
         Assert.Throws<InvalidDataException>(() => KubeConfig.Parse(Encoding.UTF8.GetString(insecure.ForClient("dev"))));
         Assert.Throws<InvalidDataException>(() => new ClusterSetup(Sample with { Name = " " }).Validate());
         Assert.Throws<InvalidDataException>(() => new ClusterSetup(Sample with { Key = "YQ==" }).Validate());
@@ -78,6 +107,21 @@ public sealed class ClusterSetupTests
         Assert.Null((Sample with { Token = "a.e30.b" }).ExpiresAt);
         Assert.Contains("No credentials", (Sample with { Token = null }).AuthStatus);
         Assert.Throws<InvalidDataException>(() => new ClusterSetup(Sample with { Authority = Enc("invalid") }).Validate());
+    }
+
+    [Fact]
+    public void ClientCertificatesMustMatchTheSelectedPrivateKey()
+    {
+        using var signing = ECDsa.Create();
+        using var unrelated = ECDsa.Create();
+        var request = new CertificateRequest("CN=client", signing, HashAlgorithmName.SHA256);
+        using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+        string Enc(string text) => Convert.ToBase64String(Encoding.UTF8.GetBytes(text));
+        var profile = Sample with { Token = null, Certificate = Enc(certificate.ExportCertificatePem()),
+            Key = Enc(signing.ExportPkcs8PrivateKeyPem()) };
+        Assert.Contains("Client certificate", new ClusterSetup(profile).Validate().AuthStatus);
+        Assert.Throws<InvalidDataException>(() => new ClusterSetup(profile with { Key = Enc(unrelated.ExportPkcs8PrivateKeyPem()) }).Validate());
+        Assert.Throws<InvalidDataException>(() => new ClusterSetup(profile with { Oidc = new ClusterOidc("https://auth.example.invalid", "desktop", "openid") }).Validate());
     }
 
     [Fact]
@@ -139,6 +183,7 @@ public sealed class ClusterSetupTests
         var oidc = new ClusterOidc("https://auth.example.invalid", "client", "openid offline_access");
         var request = new ClusterSetup(Sample with { Token = null, Oidc = oidc });
         foreach (var bad in new[] { oidc with { Issuer = "http://auth.example.invalid" }, oidc with { ClientId = "" },
+            oidc with { ClientId = "invalid\n" }, oidc with { Scopes = "openid\n" }, oidc with { Scopes = " " },
             oidc with { Issuer = "https://user@auth.example.invalid" }, oidc with { Scopes = "email" }, oidc with { Refresh = "bad" } })
             Assert.Throws<InvalidDataException>(() => new ClusterSetup(request.Context with { Oidc = bad }).Validate());
         int logins = 0;
@@ -182,6 +227,13 @@ public sealed class ClusterSetupTests
         using var client = new HttpClient(new SocketsHttpHandler { UseProxy = false });
         using var invalid = await client.GetAsync(new Uri(redirect, "/wrong"), timeout.Token);
         Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        using var wrongMethod = await client.PostAsync(new Uri(redirect, "?code=fixture"), null, timeout.Token);
+        Assert.Equal(HttpStatusCode.BadRequest, wrongMethod.StatusCode);
+        using var wrongHost = new HttpRequestMessage(HttpMethod.Get, new Uri(redirect, "?code=fixture"));
+        wrongHost.Headers.Host = "unrelated.invalid";
+        using var rejected = await client.SendAsync(wrongHost, timeout.Token);
+        Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+        Assert.False(received.IsCompleted);
         using var valid = await client.GetAsync(new Uri(redirect, "?code=fixture"), timeout.Token);
         Assert.Equal(HttpStatusCode.OK, valid.StatusCode);
         Assert.Equal(redirect.AbsoluteUri + "?code=fixture", await received);

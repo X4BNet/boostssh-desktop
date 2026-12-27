@@ -44,6 +44,43 @@ public sealed class ClusterChangesTests
     }
 
     [Fact]
+    public void DebugSelectionAvoidsInjectedSidecarsAndRefusesAmbiguousOrReplacedContainers()
+    {
+        var request = new JsonObject { ["namespace"] = "default", ["node"] = "worker" };
+        var node = JsonNode.Parse("""
+            {"metadata":{"namespace":"default","name":"diagnostic","uid":"x",
+              "labels":{"app.kubernetes.io/managed-by":"boostssh"}},
+             "spec":{"nodeName":"worker","containers":[{"name":"debugger"},{"name":"sidecar"}],
+               "initContainers":[{"name":"init"}]}}
+            """)!.AsObject();
+        Assert.Equal("debugger", ClusterChanges.DebugContainer(request, Resource, node)!.Name);
+        node["spec"]!["nodeName"] = "replacement";
+        Assert.Null(ClusterChanges.DebugContainer(request, Resource, node));
+        node["metadata"]!["labels"] = null;
+        Assert.Null(ClusterChanges.DebugContainer(request, Resource, node));
+        request.Remove("node");
+        request["uid"] = "id";
+        request["pod"] = "demo";
+        var before = Resource;
+        before["spec"]!["ephemeralContainers"] = new JsonArray(new JsonObject { ["name"] = "boostssh-debug-123" });
+        var after = before.Copy();
+        Assert.Null(ClusterChanges.DebugContainer(request, Resource, Resource));
+        Assert.Null(ClusterChanges.DebugContainer(request, before, after));
+        var added = after["spec"]!["ephemeralContainers"]!.AsArray();
+        added.Add(new JsonObject { ["name"] = "boostssh-debug-456" });
+        added.Add(new JsonObject { ["name"] = "unrelated" });
+        Assert.Equal("boostssh-debug-456", ClusterChanges.DebugContainer(request, before, after)!.Name);
+        added.Add(new JsonObject { ["name"] = "boostssh-debug-789" });
+        Assert.Null(ClusterChanges.DebugContainer(request, before, after));
+        foreach (var field in new[] { "namespace", "name", "uid" })
+        {
+            var changed = after.Copy();
+            changed["metadata"]![field] = "different";
+            Assert.Null(ClusterChanges.DebugContainer(request, before, changed));
+        }
+    }
+
+    [Fact]
     public void RolloutsWaitForObservedGenerationAndNewReadyReplicas()
     {
         var item = Resource;
@@ -81,6 +118,36 @@ public sealed class ClusterChangesTests
         Assert.Throws<InvalidDataException>(() => ClusterChanges.UpdateContainer(resource, "app", "after", "[]", "[]", "[]"));
         resource["kind"] = "Pod";
         Assert.Null(ClusterChanges.Template(resource));
+    }
+
+    [Fact]
+    public void CronJobAndNodeActionsAreBasedOnTheLiveStateAndCurrentTemplate()
+    {
+        var job = Resource;
+        var target = Target;
+        job["kind"] = "CronJob";
+        job["spec"] = JsonNode.Parse("""
+            {"suspend":true,"jobTemplate":{"spec":{"template":{"spec":{"containers":[{"name":"task","image":"v1"}]}}}}}
+            """);
+        target["group"] = "batch";
+        target["resource"] = "cronjobs";
+        Assert.Contains(ClusterChanges.Actions(target, job), a => a.Command == "unsuspend");
+        var draft = ClusterChanges.UpdateContainer(job, "task", "v2", """["--audit"]""", "", "");
+        Assert.Equal("v2", ClusterChanges.Template(draft)!["containers"]![0].Str("image"));
+        Assert.Equal("v1", ClusterChanges.Template(job)!["containers"]![0].Str("image"));
+        var node = ClusterChanges.Template(job);
+        while (node?.Parent is JsonObject parent)
+        {
+            parent.Remove(node.GetPropertyName());
+            Assert.Null(ClusterChanges.Template(job));
+            node = parent;
+        }
+        target["group"] = "";
+        target["resource"] = "nodes";
+        job["spec"] = new JsonObject { ["unschedulable"] = true };
+        Assert.Contains(ClusterChanges.Actions(target, job), a => a.Command == "uncordon");
+        job.Remove("spec");
+        Assert.Contains(ClusterChanges.Actions(target, job), a => a.Command == "cordon");
     }
 
     [Fact]
@@ -155,6 +222,55 @@ public sealed class ClusterChangesTests
             var error = Assert.Throws<InvalidDataException>(() => ClusterChanges.Review("apply", draft, new JsonArray(row)));
             Assert.DoesNotContain("private", error.Message);
         }
+    }
+
+    [Fact]
+    public void FailedOrAmbiguousPreviewsCannotTurnIntoCommits()
+    {
+        var draft = new JsonObject { ["dryRun"] = true, ["uid"] = "id" };
+        void Reject(JsonNode? row) =>
+            Assert.Throws<InvalidDataException>(() => ClusterChanges.Review("apply", draft, new JsonArray(row)));
+        Reject(null);
+        foreach (var field in new[] { "reference", "target", "object", "name" })
+        {
+            var row = Preview();
+            row.Remove(field);
+            Reject(row);
+        }
+        foreach (var field in new[] { "name", "uid" })
+        {
+            var row = Preview();
+            row["reference"]![field] = "other";
+            Reject(row);
+        }
+        Assert.Throws<InvalidDataException>(() => ClusterChanges.Review("other", draft, new JsonArray(Preview())));
+        Assert.Throws<InvalidDataException>(() => ClusterChanges.Review("edit", draft, new JsonArray(Preview(), Preview())));
+        var missing = Preview();
+        missing.Remove("before");
+        Assert.Throws<InvalidDataException>(() => ClusterChanges.Review("edit", draft, new JsonArray(missing)));
+        Assert.Throws<InvalidDataException>(() => ClusterChanges.Review("edit", new JsonObject(), new JsonArray(Preview())));
+        draft["dryRun"] = false;
+        Assert.Throws<InvalidDataException>(() => ClusterChanges.Review("apply", draft, new JsonArray(Preview())));
+    }
+
+    [Fact]
+    public void ReviewExplainsRemovedFieldsAndArrayChangesWithoutExposingOldSecrets()
+    {
+        var draft = new JsonObject { ["dryRun"] = true };
+        var row = Preview();
+        row["before"]!["items"] = JsonNode.Parse("""[1,2,{"kind":"Secret","data":{"token":"never-visible"}},3]""");
+        row["object"]!["items"] = JsonNode.Parse("""[1,4]""");
+        row["before"]!["metadata"]!["managedFields"] = "never-visible";
+        row["before"]!["spec"]!["removed"] = new JsonObject { ["old"] = "value", ["empty"] = null };
+        var review = ClusterChanges.Review("apply", draft, new JsonArray(row));
+        Assert.DoesNotContain("never-visible", review.Summary);
+        Assert.Contains("items[1]", review.Summary);
+        Assert.Contains("items[3]", review.Summary);
+        Assert.Contains("spec.removed.old", review.Summary);
+        Assert.DoesNotContain("spec.removed.empty", review.Summary);
+        var oversized = Preview();
+        oversized["object"]!["payload"] = new string('x', 100_000);
+        Assert.Throws<InvalidDataException>(() => ClusterChanges.Review("apply", draft, new JsonArray(oversized)));
     }
 
     [Fact]

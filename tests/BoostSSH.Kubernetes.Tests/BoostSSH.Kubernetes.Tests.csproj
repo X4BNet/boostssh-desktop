@@ -3,9 +3,11 @@
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
     <OutputType>Exe</OutputType>
+    <DefaultItemExcludes>$(DefaultItemExcludes);EngineFixture/**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/BoostSSH.Kubernetes/BoostSSH.Kubernetes.csproj" />
+    <ProjectReference Include="EngineFixture/EngineFixture.csproj" />
     <PackageReference Include="Avalonia.Headless.XUnit" Version="12.2.2" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />

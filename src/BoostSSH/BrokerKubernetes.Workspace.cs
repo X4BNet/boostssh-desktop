@@ -165,8 +165,11 @@ internal sealed partial class CredentialBroker
             return new WorkspaceFrame("ok");
         }
         if (message.Operation == "preferences")
-            return new WorkspaceFrame("result", kubeProfiles!.Preferences(session.ProfileId,
-                message.Args["save"]?.AsObject()));
+        {
+            var view = workspaceViews[message.Session];
+            return new WorkspaceFrame("result", kubeProfiles!.WorkspaceSettings(session.ProfileId,
+                view.Profile.Context, view.Server, message.Args));
+        }
         if (session.RouteId != null && !KubernetesRoutes().Any(r => r.Id == session.RouteId))
         {
             CloseWorkspaces(session.ProfileId);

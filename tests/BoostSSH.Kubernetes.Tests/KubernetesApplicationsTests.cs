@@ -80,10 +80,33 @@ public sealed class KubernetesApplicationsTests
         Assert.Throws<InvalidDataException>(() => ReviewedChart(request, preview, null));
         request["dryRun"] = true;
         Assert.Null(ReviewedChart(request, preview, null)["expectedRelease"]);
+        Assert.Throws<InvalidDataException>(() => ReviewedChart(request, preview, Release()));
+        request["dryRun"] = false;
+        Assert.Throws<InvalidDataException>(() => ReviewedChart(request, preview, null));
+        request["dryRun"] = true;
         preview["chartDigest"] = "invalid";
         Assert.Throws<InvalidDataException>(() => ReviewedChart(request, preview, null));
         preview["chartDigest"] = new string('z', 64);
         Assert.Throws<InvalidDataException>(() => ReviewedChart(request, preview, null));
+    }
+
+    [Fact]
+    public void RevisionAndStorageIdentityCannotBeSubstituted()
+    {
+        var original = Release();
+        original["version"] = "unavailable";
+        Assert.Throws<InvalidDataException>(() => Change(original, "uninstall"));
+        original["version"] = 0;
+        Assert.Throws<InvalidDataException>(() => Change(original, "uninstall"));
+        original["version"] = 3;
+        original["reviewedRelease"] = null;
+        Assert.Throws<InvalidDataException>(() => Change(original, "uninstall"));
+        original = Release();
+        original["name"] = "sibling";
+        var frozen = Helm("upgrade", "atlas", "widget");
+        frozen["dryRun"] = true;
+        var preview = new JsonObject { ["chartDigest"] = new string('a', 64) };
+        Assert.Contains("Refresh", Assert.Throws<InvalidDataException>(() => ReviewedChart(frozen, preview, original)).Message);
     }
 
     [Theory]
@@ -120,6 +143,22 @@ public sealed class KubernetesApplicationsTests
         Assert.Equal("No rendered resource changes.", Changes(before, before, "atlas"));
         after.Add(Doc("Secret", "a", "duplicate"));
         Assert.Throws<InvalidDataException>(() => Changes(before, after, "atlas"));
+    }
+
+    [Fact]
+    public void GroupedResourcesRetainExplicitNamespaceAndOverlongReviewsStop()
+    {
+        var rendered = new JsonArray();
+        for (var i = 0; i < 2000; i++)
+        {
+            rendered.Add(new JsonObject
+            {
+                ["apiVersion"] = "apps/v1", ["kind"] = "Deployment",
+                ["metadata"] = new JsonObject { ["name"] = $"widget-{i}", ["namespace"] = "target" }
+            });
+            if (i == 0) Assert.Contains("apps / Deployment / target / widget-0", Changes([], rendered, "default"));
+        }
+        Assert.Throws<InvalidDataException>(() => Changes([], rendered, "default"));
     }
 
     [Fact]
@@ -160,5 +199,20 @@ public sealed class KubernetesApplicationsTests
         Assert.Throws<InvalidDataException>(() => GitChange(target, "sync"));
         target["uid"] = "";
         Assert.Throws<InvalidDataException>(() => GitChange(target, "suspend"));
+    }
+
+    [Theory]
+    [InlineData("helm.toolkit.fluxcd.io", "helmreleases")]
+    [InlineData("kustomize.toolkit.fluxcd.io", "kustomizations")]
+    [InlineData("source.toolkit.fluxcd.io", "buckets")]
+    [InlineData("source.toolkit.fluxcd.io", "ocirepositories")]
+    public void FluxOnlyOperatesOnVersionedResourcesOfTheExpectedKind(string group, string resource)
+    {
+        var target = new JsonObject { ["group"] = group, ["resource"] = resource, ["uid"] = "a" };
+        Assert.Throws<InvalidDataException>(() => GitChange(target, "reconcile"));
+        target["resourceVersion"] = "7";
+        Assert.Equal("7", GitChange(target, "reconcile").Str("resourceVersion"));
+        target["resource"] = "unknown";
+        Assert.Throws<InvalidDataException>(() => GitChange(target, "reconcile"));
     }
 }

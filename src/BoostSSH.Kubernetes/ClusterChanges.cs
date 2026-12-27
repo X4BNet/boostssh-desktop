@@ -7,6 +7,31 @@ internal sealed record ChangeReview(JsonObject Request, string Summary, string N
 
 internal static class ClusterChanges
 {
+    // Admission controllers may add sidecars or init containers to the result.
+    // Attach only to the named diagnostic container created by the shared engine.
+    internal static PodContainer? DebugContainer(JsonObject request, JsonObject before, JsonObject result)
+    {
+        var metadata = result["metadata"];
+        if (metadata.Str("namespace") != request.Str("namespace")) return null;
+        string name;
+        if (request.Str("node") != "")
+        {
+            if (metadata?["labels"].Str("app.kubernetes.io/managed-by") != "boostssh" ||
+                result["spec"].Str("nodeName") != request.Str("node")) return null;
+            name = "debugger";
+        }
+        else
+        {
+            if (metadata.Str("uid") != request.Str("uid") || metadata.Str("name") != request.Str("pod")) return null;
+            var existing = before["spec"]?["ephemeralContainers"].Items().Select(c => c.Str("name")).ToHashSet() ?? [];
+            var added = result["spec"]?["ephemeralContainers"].Items().Select(c => c.Str("name"))
+                .Where(n => n.StartsWith("boostssh-debug-", StringComparison.Ordinal) && !existing.Contains(n)).Take(2).ToArray();
+            if (added is not { Length: 1 }) return null;
+            name = added[0];
+        }
+        return PodContainer.From(result).FirstOrDefault(c => c.Name == name);
+    }
+
     internal static (string Text, bool Complete) Rollout(JsonNode item)
     {
         static long Number(JsonNode? node, string name, long fallback = 0) =>

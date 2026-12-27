@@ -3,7 +3,6 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Media;
-using Avalonia.Platform.Storage;
 using System.Text;
 using System.Text.Json.Nodes;
 
@@ -141,15 +140,14 @@ internal sealed partial class KubeWorkspaceWindow
         save.Classes.Add("accent");
         var upload = OperationButton("Upload…", async ct =>
         {
-            var picks = await tool.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "Upload a file", AllowMultiple = false });
-            using var file = picks.FirstOrDefault();
+            using var file = await PickWorkspaceFile(tool, "Upload a file", null);
             if (file == null) return;
             string target = ContainerPath(directory, file.Name);
             if (!await Review("Upload file?", $"{container}\n{target}\nAn existing file at this path will be replaced.")) return;
             await container.Check(client, ct);
             var args = container.Args();
             args["path"] = target;
-            await using var local = await file.OpenReadAsync();
+            await using var local = await file.Read();
             await using var stream = client.Start("upload", args);
             await Record("Upload", container.ToString(), "Started");
             await ContainerTransfer.Send(stream, local, Progress, ct);
@@ -160,12 +158,9 @@ internal sealed partial class KubeWorkspaceWindow
         var download = OperationButton("Download…", async ct =>
         {
             var entry = Selected(true);
-            using var file = await tool.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
-            {
-                Title = "Download a file", SuggestedFileName = Path.GetFileName(entry.Name), ShowOverwritePrompt = true
-            });
+            using var file = await PickWorkspaceFile(tool, "Download a file", Path.GetFileName(entry.Name));
             if (file == null) return;
-            if (file.TryGetLocalPath() is not { } local) throw new InvalidDataException("Select a local destination.");
+            if (file.Path is not { } local) throw new InvalidDataException("Select a local destination.");
             bool overwrite = File.Exists(local);
             await container.Check(client, ct);
             var args = container.Args();

@@ -138,13 +138,16 @@ internal sealed partial class KubeWorkspaceWindow : Window
         button.Click += async (_, _) =>
         {
             if (!button.IsEnabled) return;
+            // Navigation can remove this button before discovery or the next
+            // API call fails. Keep the originating window for error reporting.
+            var origin = TopLevel.GetTopLevel(button);
             button.IsEnabled = false;
             try { await run(); }
             catch (OperationCanceledException) { }
             catch (Exception ex)
             {
-                if (TopLevel.GetTopLevel(button) is KubeWorkspaceWindow owner) owner.Status(Failure(ex), true);
-                else if (TopLevel.GetTopLevel(button) is Window dialog)
+                if (origin is KubeWorkspaceWindow { IsVisible: true } owner) owner.Status(Failure(ex), true);
+                else if (origin is Window { IsVisible: true } dialog)
                     await Alert(dialog, "Kubernetes", Failure(ex), false);
             }
             finally { button.IsEnabled = true; }
@@ -251,6 +254,8 @@ internal sealed partial class KubeWorkspaceWindow : Window
     private Control History()
     {
         var panel = new StackPanel { Spacing = 10 };
+        WorkspaceCopies(panel);
+        SavedViews(panel);
         foreach (var (key, label) in new[] { ("bookmarks", "Bookmarks"), ("recent", "Recent resources") })
         {
             panel.Children.Add(Heading(label));
@@ -350,11 +355,11 @@ internal sealed partial class KubeWorkspaceWindow : Window
             var rows = new StackPanel { Spacing = 10 };
             foreach (var series in result?["data"]?["result"].Items().Take(100) ?? [])
             {
-                rows.Children.Add(new TextBlock { Text = series.Str("metric"), TextWrapping = TextWrapping.Wrap });
                 var points = series["values"].Items().OfType<JsonArray>().Where(a => a.Count == 2).Select(a =>
                     double.TryParse(a[1]?.ToString(), System.Globalization.CultureInfo.InvariantCulture, out var x) ? x : double.NaN)
                     .Where(double.IsFinite).ToArray();
                 if (points.Length == 0) continue;
+                rows.Children.Add(new TextBlock { Text = series.Str("metric"), TextWrapping = TextWrapping.Wrap });
                 double lo = points.Min(), hi = points.Max();
                 var plot = new Avalonia.Controls.Shapes.Polyline { Height = 88, Width = 600, HorizontalAlignment = HorizontalAlignment.Left,
                     StrokeThickness = 2, Stroke = Brushes.SteelBlue, Points = points.Select((x,i) =>

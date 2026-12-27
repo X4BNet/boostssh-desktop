@@ -7,6 +7,18 @@ namespace BoostSSH.Tests;
 
 public sealed class BrokerKubernetesTests
 {
+    internal static string PackagedEngine()
+    {
+        var repo = new DirectoryInfo(AppContext.BaseDirectory);
+        while (repo != null && !File.Exists(Path.Combine(repo.FullName, "BoostSSH.sln"))) repo = repo.Parent;
+        var engine = Environment.GetEnvironmentVariable("BOOSTSSH_TEST_KUBE_HOST") ??
+            Path.Combine(repo?.FullName ?? AppContext.BaseDirectory, "artifacts/kubernetes",
+                System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier,
+                "boostssh-kube-engine-1.37" + (OperatingSystem.IsWindows() ? ".exe" : ""));
+        Assert.SkipUnless(File.Exists(engine), "Publish the Kubernetes engine to exercise the workspace broker.");
+        return engine;
+    }
+
     private static QueryProgress Progress(Action<string>? report = null) =>
         new(report ?? (_ => { }));
 
@@ -60,6 +72,41 @@ public sealed class BrokerKubernetesTests
     }
 
     [Fact]
+    public void BrokerManagesLocalProtectionAndClearsAllProfileInputs()
+    {
+        using var f = new Fixture((_, _, _, _, _) => throw new Exception());
+        var setup = new ClusterSetup(new ClusterContext("demo", "dev", "https://cluster.example", null,
+            "synthetic-private", null, null));
+        var request = JsonSerializer.SerializeToUtf8Bytes(setup);
+        var view = f.Window.Create(request);
+        Assert.All(request, b => Assert.Equal(0, b));
+        Assert.DoesNotContain("synthetic-private", JsonSerializer.Serialize(view));
+        var invalid = JsonSerializer.SerializeToUtf8Bytes(setup with { Replace = Guid.NewGuid() });
+        Assert.Throws<InvalidDataException>(() => f.Window.Create(invalid));
+        Assert.All(invalid, b => Assert.Equal(0, b));
+        var next = f.Window.Create(JsonSerializer.SerializeToUtf8Bytes(setup with { Replace = view.Id, Generation = view.Generation }));
+        Assert.NotEqual(view.Generation, next.Generation);
+        var phrase = "synthetic sample phrase"u8.ToArray();
+        Assert.Throws<InvalidDataException>(() => f.Window.Protect(next.Id, view.Generation, phrase));
+        Assert.All(phrase, b => Assert.Equal(0, b));
+        var correct = "synthetic sample phrase"u8.ToArray();
+        f.Window.Protect(next.Id, next.Generation, correct);
+        Assert.All(correct, b => Assert.Equal(0, b));
+        f.Window.Close();
+        Assert.True(Assert.Single(f.Window.List()).Locked);
+        var wrong = "different phrase"u8.ToArray();
+        Assert.Throws<InvalidDataException>(() => f.Window.Unlock(next.Id, wrong));
+        Assert.All(wrong, b => Assert.Equal(0, b));
+        var unlock = "synthetic sample phrase"u8.ToArray();
+        var active = f.Window.Unlock(next.Id, unlock);
+        Assert.False(active.Locked);
+        Assert.All(unlock, b => Assert.Equal(0, b));
+        f.Window.Protect(active.Id, active.Generation, []);
+        f.Window.Close();
+        Assert.False(Assert.Single(f.Window.List()).Locked);
+    }
+
+    [Fact]
     public async Task WorkspaceSessionChecksClientBeforeIssuingPrivateHandle()
     {
         using var f = new Fixture((_, _, _, _, _) => throw new Exception(), "unused",
@@ -73,12 +120,7 @@ public sealed class BrokerKubernetesTests
     [Fact]
     public async Task WorkspaceBrokerOwnsEngineRevokesHandleOnProfileRemovalAndRejectsControlInjection()
     {
-        var repo = new DirectoryInfo(AppContext.BaseDirectory);
-        while (repo != null && !File.Exists(Path.Combine(repo.FullName, "BoostSSH.sln"))) repo = repo.Parent;
-        var engine = Environment.GetEnvironmentVariable("BOOSTSSH_TEST_KUBE_HOST") ?? Path.Combine(repo!.FullName,
-            "artifacts/kubernetes", System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier,
-            "boostssh-kube-engine-1.37" + (OperatingSystem.IsWindows() ? ".exe" : ""));
-        Assert.SkipUnless(File.Exists(engine), "Publish the Kubernetes engine to exercise the workspace broker.");
+        var engine = PackagedEngine();
         using var f = new Fixture((_, _, _, _, _) => throw new Exception(), engine);
         const string yaml = """
             clusters:

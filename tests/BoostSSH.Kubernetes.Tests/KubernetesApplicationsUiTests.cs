@@ -20,6 +20,7 @@ public sealed class KubernetesApplicationsUiTests
         internal JsonObject Saved = new();
         internal JsonObject? Controller;
         internal bool FailSave, NoDetails, NoReleases, FailWrite, Stale, MissingManifest, MissingPreview;
+        internal bool Sparse, ChangedIdentity;
         internal string Charts = """{"packages":[]}""";
         internal string? SearchUrl;
         internal byte[]? Archive;
@@ -61,6 +62,7 @@ public sealed class KubernetesApplicationsUiTests
                 {
                     "list" when NoReleases => new JsonArray(),
                     "list" or "history" => new JsonArray(Release()),
+                    "get" when Sparse => JsonNode.Parse("""{"name":"widget","namespace":"atlas","version":3}""")!,
                     "get" => Release(),
                     _ => new JsonObject
                     {
@@ -68,6 +70,8 @@ public sealed class KubernetesApplicationsUiTests
                         ["reviewedRelease"] = Release()["reviewedRelease"]!.DeepClone(), ["manifest"] = "demo"
                     }
                 };
+                if (request.Str("action") == "get" && ChangedIdentity)
+                    result["reviewedRelease"]!["uid"] = "new";
             }
             if (Controller != null)
             {
@@ -91,6 +95,7 @@ public sealed class KubernetesApplicationsUiTests
                     case "operation": Requests.Add(message.Args.Copy()); break;
                 }
             }
+            if (message.Operation == "format" && Sparse) return Task.FromResult(new WorkspaceFrame("result"));
             if (message.Operation == "format") result = "masked";
             if (message.Operation == "validate" && MissingManifest) return Task.FromResult(new WorkspaceFrame("result"));
             if (message.Operation == "validate")
@@ -132,6 +137,16 @@ public sealed class KubernetesApplicationsUiTests
         }
 
         internal string Dialog() => window.OwnedWindows.Last().GetVisualDescendants().OfType<TextBox>().First().Text!;
+        internal string DetailError() => window.OwnedWindows.Last().OwnedWindows.Last()
+            .GetVisualDescendants().OfType<TextBox>().First().Text!;
+        internal bool DetailsContain(string text) => window.OwnedWindows.Last()
+            .GetVisualDescendants().OfType<TextBlock>().Any(c => c.Text == text);
+        internal void AllNamespaces()
+        {
+            window.GetVisualDescendants().OfType<ComboBox>().Single(
+                c => c.Items.Contains("All namespaces")).SelectedIndex = 0;
+            Pump();
+        }
         internal string Status => window.GetVisualDescendants().OfType<TextBlock>()
             .Single(x => AutomationProperties.GetAutomationId(x) == "Workspace.State").Text!;
         internal int Dialogs => window.OwnedWindows.Count;
@@ -164,6 +179,51 @@ public sealed class KubernetesApplicationsUiTests
             window.Close();
             Pump();
         }
+    }
+
+    [AvaloniaFact]
+    public void SparseReleasesRemainReadableAndCannotBeChangedWithoutReview()
+    {
+        using var f = new Fixture { Sparse = true };
+        f.OpenRelease();
+        f.Click("Values…");
+        f.Click("Confirm");
+        Assert.Equal("{}", f.Field("Release details").Text);
+        f.Click("Manifests");
+        Assert.Empty(f.Field("Release details").Text!);
+        f.Click("Uninstall…");
+        Assert.Contains("Refresh", f.Status);
+        Assert.DoesNotContain(f.Helm, r => r.Str("action") == "uninstall");
+        f.Click("Upgrade…");
+        f.Click("Confirm");
+        Assert.Empty(f.Field("Chart").Text!);
+        Assert.Equal("{}", f.Field("Values YAML").Text);
+        f.Click("Save draft");
+        f.Click("Cancel");
+        f.Click("Open draft…");
+        f.Click("Confirm");
+        Assert.Contains("release changed", f.Status);
+    }
+
+    [AvaloniaFact]
+    public void FirstFailedDraftSaveDoesNotCreateAPhantomDraft()
+    {
+        using var f = new Fixture();
+        f.AllNamespaces();
+        f.Click("Install chart…");
+        Assert.Equal("default", f.Field("Release namespace").Text);
+        f.Field("Values YAML").Text = new string('d', 512 * 1024);
+        f.Click("Save draft");
+        Assert.Contains("too large", f.Status);
+        Assert.Null(f.Saved["helmDraft"]);
+        f.Field("Values YAML").Text = "{}";
+        f.FailSave = true;
+        f.Click("Save draft");
+        Assert.Contains("could not save", f.Status);
+        f.FailSave = false;
+        f.Click("Save draft");
+        Assert.Equal(0, f.Dialogs);
+        Assert.Equal("default", f.Saved["helmDraft"].Str("namespace"));
     }
 
     [AvaloniaFact]
@@ -267,6 +327,9 @@ public sealed class KubernetesApplicationsUiTests
         f.Click("Preview changes…");
         Assert.Contains("Reselect", f.Status);
         Assert.Empty(f.Helm);
+        f.Click("Save draft");
+        f.Click("Confirm");
+        Assert.Equal("demo.tgz", f.Saved["helmDraft"].Str("archiveName"));
         f.Click("Use repository");
         Assert.True(f.Field("Chart").IsEnabled);
         f.Click("Choose local archive…");
@@ -301,6 +364,11 @@ public sealed class KubernetesApplicationsUiTests
         Assert.True(string.IsNullOrEmpty(f.Field("Repository password or token").Text));
         f.Charts = "{}";
         f.Click("Find on Artifact Hub");
+        f.Charts = "null";
+        f.Click("Find on Artifact Hub");
+        f.Field("Search Artifact Hub").Text = new string('a', 201);
+        f.Click("Find on Artifact Hub");
+        Assert.Contains("Enter a chart name", f.Status);
         Assert.Empty(f.Helm);
     }
 
@@ -383,6 +451,39 @@ public sealed class KubernetesApplicationsUiTests
         f.Click("Open draft…");
         f.Click("Confirm");
         Assert.Contains("release changed", f.Status);
+        f.NoDetails = false;
+        f.ChangedIdentity = true;
+        f.Click("Open draft…");
+        f.Click("Confirm");
+        Assert.Contains("release changed", f.Status);
+    }
+
+    [AvaloniaFact]
+    public void UnavailableInventoryAndEmptyHistoryAreExplained()
+    {
+        using var f = new Fixture();
+        f.OpenController("Application", JsonNode.Parse("""
+            {"resources":[{"name":"unknown","kind":"Uninstalled","namespace":"atlas"}]}
+            """)!.AsObject());
+        f.Click("Deployment history");
+        Assert.True(f.DetailsContain("No deployment history reported by Argo CD."));
+        f.Click("Resource inventory");
+        f.Click("Uninstalled   atlas / unknown");
+        Assert.Contains("API is not available", f.DetailError());
+        Assert.Empty(f.Requests);
+    }
+
+    [AvaloniaFact]
+    public void FluxInventoryWithNoExplicitNamespaceCanOpenTheChild()
+    {
+        using var f = new Fixture();
+        f.OpenController("Kustomization", JsonNode.Parse("""
+            {"inventory":{"entries":[{"id":"_public__Service","v":"v1"}]}}
+            """)!.AsObject());
+        f.Click("Resource inventory");
+        f.Click("Service    / public");
+        Assert.Equal(2, f.Dialogs);
+        Assert.Empty(f.Requests);
     }
 
     [AvaloniaFact]

@@ -15,7 +15,7 @@ using Xunit;
 namespace BoostSSH.Kubernetes.Tests;
 
 /// <summary>Exercise real owned windows over a controllable in-memory workspace channel.</summary>
-public sealed class PodToolPanelTests
+public sealed partial class PodToolPanelTests
 {
     private sealed class Host : IKubeProfiles, IDisposable
     {
@@ -31,10 +31,15 @@ public sealed class PodToolPanelTests
         internal Func<WorkspaceMessage, WorkspaceFrame?>? Reply;
         internal JsonObject Saved = new();
 
-        internal Host()
+        internal Host(Files? storage = null, LiveClusterStream[]? resumed = null, JsonObject? preferences = null)
         {
+            if (preferences != null) Saved = preferences;
+            foreach (var stream in resumed ?? []) streams.Add(stream.Id, Channel.CreateUnbounded<WorkspaceFrame>());
             Window = new KubeWorkspaceWindow(new(this, Guid.NewGuid()),
-                new(Guid.NewGuid(), "sample", "local", "demo", "Auto"), "https://example.invalid", "Direct");
+                new(Guid.NewGuid(), "sample", "local", "demo", "Auto"), "https://example.invalid", "Direct", resumed)
+            {
+                PickWorkspaceFile = storage == null ? KubeWorkspaceWindow.PickLocalFile : storage.Select
+            };
             Window.Show();
             Pump();
         }
@@ -54,7 +59,7 @@ public sealed class PodToolPanelTests
             if (Reply?.Invoke(message) is { } reply) return Task.FromResult(reply);
             switch (message.Operation)
             {
-                case "exec": case "logs": case "forward":
+                case "exec": case "logs": case "forward": case "upload": case "download":
                     streams.Add(message.Request, Channel.CreateUnbounded<WorkspaceFrame>());
                     return Task.FromResult(new WorkspaceFrame("open", Port: 12345));
                 case "next": return streams[message.Request].Reader.ReadAsync(token).AsTask();

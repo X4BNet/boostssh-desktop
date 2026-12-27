@@ -6,11 +6,37 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using LocalFile = BoostSSH.Kubernetes.KubeWorkspaceWindow.LocalFile;
 
 namespace BoostSSH.Kubernetes;
 
 public sealed partial class KubernetesWindow
 {
+    internal Func<Window, string, string?, Task<LocalFile?>> PickImportFile { get; init; } = KubeWorkspaceWindow.PickLocalFile;
+    internal Func<Window, Task<IAsyncEnumerable<LocalFile>?>> PickImportFolder { get; init; } = ChooseFolder;
+
+    private static async Task<IAsyncEnumerable<LocalFile>?> ChooseFolder(Window owner)
+    {
+        var selection = await owner.StorageProvider.OpenFolderPickerAsync(new()
+        {
+            Title = "Choose a kubeconfig folder", AllowMultiple = false
+        });
+        return selection.Count == 0 ? null : Enumerate(selection[0]);
+
+        static async IAsyncEnumerable<LocalFile> Enumerate(IStorageFolder directory)
+        {
+            using (directory)
+            {
+                await foreach (var entry in directory.GetItemsAsync())
+                {
+                    if (entry is IStorageFile file)
+                        yield return new(file.Name, null, file.OpenReadAsync, file.OpenWriteAsync, file);
+                    else entry.Dispose();
+                }
+            }
+        }
+    }
+
     private static TextBox SecretField(string id, string title)
     {
         var value = Field(id, title, "");
@@ -254,13 +280,9 @@ public sealed partial class KubernetesWindow
         {
             try
             {
-                var selected = await dialog.StorageProvider.OpenFilePickerAsync(new()
-                {
-                    Title = "Choose a kubeconfig", AllowMultiple = false
-                });
-                if (selected.Count == 0) return;
-                using var chosen = selected[0];
-                await using var file = await chosen.OpenReadAsync();
+                using var chosen = await PickImportFile(dialog, "Choose a kubeconfig", null);
+                if (chosen == null) return;
+                await using var file = await chosen.Read();
                 paste.Text = "";
                 Preview(await ReadText(file));
             }
@@ -268,18 +290,14 @@ public sealed partial class KubernetesWindow
         };
         folder.Click += async (_, _) =>
         {
-            var files = new List<IStorageFile>();
+            var files = new List<LocalFile>();
             try
             {
-                var selection = await dialog.StorageProvider.OpenFolderPickerAsync(new()
+                var selection = await PickImportFolder(dialog);
+                if (selection == null) return;
+                await foreach (var entry in selection)
                 {
-                    Title = "Choose a kubeconfig folder", AllowMultiple = false
-                });
-                if (selection.Count == 0) return;
-                using var directory = selection[0];
-                await foreach (var entry in directory.GetItemsAsync())
-                {
-                    if (entry is IStorageFile file && ConfigName(file.Name)) files.Add(file);
+                    if (ConfigName(entry.Name)) files.Add(entry);
                     else entry.Dispose();
                     if (files.Count >= 500) break;
                 }
@@ -292,7 +310,7 @@ public sealed partial class KubernetesWindow
                 open.Click += (_, _) => choice.Close(list.SelectedIndex + 1);
                 var index = await choice.ShowDialog<int>(dialog);
                 if (index == 0) return;
-                await using var input = await files[index - 1].OpenReadAsync();
+                await using var input = await files[index - 1].Read();
                 paste.Text = "";
                 Preview(await ReadText(input));
             }
@@ -349,12 +367,12 @@ public sealed partial class KubernetesWindow
     internal static bool ConfigName(string name) => name.ToLowerInvariant() is "config" or "kubeconfig" ||
         Path.GetExtension(name).ToLowerInvariant() is ".kubeconfig" or ".yaml" or ".yml" or ".json";
 
-    private static async Task<string> ReadText(Stream file)
+    internal static async Task<string> ReadText(Stream file, CancellationToken token = default)
     {
         var bytes = new byte[KubeConfig.MaxBytes + 1];
         try
         {
-            int count = await file.ReadAtLeastAsync(bytes, bytes.Length, false);
+            int count = await file.ReadAtLeastAsync(bytes, bytes.Length, false, token);
             if (count > KubeConfig.MaxBytes) throw new InvalidDataException("Choose a file up to 2 MiB.");
             return new UTF8Encoding(false, true).GetString(bytes, 0, count).TrimStart('\uFEFF');
         }
