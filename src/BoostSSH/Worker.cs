@@ -185,7 +185,6 @@ internal sealed partial class Worker(Link parent, string? profileRoot = null) : 
                 // in-flight paint before sending the last, possibly hidden frame.
                 updates.Writer.TryComplete();
                 await drawing;
-                await parent.Send(new(Op.Info, Details: SnapshotInfo() with { State = "Disconnected" }), ct);
             }
             stop.Cancel();
             await completed;
@@ -343,7 +342,7 @@ internal sealed partial class Worker(Link parent, string? profileRoot = null) : 
             await Task.Delay(12, ct); // No timer remains scheduled while idle.
         }
         // EOF has no future Drawn/Layout message to trigger a deferred paint.
-        if (TakeFrame(final: true) is { } last) await SendFrame(last, ct);
+        if (TakeFrame(final: true) is { } last) await SendFrame(last, ct, final: true);
     }
 
     private TerminalSnapshot? TakeFrame(bool final)
@@ -357,8 +356,9 @@ internal sealed partial class Worker(Link parent, string? profileRoot = null) : 
         }
     }
 
-    private ValueTask SendFrame(TerminalSnapshot frame, CancellationToken ct) =>
-        parent.Send(new(Op.Frame, Data: JsonSerializer.SerializeToUtf8Bytes(frame, WorkerJson.Default.TerminalSnapshot)), ct);
+    private ValueTask SendFrame(TerminalSnapshot frame, CancellationToken ct, bool final = false) =>
+        parent.Send(new(Op.Frame, Data: JsonSerializer.SerializeToUtf8Bytes(frame, WorkerJson.Default.TerminalSnapshot),
+            Details: SnapshotInfo(refreshEncryption: false) with { State = final ? "Disconnected" : "Connected" }), ct);
 
     private async Task<string?> Ask(Packet request, CancellationToken ct)
     {

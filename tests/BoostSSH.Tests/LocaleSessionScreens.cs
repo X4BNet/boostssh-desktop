@@ -26,7 +26,7 @@ public sealed partial class LocaleUiTests
         "connection-progress", "connection-failed", "terminal", "terminal-menu", "tabs",
         "compact-tabs", "all-tabs", "run-snippet", "host-review", "host-change", "password",
         "passphrase", "challenge", "disconnect", "files", "download-error", "upload-confirm",
-        "local-forwards", "forward-error", "capture-viewer", "merge-source", "merge-target", "open-link"
+        "local-forwards", "forward-error", "capture-viewer", "merge-source", "merge-target", "open-link", "session-info"
     ];
 
 
@@ -68,6 +68,19 @@ public sealed partial class LocaleUiTests
         Observe("terminal", window);
         CheckTerminalPeer(first.View, "TEST OUTPUT");
         Assert.Equal(FlowDirection.LeftToRight, SessionControl<TextBlock>(window, "Destination").FlowDirection);
+
+        first.Details = new("ssh", "Connected", 123456789, 987654321,
+            new("mlkem768x25519-sha256", "aes256-gcm@openssh.com", "aes256-gcm@openssh.com",
+                "aead-gcm", "aead-gcm", "SSH-2.0-fixture"));
+        var information = SessionInformation.Show(first);
+        var infoRequest = await desktop.Read(Op.Info);
+        first.Complete(new(Op.Result, first.Id, Request: infoRequest.Request, Details: first.Details));
+        Dispatcher.UIThread.RunJobs();
+        var infoDialog = Assert.Single(window.OwnedWindows);
+        Observe("session-info", infoDialog);
+        Assert.Equal(FlowDirection.LeftToRight, SessionControl<TextBox>(infoDialog, "SessionInfoDetails").FlowDirection);
+        SessionClick(infoDialog, "CloseSessionInfo");
+        await information;
 
         await SessionPrompts(desktop, first);
         await SessionFiles(desktop, first);
