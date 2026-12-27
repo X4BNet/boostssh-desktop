@@ -19,6 +19,42 @@ public sealed class TranscriptApp : Application
 
 public sealed class TranscriptWindowTests
 {
+    [AvaloniaFact]
+    public async Task ClosingLogsWaitsForPendingWorkToReleaseItsResources()
+    {
+        using var folder = new Folder();
+        using var drive = new FakeDrive();
+        using var http = new HttpClient(drive);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var released = new TaskCompletionSource<HttpClient>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var owner = new Window();
+        owner.Show();
+        try
+        {
+            var showing = TranscriptWindow.OpenAsync(owner, folder.Root, () =>
+            {
+                started.TrySetResult();
+                return released.Task;
+            });
+            var logs = Assert.IsType<TranscriptWindow>(Assert.Single(owner.OwnedWindows));
+            await logs.Pending;
+            var restore = logs.GetVisualDescendants().OfType<Button>().Single(button =>
+                AutomationProperties.GetAutomationId(button) == "Transcripts.Restore");
+            restore.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            logs.Close();
+            Assert.False(showing.IsCompleted);
+            released.SetResult(http);
+            await showing.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(logs.Pending.IsCompleted);
+        }
+        finally
+        {
+            released.TrySetResult(http);
+            owner.Close();
+        }
+    }
+
     [AvaloniaTheory]
     [InlineData(0)]
     [InlineData(1)]
