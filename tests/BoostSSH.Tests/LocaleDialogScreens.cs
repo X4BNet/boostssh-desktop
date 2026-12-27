@@ -405,19 +405,18 @@ public sealed partial class LocaleUiTests
     private async Task LogScreens(WindowTests.Desktop desktop)
     {
         var close = TranscriptWindow.OpenAsync(desktop.Main, desktop.Folder, () => throw new InvalidOperationException());
-        var logs = DialogChild(desktop.Main);
-        bool Ready() => DialogControl<Button>(logs, "Transcripts.Apply").IsEffectivelyEnabled;
+        var logs = Assert.IsType<TranscriptWindow>(DialogChild(desktop.Main));
         try
         {
-            await AwaitDialogState(Ready);
+            await logs.WaitForAction();
             Observe("logs/empty", logs);
             DialogControl<CheckBox>(logs, "Transcripts.Enabled").IsChecked = true;
             PressDialog(logs, "Transcripts.Apply");
-            await AwaitDialogState(Ready);
+            await logs.WaitForAction();
             using (var writer = TranscriptWriter.Open(desktop.Folder, "build.example.test", "sam")!)
                 writer.Append("Example transcript\n"u8);
             PressDialog(logs, "Transcripts.Search");
-            await AwaitDialogState(Ready);
+            await logs.WaitForAction();
             Observe("logs/populated", logs);
             CheckTechnical(logs, "Transcripts.Output");
             PressDialog(logs, "Transcripts.Delete");

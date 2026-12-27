@@ -12,6 +12,22 @@ using BoostSSH.Transcripts;
 
 namespace BoostSSH.Tests;
 
+internal static class TranscriptTestActions
+{
+    internal static T FindTranscriptControl<T>(this TranscriptWindow logs, string id) where T : Control =>
+        logs.GetVisualDescendants().OfType<T>()
+            .Single(x => AutomationProperties.GetAutomationId(x) == "Transcripts." + id);
+
+    internal static async Task WaitForAction(this TranscriptWindow logs)
+    {
+        // Loading can perform several SQLite operations. Wait for the actual operation,
+        // then verify its UI outcome, since the window handles storage errors itself.
+        await logs.Pending.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        Assert.True(logs.FindTranscriptControl<Button>("Apply").IsEffectivelyEnabled);
+        Assert.DoesNotContain("danger", logs.FindTranscriptControl<TextBlock>("Status").Classes);
+    }
+}
+
 public sealed class TranscriptLayoutTests
 {
     [AvaloniaFact]
@@ -20,21 +36,13 @@ public sealed class TranscriptLayoutTests
         using var desktop = new WindowTests.Desktop();
         var closed = TranscriptWindow.OpenAsync(desktop.Main, desktop.Folder, () => throw new InvalidOperationException());
         var logs = Assert.IsType<TranscriptWindow>(Assert.Single(desktop.Main.OwnedWindows));
-        T Find<T>(string id) where T : Control => logs.GetVisualDescendants().OfType<T>()
-            .Single(x => AutomationProperties.GetAutomationId(x) == "Transcripts." + id);
-        async Task WaitForAction()
-        {
-            var button = Find<Button>("Apply");
-            for (int i = 0; i < 250 && !button.IsEffectivelyEnabled; i++)
-                await Task.Delay(10, TestContext.Current.CancellationToken);
-            Assert.True(button.IsEffectivelyEnabled);
-        }
+        T Find<T>(string id) where T : Control => logs.FindTranscriptControl<T>(id);
         async Task Click(string id)
         {
             var button = Find<Button>(id);
             Assert.True(button.IsEffectivelyEnabled);
             button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await WaitForAction();
+            await logs.WaitForAction();
         }
         void Review(string file, params string[] visible)
         {
@@ -56,7 +64,7 @@ public sealed class TranscriptLayoutTests
         }
         try
         {
-            await WaitForAction();
+            await logs.WaitForAction();
             logs.RequestedThemeVariant = ThemeVariant.Light;
             Review("logs-empty", "Empty", "Apply", "Restore", "Close");
             Find<CheckBox>("Enabled").IsChecked = true;
