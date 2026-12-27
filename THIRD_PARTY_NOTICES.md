@@ -7,9 +7,12 @@ This inventory describes the desktop source tree and build inputs. Dependencies 
 | Asset | Origin | Notice |
 | --- | --- | --- |
 | [Noto Color Emoji](src/BoostSSH/Fonts/README.md) | Unmodified Google font 2.057, copyright 2022 Google Inc. | [SIL Open Font License 1.1](src/BoostSSH/Fonts/OFL.txt) |
+| [Terminal fonts](src/BoostSSH/Fonts/Terminal/) | Unmodified Nerd Font assets also bundled with BoostSSH Android. Cascadia, Inconsolata, Fira Code, Droid Sans Mono, OpenDyslexic, JetBrains Mono, Roboto Mono and Source Code Pro retain their embedded names and notices. | [Font licenses and copyright notices](assets/licenses/Terminal-fonts.txt) |
 | [Offline emoji search](assets/emoji-search/) | Generated from [Unicode CLDR 48.0.0](https://github.com/unicode-org/cldr-json/tree/48.0.0) and the [Unicode Emoji 17.0 list](https://unicode.org/Public/17.0.0/emoji/emoji-test.txt). Copyright © 2004–2025 Unicode, Inc. | [Unicode License v3](assets/license_unicode_cldr.txt) |
 
-Both licenses are available in the connection icon picker under **Emoji licenses**. The [generator](scripts/generate-emoji-search.py) uses the CLDR packages `cldr-annotations-full`, `cldr-annotations-derived-full` and `cldr-core`. To regenerate the catalog, run `python scripts/generate-emoji-search.py --cache <external-cache-directory>` with Python 3. Review the resulting changes and run the [catalog](tests/BoostSSH.Tests/EmojiCatalogTests.cs) and [renderer](tests/BoostSSH.Tests/EmojiRenderingTests.cs) tests.
+The emoji licenses are available in the connection icon picker under **Emoji licenses**. Terminal font notices are also available under **Settings → Terminal → Font licenses**.
+
+The [generator](scripts/generate-emoji-search.py) uses the CLDR packages `cldr-annotations-full`, `cldr-annotations-derived-full` and `cldr-core`. To regenerate the catalog, run `python scripts/generate-emoji-search.py --cache <external-cache-directory>` with Python 3. Review the resulting changes and run the [catalog](tests/BoostSSH.Tests/EmojiCatalogTests.cs) and [renderer](tests/BoostSSH.Tests/EmojiRenderingTests.cs) tests.
 
 The [launcher and connection vectors](assets/drawable/) come from the BoostSSH Android artwork. [Generate-Icon.ps1](scripts/Generate-Icon.ps1) builds the desktop ICO from the launcher vector. Third-party product names and symbols identify supported products and platforms. Their use does not imply endorsement.
 

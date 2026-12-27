@@ -198,6 +198,9 @@ public class ProcessTests
         await app.Send(new(Op.Open,Start:new(shell,22,"","local",Startup:"echo hello-boost")),ct);
         await Until(app,Op.Ready);
         await Until(app,Op.Frame,"hello-boost");
+        await app.Send(new(Op.Theme, A: 4), ct);
+        var themed = await Until(app, Op.Frame, "hello-boost");
+        Assert.Equal(0xfdf6e3, JsonSerializer.Deserialize<TerminalSnapshot>(themed.Data!)!.Background);
         await app.Send(new(Op.Resize,A:110,B:28),ct);
         await app.Send(new(Op.Layout,Place:new(Guid.NewGuid(),Hidden:true)),ct);
         await app.Send(new(Op.Input,Data:Encoding.UTF8.GetBytes("echo more-boost\r")),ct);

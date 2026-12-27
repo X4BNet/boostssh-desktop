@@ -6,6 +6,45 @@ namespace BoostSSH.Terminal.Tests;
 
 public sealed class TerminalEngineTests
 {
+    [Theory]
+    [InlineData(0)] [InlineData(1)] [InlineData(2)] [InlineData(3)] [InlineData(4)] [InlineData(5)] [InlineData(-1)]
+    public void ChangingThemeRecolorsCachedRowsAndKeepsExplicitColorsAndText(int id)
+    {
+        using var terminal = new TerminalEngine(30, 2);
+        terminal.Feed("plain \e[38;2;18;52;86mexplicit\e[0m"u8);
+        var before = terminal.Snapshot();
+        terminal.SetTheme(id);
+        var after = terminal.Snapshot();
+        var scheme = TerminalCatalog.Scheme(id);
+        Assert.Equal(before.VisibleText(), after.VisibleText());
+        Assert.Equal(scheme.Background, after.Background);
+        Assert.Equal(scheme.Foreground, after.Lines[0].Runs[0].Foreground);
+        Assert.Contains(after.Lines[0].Runs, r => r.Text == "explicit" && r.Foreground == 0x123456);
+        Assert.NotSame(before.Lines[0], after.Lines[0]);
+    }
+
+    [Fact]
+    public void LegacyTextDecodesEachByteWithoutBreakingAnsiSequences()
+    {
+        using var terminal = new TerminalEngine(20, 2);
+        terminal.FeedLatin1([0x63, 0x61, 0x66, 0xe9, 27, 91, 51, 49, 109, 0xa3]);
+        Assert.Equal("café£", terminal.Snapshot().VisibleText());
+        var runs = terminal.Snapshot().Lines[0].Runs;
+        Assert.NotEqual(runs[0].Foreground, runs.Single(r => r.Text == "£").Foreground);
+    }
+
+    [Fact]
+    public void LargeLegacyOutputSurvivesPooledConversionAndSplitControlSequences()
+    {
+        using var terminal = new TerminalEngine(80, 4);
+        terminal.FeedLatin1(Encoding.Latin1.GetBytes(new string('é', 1200) + "\e[3"));
+        terminal.FeedLatin1([49, 109, 0xa3]);
+        var frame = terminal.Snapshot();
+        Assert.EndsWith("£", frame.VisibleText());
+        Assert.DoesNotContain("\uFFFD", frame.VisibleText());
+        Assert.Contains(frame.Lines.SelectMany(line => line.Runs), run => run.Text.Contains('£'));
+    }
+
     [Fact]
     public void CopyRetainsSpacesAcrossSoftWrapEvenWhenTheFirstRowWasCached()
     {

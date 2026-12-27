@@ -632,8 +632,12 @@ public sealed class WindowTests
         Assert.False(Find<Button>(settings, "SignOut").IsEnabled);
         tabs.SelectedItem = Find<TabItem>(settings, "SettingsGeneral");
         Pump();
-        Assert.True(Find<Button>(settings, "Logs").IsEnabled);
+        Assert.DoesNotContain(settings.GetVisualDescendants().OfType<Button>(), b => AutomationProperties.GetAutomationId(b) == "Logs");
+        tabs.SelectedItem = Find<TabItem>(settings, "SettingsSecurity");
+        Pump();
         Assert.True(Find<Button>(settings, "Security").IsEnabled);
+        tabs.SelectedItem = Find<TabItem>(settings, "SettingsGeneral");
+        Pump();
         Find<CheckBox>(settings, "Tabs").IsChecked = true;
         Click(settings, "Cancel");
         Assert.Equal(defaults, d.App.Options);
@@ -641,9 +645,15 @@ public sealed class WindowTests
         settings = Child(main);
         Find<CheckBox>(settings, "Tabs").IsChecked = true;
         Find<CheckBox>(settings, "Dark").IsChecked = true;
+        Find<TabControl>(settings, "SettingsTabs").SelectedItem = Find<TabItem>(settings, "SettingsSecurity");
+        Pump();
         Find<CheckBox>(settings, "PQ").IsChecked = true;
+        Find<TabControl>(settings, "SettingsTabs").SelectedItem = Find<TabItem>(settings, "SettingsGeneral");
+        Pump();
         Find<CheckBox>(settings, "AskBeforeClosing").IsChecked = false;
-        settings.GetVisualDescendants().OfType<NumericUpDown>().Single().Value = 20;
+        Find<TabControl>(settings, "SettingsTabs").SelectedItem = Find<TabItem>(settings, "SettingsTerminal");
+        Pump();
+        Find<NumericUpDown>(settings, "TerminalFontSize").Value = 20;
         Click(settings, "SaveSettings");
         Assert.Equal(new Preferences(true, false, true, 20, true), d.Store.Get<Preferences>("options"));
         Assert.Equal("true", d.Account.State.GetPreference("theme:dark"));
@@ -946,6 +956,8 @@ public sealed class WindowTests
         Click(Child(d.Main), "OK");
         Click(d.Main, "Settings");
         var settings = Child(d.Main);
+        Find<TabControl>(settings, "SettingsTabs").SelectedItem = Find<TabItem>(settings, "SettingsSecurity");
+        Pump();
         void Enter(string pin)
         {
             var prompt = Child(settings);

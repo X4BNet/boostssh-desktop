@@ -52,7 +52,7 @@ public sealed partial class TerminalControl
         if (string.IsNullOrEmpty(text)) return;
         ClearSelection();
         if (snapshot?.ScrollOffset > 0) ScrollRequested?.Invoke(0);
-        Input?.Invoke(Encoding.UTF8.GetBytes(text));
+        Input?.Invoke((UseUtf8 ? Encoding.UTF8 : Encoding.Latin1).GetBytes(text));
     }
 
     private void Scroll(int lines)
@@ -107,8 +107,8 @@ public sealed partial class TerminalControl
             Key.Back => BackspaceCharacter == 8 ? "\b" : "\x7f",
             Key.Insert => "\e[2~", Key.Delete => "\e[3~",
             Key.PageUp => "\e[5~", Key.PageDown => "\e[6~",
-            Key.Home => TerminalType == "xterm" ? "\eOH" : "\e[1~",
-            Key.End => TerminalType == "xterm" ? "\eOF" : "\e[4~",
+            Key.Home => TerminalType.StartsWith("xterm", StringComparison.Ordinal) ? "\eOH" : "\e[1~",
+            Key.End => TerminalType.StartsWith("xterm", StringComparison.Ordinal) ? "\eOF" : "\e[4~",
             Key.Up => Arrow('A'), Key.Down => Arrow('B'), Key.Right => Arrow('C'), Key.Left => Arrow('D'),
             >= Key.F1 and <= Key.F12 => TerminalInput.FunctionKey(key - Key.F1 + 1, TerminalType),
             _ => null

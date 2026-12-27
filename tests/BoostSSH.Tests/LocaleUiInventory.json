@@ -7,7 +7,8 @@
   "ConnectionIconPicker.cs": 2,
   "Editors.cs": 4,
   "FileActions.cs": 2,
-  "Launcher.cs": 5,
+  "Launcher.cs": 4,
+  "LauncherSettings.cs": 1,
   "LauncherControls.cs": 2,
   "LauncherManagement.cs": 1,
   "McpActions.cs": 2,
@@ -19,6 +20,7 @@
   "SessionWindow.cs": 1,
   "Sharing.cs": 2,
   "TerminalCommands.cs": 2,
+  "TerminalSettingsPage.cs": 1,
   "Ui.cs": 4,
   "KubernetesWindow.cs": 2,
   "TranscriptWindow.cs": 1

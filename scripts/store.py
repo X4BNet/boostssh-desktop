@@ -120,7 +120,7 @@ def notices(folder, commit):
         raise ValueError("Expected exact source commit")
     for name in ("LICENSE", "THIRD_PARTY_NOTICES.md", "docs/Source.md", "native/README.md",
                  "native/patches/libssh-client-agent.patch", "native/out/win-x64/NOTICES.txt",
-                 "src/BoostSSH/Fonts/OFL.txt", "assets/license_unicode_cldr.txt",
+                 "assets/licenses/Terminal-fonts.txt", "src/BoostSSH/Fonts/OFL.txt", "assets/license_unicode_cldr.txt",
                  "assets/licenses/CommandDotNet-MIT.txt", "assets/licenses/CommandPalette-MIT.txt"):
         dst = folder / name
         dst.parent.mkdir(parents=True, exist_ok=True)
