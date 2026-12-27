@@ -34,7 +34,7 @@ class ReleaseAssetsTests(unittest.TestCase):
             base = self.artifacts / artifact
             write(base / "artifacts" / rid / "BoostSSH.exe", rid.encode())
             for name in ("LICENSE", "THIRD_PARTY_NOTICES.md", "assets/license_unicode_cldr.txt",
-                         "src/BoostSSH/Fonts/OFL.txt", f"native/out/{rid}/NOTICES.txt"):
+                         "assets/licenses/Terminal-fonts.txt", "src/BoostSSH/Fonts/OFL.txt", f"native/out/{rid}/NOTICES.txt"):
                 notice(base, name)
             for pack in ("microsoft.netcore.app.runtime", "microsoft.netcore.app.runtime.nativeaot"):
                 for filename in ("LICENSE.TXT", "THIRD-PARTY-NOTICES.TXT"):

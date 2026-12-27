@@ -32,7 +32,7 @@ def prepare(artifacts: Path, output: Path) -> None:
 
         packages[artifact + ".exe"] = source(f"artifacts/{rid}/BoostSSH.exe")
         for name in ("LICENSE", "THIRD_PARTY_NOTICES.md", "assets/license_unicode_cldr.txt",
-                     "src/BoostSSH/Fonts/OFL.txt"):
+                     "assets/licenses/Terminal-fonts.txt", "src/BoostSSH/Fonts/OFL.txt"):
             data = source(name).read_bytes()
             if notices.setdefault(name, data) != data:
                 raise ValueError(f"Windows builds disagree on {name}")

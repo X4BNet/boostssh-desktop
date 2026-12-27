@@ -225,6 +225,6 @@ internal sealed partial class SessionWindow
         bool accepted = await dialog.ShowDialog<bool>(this);
         if (active != session || !session.Alive || session.Closing) return;
         session.View.Focus();
-        if (accepted) session.SendInput(Encoding.UTF8.GetBytes(preview.Text + "\r"));
+        if (accepted) session.SendInput((session.View.UseUtf8 ? Encoding.UTF8 : Encoding.Latin1).GetBytes(preview.Text + "\r"));
     }
 }

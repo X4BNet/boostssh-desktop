@@ -96,19 +96,47 @@ internal sealed partial class App : Application
     }
 
     internal int BackspaceCharacter { get; private set; } = 127;
+    internal TerminalPreferences TerminalOptions { get; private set; } = new();
 
     private void ApplySyncedPreferences()
     {
-        BackspaceCharacter = Account.State.GetPreference("terminal:backspace") == "8" ? 8 : 127;
-        foreach (var session in live.Values) session.View.BackspaceCharacter = BackspaceCharacter;
+        var previous = TerminalOptions;
+        TerminalOptions = TerminalPreferences.Read(Account.State, Options.Font);
+        BackspaceCharacter = TerminalOptions.Backspace;
+        foreach (var session in live.Values)
+        {
+            ApplyTerminalAppearance(session.View);
+            if (previous.Theme != TerminalOptions.Theme && session.Alive && !session.Closing)
+                Send(new(Op.Theme, session.Id, A: TerminalOptions.Theme));
+        }
         var theme = Account.State.GetPreference("theme:dark");
         Options = Options with { Dark = theme == null ? Options.Dark : theme == "true" };
         RequestedThemeVariant = Options.Dark ? ThemeVariant.Dark : ThemeVariant.Light;
     }
 
-    public void Configure(Preferences options)
+    internal void ApplyTerminalAppearance(TerminalView.TerminalControl view)
     {
-        if (options.Dark != Options.Dark) Account.Edit(s => s.SetPreference("theme:dark", options.Dark ? "true" : "false"));
+        var preferences = TerminalOptions;
+        var face = preferences.SelectedFont.Typeface;
+        if (!view.FontFamily.Equals(face)) view.FontFamily = face;
+        if (view.FontSize != preferences.Size) view.FontSize = preferences.Size;
+        view.TerminalMargin = preferences.Margin;
+        view.BackspaceCharacter = preferences.Backspace;
+        view.BellMode = preferences.Bell;
+        var colors = TerminalCatalog.Scheme(preferences.Theme);
+        view.BackgroundColor = colors.Background;
+        view.CursorColor = colors.Foreground;
+    }
+
+    public void Configure(Preferences options, TerminalPreferences? terminal = null, TerminalPreferences? original = null)
+    {
+        var before = (original ?? TerminalOptions).Values();
+        if (options.Dark != Options.Dark || terminal != null && terminal.Values().Any(p => p.Value != before[p.Key]))
+            Account.Edit(s =>
+            {
+                if (options.Dark != Options.Dark) s.SetPreference("theme:dark", options.Dark ? "true" : "false");
+                terminal?.ApplyChanges(s, original ?? TerminalOptions);
+            });
         Store.Set("options", options);
         Options = options;
         ApplySyncedPreferences();
@@ -200,6 +228,8 @@ internal sealed partial class App : Application
                 var placement = msg.Place ?? new Placement(Guid.NewGuid());
                 var destination = GetWindow(placement);
                 destination.Add(s, placement.Active);
+                // The worker may have changed theme since its original recovery header.
+                Send(new(Op.Theme, s.Id, A: TerminalOptions.Theme));
                 if (requested && placement.Active && destination.WindowState == WindowState.Minimized)
                     destination.Resume(s);
                 break;

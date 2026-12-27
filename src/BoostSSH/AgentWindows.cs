@@ -9,6 +9,8 @@ using static BoostSSH.Ui;
 
 namespace BoostSSH;
 
+internal sealed record AgentSettingsPage(StackPanel Body, Func<Task> Save);
+
 internal static class AgentWindows
 {
     private static Window Dialog(string title, out StackPanel body, double width)
@@ -270,11 +272,20 @@ internal static class AgentWindows
 
     internal static async Task Settings(Window owner, Account account)
     {
+        var window = Dialog(Strings.Get("SSH agent"), out var body, 552);
+        var page = await CreateSettingsPage(window, account);
+        body.Children.Add(page.Body);
+        body.Children.Add(Actions(Action(Strings.Get("Close"), "Close", window.Close)));
+        await window.ShowDialog(owner);
+    }
+
+    internal static async Task<AgentSettingsPage> CreateSettingsPage(Window window, Account account)
+    {
         var api = account.Broker!;
         var config = await api.Request<AgentSettings>("agent.get");
         var keys = await api.Request<AgentIdentity[]>("agent.keys");
         var reviewed = keys.ToDictionary(k => k.Id, k => k.Version);
-        var window = Dialog(Strings.Get("SSH agent"), out var body, 552);
+        var body = new StackPanel { Spacing = 10 };
         var enable = Check("Use the Windows agent", "EnableWindowsAgent", config.Windows);
         var wsl = Check("Allow requests from WSL", "EnableWslAgent", config.Wsl);
         var tray = Check("Keep the agent in the notification area after closing all windows",
@@ -313,16 +324,32 @@ internal static class AgentWindows
                 await api.Request<string>("wsl.install")))),
             Action("WSL aliases…", "WslAliases", () => _ = Run(() => Aliases(window, account, config, true))));
         Button apply = null!;
-        apply = Action("Apply", "ApplyAgent", () => _ = Run(async () =>
+        bool applied = true;
+        Task? applying = null;
+        async Task Apply()
         {
+            if (applying != null) { await applying; return; }
+            applying = ApplyCore();
+            try { await applying; }
+            finally { applying = null; }
+        }
+        async Task ApplyCore()
+        {
+            if (!apply.IsEnabled) throw new InvalidOperationException(AgentSettings.WslConflict);
             var draft = new AgentSettings(enable.IsChecked == true, wsl.IsChecked == true,
                 Selected(native), Selected(linux), policy, reviewed, config.Revision,
                 tray.IsVisible && tray.IsEnabled && tray.IsChecked == true);
-            config = await api.Request<AgentSettings>("agent.save", draft);
-            desktop?.UpdateAgentTray(config);
-            policy = config.Policy;
-            Refresh();
-        }), true);
+            body.IsEnabled = false;
+            try
+            {
+                config = await api.Request<AgentSettings>("agent.save", draft);
+                desktop?.UpdateAgentTray(config);
+                policy = config.Policy;
+                Refresh();
+            }
+            finally { body.IsEnabled = true; }
+        }
+        apply = Action("Apply agent changes", "ApplyAgent", () => _ = Run(Apply), true);
         void Refresh()
         {
             windowsKeys.IsVisible = enable.IsChecked == true;
@@ -335,7 +362,7 @@ internal static class AgentWindows
             var active = (config.Windows ? config.Keys : []).Concat(config.Wsl ? config.WslKeys : []);
             bool changed = active.Any(id => !reviewed.TryGetValue(id, out var stamp) ||
                 stamp.Length == 0 || stamp != config.Versions?.GetValueOrDefault(id));
-            bool applied = !conflict && !changed && tray.IsChecked == config.WantsTray() &&
+            applied = !conflict && !changed && tray.IsChecked == config.WantsTray() &&
                 policy == config.Policy && windowsKeys.IsVisible == config.Windows &&
                 wslKeys.IsVisible == config.Wsl &&
                 Selected(native).ToHashSet().SetEquals(config.Keys) &&
@@ -371,8 +398,8 @@ internal static class AgentWindows
         body.Children.Add(linuxTools);
         body.Children.Add(tray);
         body.Children.Add(status);
-        body.Children.Add(Actions(apply, Action(Strings.Get("Close"), "Close", window.Close)));
+        body.Children.Add(Actions(apply));
         Refresh();
-        await window.ShowDialog(owner);
+        return new AgentSettingsPage(body, async () => { if (!applied) await Apply(); });
     }
 }

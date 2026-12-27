@@ -82,6 +82,14 @@ public sealed class LaunchUiTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => d.Main.Launch(new(Guid.NewGuid(), ConnectionId: "deleted")));
         Click(d.Main, "Settings");
         var settings = Assert.Single(d.Main.OwnedWindows);
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.DoesNotContain(settings.GetVisualDescendants().OfType<CheckBox>(),
+                control => AutomationProperties.GetAutomationId(control) == "SearchConnections");
+            settings.Close();
+            Assert.False(d.App.Options.SearchConnections);
+            return;
+        }
         Find<CheckBox>(settings, "SearchConnections").IsChecked = true;
         Click(settings, "SaveSettings");
         Assert.True(d.App.Options.SearchConnections);

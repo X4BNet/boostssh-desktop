@@ -42,7 +42,7 @@ public sealed class StyleTests
     }
 
     [AvaloniaFact]
-    public void SettingsStaysCompactOnWideScreensAndScrollsOnShortScreens()
+    public void SettingsStaysBoundedOnWideScreensAndScrollsOnShortScreens()
     {
         using var d = new WindowTests.Desktop();
         d.Main.Width = 3440;
@@ -60,14 +60,17 @@ public sealed class StyleTests
         Assert.False(settings.CanResize);
         Assert.False(settings.CanMaximize);
         Assert.False(settings.CanMinimize);
-        Assert.Equal(SizeToContent.Height, settings.SizeToContent);
-        Assert.Equal(455, settings.Bounds.Width);
+        Assert.Equal(SizeToContent.Manual, settings.SizeToContent);
+        Assert.Equal(880, settings.Bounds.Width);
         Assert.True(Find(settings, "SaveSettings").IsEffectivelyVisible);
 
         // A short available client area simulates reduced logical space at high DPI.
         settings.MaxHeight = 320;
         Pump();
-        var scroll = Assert.IsType<ScrollViewer>(settings.Content);
+        var tabs = settings.GetVisualDescendants().OfType<TabControl>().Single();
+        tabs.SelectedItem = tabs.ItemsSource!.Cast<TabItem>().Single(t => AutomationProperties.GetAutomationId(t) == "SettingsTerminal");
+        Pump();
+        var scroll = Assert.IsType<ScrollViewer>(Assert.IsType<TabItem>(tabs.SelectedItem).Content);
         Assert.True(scroll.Extent.Height > scroll.Viewport.Height);
         scroll.ScrollToEnd();
         Pump();

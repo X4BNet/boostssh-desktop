@@ -1,4 +1,5 @@
 using System.Text;
+using System.Buffers;
 using XTerm.Buffer;
 using XTerm.Common;
 using XTerm.Options;
@@ -79,6 +80,32 @@ public sealed class TerminalEngine : IDisposable
     {
         input.Write(terminal, data);
         sequence++;
+    }
+
+    public void SetTheme(int id)
+    {
+        var theme = TerminalCatalog.Scheme(id).Theme();
+        terminal.Options.Theme = theme;
+        terminal.Colors.ApplyTheme(theme);
+        sequence++;
+    }
+
+    public void FeedLatin1(ReadOnlySpan<byte> data)
+    {
+        byte[]? rented = null;
+        Span<byte> utf8 = data.Length <= 1024 ? stackalloc byte[data.Length * 2]
+            : (rented = ArrayPool<byte>.Shared.Rent(checked(data.Length * 2)));
+        try
+        {
+            int length = 0;
+            foreach (byte value in data)
+            {
+                if (value >= 128) utf8[length++] = (byte)(0xc0 | value >> 6);
+                utf8[length++] = value < 128 ? value : (byte)(0x80 | value & 63);
+            }
+            Feed(utf8[..length]);
+        }
+        finally { if (rented != null) ArrayPool<byte>.Shared.Return(rented, clearArray: true); }
     }
 
     public void Resize(int columns, int rows)

@@ -35,8 +35,11 @@ internal sealed partial class Session
         View = new TerminalControl
         {
             FlowDirection = FlowDirection.LeftToRight,
-            FontSize = app.Options.Font, TerminalType = "xterm", BackspaceCharacter = app.BackspaceCharacter
+            FontSize = app.Options.Font, TerminalType = address?.TerminalType ?? app.TerminalOptions.Type,
+            UseUtf8 = address?.Utf8 ?? app.TerminalOptions.Utf8, BackspaceCharacter = app.BackspaceCharacter
         };
+        app.ApplyTerminalAppearance(View);
+        View.SoundBellRequested += () => { if (!TerminalBell.TryPlay()) View.FlashBell(); };
         AutomationProperties.SetName(View, Strings.Get("Terminal"));
         View.LinkRequested += async uri =>
         {

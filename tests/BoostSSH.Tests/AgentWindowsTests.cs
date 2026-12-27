@@ -79,6 +79,7 @@ public sealed class AgentWindowsTests
             switch (op)
             {
                 case "setting.read": return null;
+                case "setting.write": return true;
                 case "agent.get": return Config;
                 case "agent.keys": return Keys;
                 case "agent.save":
@@ -136,8 +137,9 @@ public sealed class AgentWindowsTests
         await Until(() => owner.OwnedWindows.Any());
         var dialog = Assert.Single(owner.OwnedWindows);
         Assert.False(dialog.CanResize);
-        Assert.InRange(dialog.Width, 320, 580);
-        Assert.InRange(dialog.MaxHeight, 200, 690);
+        bool settings = AutomationProperties.GetAutomationId(dialog) == "SettingsDialog";
+        Assert.InRange(dialog.Width, 320, settings ? 900 : 580);
+        Assert.InRange(dialog.MaxHeight, 200, settings ? 740 : 690);
         return dialog;
     }
     private static T Find<T>(Window w, string id) where T : Control =>
@@ -161,7 +163,7 @@ public sealed class AgentWindowsTests
     }
 
     [AvaloniaFact]
-    public async Task LauncherSettingsOpensLocalAgentWithSeparateBoundedLists()
+    public async Task LauncherSettingsEmbedsLocalAgentWithSeparateBoundedLists()
     {
         using var f = new Fixture(40);
         var app = (App)Application.Current!;
@@ -180,8 +182,12 @@ public sealed class AgentWindowsTests
                 settings.Close();
                 return;
             }
-            Click(settings, "SshAgent");
-            var win = await Child(settings);
+            var navigation = Find<TabControl>(settings, "SettingsTabs");
+            navigation.SelectedItem = Find<TabItem>(settings, "SettingsAgent");
+            await Until(() => settings.GetVisualDescendants().OfType<CheckBox>()
+                .Any(c => AutomationProperties.GetAutomationId(c) == "EnableWindowsAgent"));
+            Assert.Empty(settings.OwnedWindows);
+            var win = settings;
             Assert.False(Find<Button>(win, "TrustedShell").IsEffectivelyVisible);
             Check(win, "EnableWindowsAgent");
             var native = Find<ScrollViewer>(win, "WindowsAgentKeys");
@@ -199,7 +205,7 @@ public sealed class AgentWindowsTests
             await Until(() => Find<Button>(win, "TrustedShell").IsEffectivelyVisible);
             Assert.Equal(f.Keys[0].Id, Assert.Single(f.Config.Keys));
             Assert.Equal(f.Keys[1].Id, Assert.Single(f.Config.WslKeys));
-            Assert.InRange(win.Bounds.Height, 200, 644);
+            Assert.InRange(win.Bounds.Height, 200, 740);
             Click(win, "TrustedShell");
             await Until(() => f.Shell);
             Check(win, "WindowsKey" + f.Keys[2].Id);
@@ -210,10 +216,44 @@ public sealed class AgentWindowsTests
             Click(win, "ApplyAgent");
             await Until(() => f.Saves == 2 && Find<TextBlock>(win, "AgentStatus").Text == "Local agent disabled.");
             Assert.False(f.Config.Windows || f.Config.Wsl);
-            Click(win, "Close");
-            settings.Close();
+            Check(win, "EnableWindowsAgent");
+            Check(win, "WindowsKey" + f.Keys[0].Id);
+            Check(win, "WindowsKey" + f.Keys[2].Id, false);
+            Click(win, "SaveSettings");
+            await Until(() => !settings.IsVisible);
+            Assert.Equal(3, f.Saves);
+            Assert.True(f.Config.Windows);
+            Assert.Equal(f.Keys[0].Id, Assert.Single(f.Config.Keys));
         }
         finally { launcher.Close(); Pump(); app.Account.Dispose(); }
+    }
+
+    [AvaloniaFact]
+    public async Task EmbeddedAgentRetriesLoadingAndRestoresEditingAfterASaveFailure()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var f = new Fixture();
+        var host = new AgentSettingsHost(f.Owner, f.Account);
+        f.Owner.Content = host.Body;
+        f.Failure = "agent.get";
+        await host.Load();
+        Assert.True(Find<Button>(f.Owner, "RetryAgentSettings").IsEnabled);
+        f.Failure = null;
+        Click(f.Owner, "RetryAgentSettings");
+        await Until(() => f.Owner.GetVisualDescendants().OfType<CheckBox>().Any(control =>
+            AutomationProperties.GetAutomationId(control) == "EnableWindowsAgent"));
+        await host.Load();
+        Assert.Single(host.Body.Children);
+        Check(f.Owner, "EnableWindowsAgent");
+        Check(f.Owner, "WindowsKey" + f.Keys[0].Id);
+        f.Failure = "agent.save";
+        await Assert.ThrowsAsync<InvalidOperationException>(host.Save);
+        Assert.True(host.Body.IsEnabled);
+        f.Failure = null;
+        await host.Save();
+        Assert.True(f.Config.Windows);
+        Assert.Equal(f.Keys[0].Id, Assert.Single(f.Config.Keys));
+        Assert.Equal(1, f.Saves);
     }
 
     [AvaloniaFact]

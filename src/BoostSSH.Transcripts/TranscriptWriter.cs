@@ -18,10 +18,10 @@ public sealed class TranscriptWriter : IDisposable
     internal const int QueueLimit = 1024 * 1024;
     private static long Now => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
-    public static TranscriptWriter? Open(string rootFolder, string host, string username) =>
-        Open(rootFolder, host, username, Task.Run);
+    public static TranscriptWriter? Open(string rootFolder, string host, string username, bool utf8 = true) =>
+        Open(rootFolder, host, username, Task.Run, utf8);
 
-    internal static TranscriptWriter? Open(string rootFolder, string host, string username, Func<Action, Task> schedule)
+    internal static TranscriptWriter? Open(string rootFolder, string host, string username, Func<Action, Task> schedule, bool utf8 = true)
     {
         if (!File.Exists(Path.Combine(rootFolder, "transcripts.db"))) return null;
         var store = new TranscriptStore(rootFolder);
@@ -33,16 +33,16 @@ public sealed class TranscriptWriter : IDisposable
             string destination = string.IsNullOrEmpty(username) ? host : $"{username}@{host}";
             int length = Math.Min(destination.Length, 2048);
             if (length > 0 && char.IsHighSurrogate(destination[length - 1])) length--;
-            return new TranscriptWriter(store, session, settings, destination[..length], schedule);
+            return new TranscriptWriter(store, session, settings, destination[..length], schedule, utf8);
         }
         catch { store.Dispose(); throw; }
     }
 
-    private TranscriptWriter(TranscriptStore store, Guid session, Settings settings, string destination, Func<Action, Task> schedule)
+    private TranscriptWriter(TranscriptStore store, Guid session, Settings settings, string destination, Func<Action, Task> schedule, bool utf8)
     {
         draining = schedule(() =>
         {
-            try { Record(store, session, settings, destination); }
+            try { Record(store, session, settings, destination, utf8); }
             catch { failed = true; }
             finally
             {
@@ -71,7 +71,7 @@ public sealed class TranscriptWriter : IDisposable
         }
     }
 
-    private void Record(TranscriptStore store, Guid session, Settings settings, string destination)
+    private void Record(TranscriptStore store, Guid session, Settings settings, string destination, bool utf8)
     {
         store.Prune(settings.RetentionDays);
         var epoch = settings.Encrypted ? settings.Epoch : null;
@@ -119,7 +119,7 @@ public sealed class TranscriptWriter : IDisposable
 
         try
         {
-            var text = new TranscriptText(Add);
+            var text = new TranscriptText(Add, utf8);
             Add(new(started, "SESSION_START", ""));
             Save();
             var timer = Stopwatch.StartNew();

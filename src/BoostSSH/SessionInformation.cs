@@ -10,49 +10,54 @@ namespace BoostSSH;
 
 internal static class SessionInformation
 {
-    internal static string Format(string destination, SessionDetails? info, bool alive)
+    internal static string Format(string destination, SessionDetails? info, bool alive, CultureInfo? culture = null)
     {
         var text = new StringBuilder();
-        void Row(string label, string? value) => text.Append(Strings.Get(label)).Append(": ")
-            .AppendLine(AgentPrompt.Display(string.IsNullOrEmpty(value) ? Strings.Get("Unavailable") : value));
-        string? Pq(bool? value) => value is { } yes ? Strings.Get(yes ? "Yes (hybrid key exchange)" : "No") : null;
-        Row("Destination", destination);
-        Row("Protocol", info?.Protocol.ToUpperInvariant());
-        Row("Connection status", !alive ? Strings.Get("Disconnected") : Strings.Get(info?.State ?? "Connecting"));
+        string Translate(string value) => Strings.Get(value, culture ?? CultureInfo.CurrentUICulture);
+        // Sanitize external values before translation, preserving joining
+        // characters in the reviewed UI strings.
+        string? Safe(string? value) => string.IsNullOrEmpty(value) ? null : AgentPrompt.Display(value);
+        void Row(string label, string? value) => text.Append(Translate(label)).Append(": ")
+            .AppendLine(value ?? Translate("Unavailable"));
+        string? Pq(bool? value) => value is { } yes ? Translate(yes ? "Yes (hybrid key exchange)" : "No") : null;
+        Row("Destination", Safe(destination));
+        Row("Protocol", Safe(info?.Protocol.ToUpperInvariant()));
+        Row("Connection status", !alive ? Translate("Disconnected") : Translate(Safe(info?.State) ?? "Connecting"));
         if (info?.Protocol == "ssh")
         {
-            Row("Encryption in", info.Ssh?.CipherIn);
-            Row("Encryption out", info.Ssh?.CipherOut);
-            Row("Integrity in", info.Ssh?.MacIn);
-            Row("Integrity out", info.Ssh?.MacOut);
-            Row("Key exchange", info.Ssh?.KeyExchange);
+            Row("Encryption in", Safe(info.Ssh?.CipherIn));
+            Row("Encryption out", Safe(info.Ssh?.CipherOut));
+            Row("Integrity in", Safe(info.Ssh?.MacIn));
+            Row("Integrity out", Safe(info.Ssh?.MacOut));
+            Row("Key exchange", Safe(info.Ssh?.KeyExchange));
             Row("Post-quantum key exchange", Pq(info.Ssh?.PostQuantum));
-            Row("SSH server", info.Ssh?.ServerVersion);
+            Row("SSH server", Safe(info.Ssh?.ServerVersion));
         }
         else if (info?.Protocol == "mosh")
         {
             Row("Encryption", "AES-128-OCB");
             Row("Transport", "UDP · roaming");
-            Row("UDP server", info.MoshEndpoint);
-            Row("Post-quantum key exchange", Strings.Get("Not applicable (Mosh data transport)"));
-            Row("SSH bootstrap key exchange", info.Ssh?.KeyExchange);
+            Row("UDP server", Safe(info.MoshEndpoint));
+            Row("Post-quantum key exchange", Translate("Not applicable (Mosh data transport)"));
+            Row("SSH bootstrap key exchange", Safe(info.Ssh?.KeyExchange));
             Row("SSH bootstrap post-quantum", Pq(info.Ssh?.PostQuantum));
         }
         else Row("Encryption", info?.Protocol switch
         {
-            "telnet" => Strings.Get("None (unencrypted)"),
-            "local" => Strings.Get("Not applicable (local terminal)"),
+            "telnet" => Translate("None (unencrypted)"),
+            "local" => Translate("Not applicable (local terminal)"),
             _ => null
         });
         Row("Terminal bytes received", info?.BytesReceived.ToString("N0", CultureInfo.CurrentCulture));
         Row("Terminal bytes sent", info?.BytesSent.ToString("N0", CultureInfo.CurrentCulture));
-        Row("Latency", Strings.Get("Unavailable (not exposed by this transport)"));
-        text.AppendLine().Append(Strings.Get("Byte counts include terminal payload only, not network overhead, file transfers or port forwards."));
+        Row("Latency", Translate("Unavailable (not exposed by this transport)"));
+        text.AppendLine().Append(Translate("Byte counts include terminal payload only, not network overhead, file transfers or port forwards."));
         return text.ToString();
     }
 
     internal static async Task Show(Session session)
     {
+        var culture = CultureInfo.CurrentUICulture;
         var dialog = Panel(Strings.Get("Session info"), out var body, 580, resizable: true);
         using var lifetime = new CancellationTokenSource();
         var content = Field("Session info", "SessionInfoDetails");
@@ -62,7 +67,7 @@ internal static class SessionInformation
         content.Height = 400;
         body.Children.Add(content);
         bool refreshing = false;
-        void Render() => content.Text = Format(session.Destination, session.Details, session.Alive);
+        void Render() => content.Text = Format(session.Destination, session.Details, session.Alive, culture);
         async Task Refresh()
         {
             if (refreshing || lifetime.IsCancellationRequested) return;

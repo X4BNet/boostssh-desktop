@@ -120,7 +120,7 @@ internal sealed partial class App
 
 internal sealed partial class Launcher
 {
-    private async void Security(Window owner)
+    private async Task Security(Window owner)
     {
         try
         {

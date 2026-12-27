@@ -97,6 +97,31 @@ public sealed class TerminalSequenceBoundsTests
         Bounded(engine, reset: true);
     }
 
+    [Theory]
+    [InlineData("escape")]
+    [InlineData("private")]
+    [InlineData("csi-intermediate")]
+    [InlineData("parameters")]
+    [InlineData("subparameters")]
+    [InlineData("dcs-parameters")]
+    [InlineData("dcs-intermediate")]
+    [InlineData("digits")]
+    public void LegacyEncodingUsesTheSameBoundedParser(string kind)
+    {
+        foreach (int chunk in new[] { 1, 2048 })
+        {
+            using var engine = new TerminalEngine();
+            byte[] bytes = Encoding.Latin1.GetBytes(Attack(kind));
+            for (int offset = 0; offset < bytes.Length; offset += chunk)
+                engine.FeedLatin1(bytes.AsSpan(offset, Math.Min(chunk, bytes.Length - offset)));
+            Bounded(engine);
+            engine.FeedLatin1("\ec"u8);
+            Bounded(engine, reset: true);
+            engine.FeedLatin1([0xe9]);
+            Assert.Equal("é", engine.Snapshot().VisibleText());
+        }
+    }
+
     [Fact]
     public void ControlsAndDelDoNotRestartAnAccumulatingHeaderBudget()
     {
