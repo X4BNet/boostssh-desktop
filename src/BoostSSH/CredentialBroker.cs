@@ -43,6 +43,7 @@ internal sealed partial class CredentialBroker : IDisposable
         clock = time ?? TimeProvider.System;
         locked = profiles.Get<LockCode>("pin") != null;
         Account.Changed += StateChanged;
+        PublishSearch();
         settings = profiles.Get<AgentSettings>("ssh-agent") ?? AgentSettings.Default;
     }
 
@@ -57,6 +58,7 @@ internal sealed partial class CredentialBroker : IDisposable
             foreach (var (id, current) in teams)
                 if (!last.Collections.Contains(current.Collection)) teams.TryRemove(id, out _);
             ReconcilePermissions();
+            PublishSearch();
         }
     }
 
@@ -76,6 +78,7 @@ internal sealed partial class CredentialBroker : IDisposable
             return await Invoke(method, argument, peer);
         });
         if (!locked) ResumeAgent();
+        PublishSearch();
     }
 
     internal void Detach()
@@ -97,6 +100,7 @@ internal sealed partial class CredentialBroker : IDisposable
             PauseAgent();
             ResetKubernetes();
             foreach (var session in connections.Values) session.Revoke();
+            PublishSearch();
         }
     }
 
@@ -117,6 +121,7 @@ internal sealed partial class CredentialBroker : IDisposable
         changePin = !locked;
         locked = false;
         ResumeAgent();
+        PublishSearch();
         return true;
     }
 
@@ -144,6 +149,7 @@ internal sealed partial class CredentialBroker : IDisposable
         }
         if (setting.Value == null) store.Remove(setting.Name);
         else store.Set(setting.Name, setting.Value);
+        if (setting.Name is "options" or "pin") PublishSearch();
         return true;
     }
 
@@ -310,6 +316,8 @@ internal sealed partial class CredentialBroker : IDisposable
     public void Dispose()
     {
         Detach();
+        // Keep closed-app search for profiles without an app PIN.
+        if (store.Get<LockCode>("pin") == null) { locked = false; PublishSearch(); }
         Account.Dispose();
         shells.Dispose();
         store.Dispose();

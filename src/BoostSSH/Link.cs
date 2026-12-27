@@ -9,7 +9,7 @@ internal enum Op
 {
     Launch, Exit, Open, Attach, Attached, Layout, Close, Ended, Input, Resize,
     Scroll, Frame, Drawn, Ready, Files, Download, Upload, Forward, ListForwards, StopForward, ResumeFiles, Result, Notice, AskHost, Password, Challenge, Passphrase, Answer, Fail,
-    Control, Call, Reply, AgentLogin, AgentForward, AgentResponse
+    Control, Call, Reply, AgentLogin, AgentForward, AgentResponse, Activated
 }
 
 internal sealed record ForwardTarget(int LocalPort, string Host, int RemotePort);

@@ -365,7 +365,7 @@ internal sealed partial class Launcher : Window
             await Connect(p);
     }
 
-    private async Task Connect(SyncedConnection p, bool quick = false)
+    private async Task Connect(SyncedConnection p, bool quick = false, BoostSSH.Launching.LaunchRequest? launch = null)
     {
         try
         {
@@ -385,14 +385,20 @@ internal sealed partial class Launcher : Window
                 p = p with { Username = name };
             }
             var identity = source.Identities.FirstOrDefault(i => i.Id == p.IdentityId);
-            var startup = source.Snippets.FirstOrDefault(s => s.Id == (p.SnippetId ?? identity?.SnippetId));
+            string? snippet = launch?.SnippetId ?? p.SnippetId ?? identity?.SnippetId;
+            var startup = source.Snippets.FirstOrDefault(s => s.Id == snippet);
+            if (launch?.SnippetId != null && startup == null)
+                throw new InvalidOperationException("The selected startup snippet was removed.");
             if (startup != null && await Choose(this, "Startup snippet",
                 $"Run “{startup.Name}” on {p.DisplayName()}?\n\n{startup.Content}", "Run", "Cancel") != "Run") return;
             var forwards = await SavedForwards.Review(this, p, source);
             if (forwards == null) return;
+            if (launch?.SnippetId != null) new EditGuard(source, Account.State).Snippet(launch.SnippetId);
             if (!quick) new EditGuard(source, Account.State).Launch(reviewed, testingDraft: false);
             UpdateTarget();
-            app.Open(p, startup?.Content, group: targetGroup, forwards: forwards);
+            app.Open(p, startup?.Content, group: launch?.NewWindow == true ? Guid.NewGuid() :
+                launch?.Tab == true ? null : targetGroup, forwards: forwards,
+                tabs: launch?.Tab == true ? true : null, activation: launch?.RequestId ?? default);
             targetGroup = null;
             UpdateTarget();
             // Count explicit saved opens. Quick connect, recovery, and reattaching
@@ -468,6 +474,10 @@ internal sealed partial class Launcher : Window
                 catch (Exception ex) { await Warn(dialog, ex.Message); }
             }));
         body.Children.Add(safety);
+        var searchConnections = Check("Show saved connections in PowerToys search", "SearchConnections", app.Options.SearchConnections);
+        searchConnections.IsVisible = OperatingSystem.IsWindows();
+        ToolTip.SetTip(searchConnections, "Publishes connection names, destinations, usernames and groups on this PC. Credentials stay in BoostSSH. Hidden while PIN-locked.");
+        body.Children.Add(searchConnections);
         body.Children.Add(UiDivider());
         body.Children.Add(Section("Encrypted backup files"));
         body.Children.Add(Row(Action("Import…", "Import", () => Backup(dialog, false)),
@@ -518,7 +528,7 @@ internal sealed partial class Launcher : Window
             try
             {
                 app.Configure(new(tabs.IsChecked == true, ask.IsChecked == true, pq.IsChecked == true,
-                    (double)(size.Value ?? 15), dark.IsChecked == true, compact.IsChecked == true));
+                    (double)(size.Value ?? 15), dark.IsChecked == true, compact.IsChecked == true, searchConnections.IsChecked == true));
                 dialog.Close();
             }
             catch (Exception e) { await Warn(dialog, e.Message); }

@@ -59,11 +59,14 @@ def suite_reports(out, suites, modules, verify_binaries):
         reports += found
         if not verify_binaries:
             continue
-        testbin = suite.parent / 'bin/qa/Release/net10.0'
+        framework = ElementTree.parse(suite).findtext("./PropertyGroup/TargetFramework") or "net10.0"
+        testbin = suite.parent / 'bin/qa/Release' / framework
         for library in modules:
             binary = testbin / library
             if binary.is_file():
-                built = ROOT / 'src' / library[:-4] / 'bin/qa/Release/net10.0' / library
+                project = ROOT / 'src' / library[:-4] / (library[:-4] + '.csproj')
+                target = ElementTree.parse(project).findtext("./PropertyGroup/TargetFramework") or "net10.0"
+                built = ROOT / 'src' / library[:-4] / 'bin/qa/Release' / target / library
                 check(hashlib.sha256(binary.read_bytes()).digest() == hashlib.sha256(built.read_bytes()).digest(),
                       f"Different production binary {binary}")
     return reports
@@ -94,15 +97,20 @@ def main():
                       help='Combine two complete, validated sets of reports from the same checkout.')
     args = parser.parse_args()
     out = ROOT / 'artifacts' / 'coverage'
-    suites = sorted((ROOT / 'tests').glob('*.Tests/*.csproj'))
-    modules = {p.stem + '.dll' for p in (ROOT / 'src').glob('*/*.csproj')}
+    all_suites = sorted((ROOT / 'tests').glob('*.Tests/*.csproj'))
+    suites = [p for p in all_suites if '.Windows.Tests' not in p.stem]
+    windows_suites = [p for p in all_suites if '.Windows.Tests' in p.stem]
+    common_modules = {p.stem + '.dll' for p in (ROOT / 'src').glob('*/*.csproj')
+                      if p.stem != 'BoostSSH.CommandPalette'}
+    modules = common_modules | {'BoostSSH.CommandPalette.dll'} if args.combine or sys.platform == 'win32' else common_modules
     if args.combine:
         out.mkdir(parents=True, exist_ok=True)
         compare_test_results(*args.combine, suites)
-        reports = [report for folder in args.combine
-                   for report in suite_reports(folder, suites, modules, False)]
+        reports = suite_reports(args.combine[0], suites + windows_suites, modules, False)
+        reports += suite_reports(args.combine[1], suites, modules, False)
     else:
-        reports = suite_reports(out, suites, modules, True)
+        selected = suites + windows_suites if sys.platform == 'win32' else suites
+        reports = suite_reports(out, selected, modules, True)
     branches, lines = collect(reports, modules)
     for module in sorted(modules):
         counts = [hit for key, hit in branches.items() if key[0] == module]

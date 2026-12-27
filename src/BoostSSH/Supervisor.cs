@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO.Pipes;
 using System.Threading.Channels;
+using BoostSSH.Launching;
 
 namespace BoostSSH;
 
@@ -32,6 +33,9 @@ internal sealed class Supervisor(string instance, CredentialBroker? broker = nul
         Channel.CreateBounded<Event>(new BoundedChannelOptions(256) { SingleReader = true });
     private readonly Channel<Packet> launches = Channel.CreateBounded<Packet>(128);
     private readonly HashSet<Guid> starting = [];
+    private readonly Dictionary<Guid, Packet> activations = [];
+    private readonly HashSet<Guid> completedActivations = [];
+    private readonly Queue<Guid> completedOrder = [];
     private Link? desktop;
     private readonly HashSet<Task> children = [];
     internal Func<string, CancellationToken, Task<(Process? Process, Link Link)>> StartChild { get; init; }
@@ -48,23 +52,33 @@ internal sealed class Supervisor(string instance, CredentialBroker? broker = nul
 
     private async Task Listen()
     {
-        // Keep the listener bound across activation requests. Recreating a
-        // Unix socket here can discard a second connection in the accept queue.
         using var server = new NamedPipeServerStream(instance, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
             PipeOptions.CurrentUserOnly | PipeOptions.Asynchronous);
         while (!stop.IsCancellationRequested)
         {
             await server.WaitForConnectionAsync(stop.Token);
-            await events.Writer.WriteAsync(new(null, new(Op.Launch)), stop.Token);
-            // Connect validates the server owner after the kernel accepts the
-            // client. Let it finish and close before recycling the handle.
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
             timeout.CancelAfter(TimeSpan.FromSeconds(2));
-            try { _ = await server.ReadAsync(new byte[1], timeout.Token); }
-            catch (OperationCanceledException) when (!stop.IsCancellationRequested) { }
-            catch (IOException) { }
-            server.Disconnect();
+            try
+            {
+                var request = await LaunchRequest.Read(server, timeout.Token);
+                var message = request == null ? new Packet(Op.Launch) :
+                    new Packet(Op.Launch, Data: request.Encode(), Request: request.RequestId);
+                await events.Writer.WriteAsync(new(null, message), timeout.Token);
+                if (request != null) await server.WriteAsync(new byte[] { 1 }, timeout.Token);
+            }
+            catch (Exception error) when (error is InvalidDataException or IOException or ArgumentException or System.Text.Json.JsonException
+                or OperationCanceledException) { }
+            finally { server.Disconnect(); }
         }
+    }
+
+    private void CompleteActivation(Guid id)
+    {
+        if (!activations.Remove(id)) return;
+        completedActivations.Add(id);
+        completedOrder.Enqueue(id);
+        if (completedOrder.Count > 256) completedActivations.Remove(completedOrder.Dequeue());
     }
 
     private async Task Relay(Process? child, Link link, Guid id)
@@ -119,7 +133,8 @@ internal sealed class Supervisor(string instance, CredentialBroker? broker = nul
             await Deliver(desktop, session.Header);
             await Deliver(session.Worker, new(Op.Attach));
         }
-        if (sessions.Count == 0)
+        foreach (var activation in activations.Values) await Deliver(desktop, activation);
+        if (sessions.Count == 0 && activations.Count == 0)
             await Deliver(desktop, new(Op.Launch));
     }
 
@@ -166,8 +181,12 @@ internal sealed class Supervisor(string instance, CredentialBroker? broker = nul
     private async Task<bool> FromDesktop(Packet msg)
     {
         if (msg.Kind == Op.Exit) return false;
+        if (msg.Kind == Op.Activated) { CompleteActivation(msg.Request); return true; }
         if (msg.Kind == Op.Open)
         {
+            // The ordered desktop stream commits a launch before its final ack.
+            // Do not replay it if that desktop dies between those two messages.
+            CompleteActivation(msg.Request);
             if (broker != null)
             {
                 try { msg = broker.Redeem(msg); }
@@ -207,8 +226,10 @@ internal sealed class Supervisor(string instance, CredentialBroker? broker = nul
         return true;
     }
 
-    public async Task<int> Run()
+    public async Task<int> Run(LaunchRequest? initial = null)
     {
+        if (initial != null)
+            activations.Add(initial.RequestId, new(Op.Launch, Data: initial.Encode(), Request: initial.RequestId));
         _ = Listen();
         var launching = StartWorkers();
         var restarts = new Queue<DateTime>();
@@ -262,6 +283,16 @@ internal sealed class Supervisor(string instance, CredentialBroker? broker = nul
                 }
                 else if (source == null)
                 {
+                    if (msg.Kind == Op.Launch && msg.Request != Guid.Empty)
+                    {
+                        if (completedActivations.Contains(msg.Request) || activations.ContainsKey(msg.Request)) continue;
+                        if (activations.Count >= 128)
+                        {
+                            await Deliver(desktop, new(Op.Fail, Text: "Too many pending launch requests."));
+                            continue;
+                        }
+                        activations.Add(msg.Request, msg);
+                    }
                     if (desktop != null) await Deliver(desktop, msg);
                     else await RestoreDesktop(manual: true);
                 }

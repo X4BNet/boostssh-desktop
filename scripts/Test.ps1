@@ -32,6 +32,7 @@ try {
     }
     $failures = @()
     foreach ($project in Get-ChildItem "$root/tests/*.Tests/*.csproj" | Sort-Object Name) {
+        if (!$IsWindows -and $project.BaseName -like "*.Windows.Tests") { continue }
         dotnet test $project.FullName @build -c Release -p:BaseOutputPath=bin/qa/ --settings coverage.runsettings --results-directory "$dest/$($project.BaseName)" --logger trx
         if ($LASTEXITCODE) { $failures += $project.Name }
     }
