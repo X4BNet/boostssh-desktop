@@ -204,6 +204,12 @@ internal static class ClusterActions
     internal static Task<string> RunAsync(string root, LocalProfile profile, Query query,
                                          QueryProgress progress, CancellationToken token)
     {
+        if (query.Operation == Operation.ConnectionInfo)
+        {
+            _ = query.Arguments();
+            token.ThrowIfCancellationRequested();
+            return VersionProbe.InformationAsync(profile.Selected, profile.Pin, token);
+        }
         var tools = new VerifiedTools(Path.Combine(root, "clients"), VerifiedTools.Official, progress.ConfirmDownload);
         return RunCore(root, profile, query, progress, token, VersionProbe.ResolveAsync, tools.OpenAsync, Execute);
     }

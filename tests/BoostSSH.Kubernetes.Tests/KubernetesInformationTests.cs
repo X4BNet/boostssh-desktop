@@ -10,6 +10,25 @@ namespace BoostSSH.Kubernetes.Tests;
 
 public sealed class KubernetesInformationTests
 {
+    [Fact]
+    public async Task InfoUsesTheSameCredentialRedactionAsOtherClusterResults()
+    {
+        using var folder = new TestFolder();
+        var profile = KubeConfigTests.Profile();
+        new LocalProfiles(folder.Root).Save([profile]);
+        var store = new KubeProfiles(folder.Root, (_, selected, query, _, _) =>
+        {
+            Assert.Equal(Operation.ConnectionInfo, query.Operation);
+            return Task.FromResult("Server version: " + selected.Selected.Token);
+        });
+        var view = Assert.Single(store.List());
+        var text = await store.RunAsync(new(view.Id, view.Name, view.Context, view.Namespace, view.Pin),
+            new(Operation.ConnectionInfo, view.Namespace), new(_ => { }, (_, _) => Task.FromResult(false)),
+            TestContext.Current.CancellationToken);
+        Assert.Contains("[redacted]", text);
+        Assert.DoesNotContain(profile.Selected.Token!, text);
+    }
+
     private sealed class Profiles : IKubeProfiles
     {
         internal readonly TaskCompletionSource<string> Result = new();
