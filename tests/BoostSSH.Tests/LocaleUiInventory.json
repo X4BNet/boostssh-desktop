@@ -18,10 +18,11 @@
   "Security.cs": 1,
   "SessionTabs.cs": 1,
   "SessionWindow.cs": 1,
+  "SessionInformation.cs": 1,
   "Sharing.cs": 2,
   "TerminalCommands.cs": 2,
   "TerminalSettingsPage.cs": 1,
   "Ui.cs": 4,
-  "KubernetesWindow.cs": 2,
+  "KubernetesWindow.cs": 3,
   "TranscriptWindow.cs": 1
 }

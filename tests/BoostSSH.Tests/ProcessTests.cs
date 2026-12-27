@@ -80,7 +80,9 @@ public class ProcessTests
         // Keep the read half open for the cursor-position reply. Closing the
         // socket with unread data would turn this graceful EOF into a reset.
         socket.Client.Shutdown(SocketShutdown.Send);
+        var disconnected = Until(test.A, Op.Info);
         Assert.Equal(0, await worker.WaitAsync(TimeSpan.FromSeconds(5),ct));
+        Assert.Equal("Disconnected", (await disconnected).Details!.State);
     }
 
     [Theory]
@@ -115,7 +117,13 @@ public class ProcessTests
         client.Client.Shutdown(SocketShutdown.Send);
         // The supervisor drains the pipe concurrently and only closes its
         // worker end once Run returns. It never acknowledges the first frame here.
-        var finalRead = pipe.A.Read(token);
+        async Task<Packet> DrainFinalOutput()
+        {
+            var frame = await pipe.A.Read(token);
+            Assert.Equal("Disconnected", (await Until(pipe.A, Op.Info)).Details!.State);
+            return frame;
+        }
+        var finalRead = DrainFinalOutput();
         Assert.Equal(0, await worker.WaitAsync(token));
         pipe.B.Dispose();
         var tail = await finalRead;

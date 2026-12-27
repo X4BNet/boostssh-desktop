@@ -485,10 +485,12 @@ public sealed class KubernetesWindow : Window
                 new QueryProgress(_ => { }, (_, _) => Task.FromResult(false)), stop.Token);
             stop.Token.ThrowIfCancellationRequested();
             var dialog = new Window { Title = "Kubernetes session info", Width = 560, Height = 340,
+                FlowDirection = this.FlowDirection, ShowInTaskbar = false, CanMinimize = false,
                 MinWidth = 360, MinHeight = 240, WindowStartupLocation = WindowStartupLocation.CenterOwner };
             var text = Field("InfoDetails", "Kubernetes session info", "");
             text.Text = details;
             text.IsReadOnly = text.AcceptsReturn = true;
+            text.FlowDirection = FlowDirection.LeftToRight;
             text.TextWrapping = TextWrapping.Wrap;
             var close = Button("CloseInfo", "Close");
             close.IsCancel = true;

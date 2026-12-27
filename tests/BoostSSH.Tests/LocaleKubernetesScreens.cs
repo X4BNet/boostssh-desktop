@@ -71,7 +71,15 @@ public sealed partial class LocaleUiTests
             Click("Run");
             Assert.Contains("pod-1", Find<TextBox>("Output").Text);
             Observe("kube-results", window);
+            Click("Info");
+            var information = DialogChild(window);
+            Observe("kube-information", information);
+            Assert.Equal(Avalonia.Media.FlowDirection.LeftToRight, FindInfo(information).FlowDirection);
+            information.Close();
         }
         finally { window.Close(); }
     }
+
+    private static TextBox FindInfo(Window window) => window.GetVisualDescendants().OfType<TextBox>()
+        .Single(control => AutomationProperties.GetAutomationId(control) == "Kube.InfoDetails");
 }

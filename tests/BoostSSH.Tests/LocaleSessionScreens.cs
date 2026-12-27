@@ -26,7 +26,8 @@ public sealed partial class LocaleUiTests
         "connection-progress", "connection-failed", "terminal", "terminal-menu", "tabs",
         "compact-tabs", "all-tabs", "run-snippet", "host-review", "host-change", "password",
         "passphrase", "challenge", "disconnect", "files", "download-error", "upload-confirm",
-        "local-forwards", "forward-error", "capture-viewer", "merge-source", "merge-target", "open-link"
+        "local-forwards", "forward-error", "capture-viewer", "merge-source", "merge-target", "open-link",
+        "session-information"
     ];
 
 
@@ -67,6 +68,14 @@ public sealed partial class LocaleUiTests
         first.View.Snapshot = engine.Snapshot();
         Observe("terminal", window);
         CheckTerminalPeer(first.View, "TEST OUTPUT");
+        first.Alive = false;
+        var information = SessionInformation.Show(first);
+        var infoWindow = DialogChild(window);
+        Observe("session-information", infoWindow);
+        CheckTechnical(infoWindow, "SessionInfoDetails");
+        infoWindow.Close();
+        await information;
+        first.Alive = true;
         Assert.Equal(FlowDirection.LeftToRight, SessionControl<TextBlock>(window, "Destination").FlowDirection);
 
         await SessionPrompts(desktop, first);
