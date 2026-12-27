@@ -49,7 +49,9 @@ These entries identify the main runtime dependencies from the [desktop](src/Boos
 | [Google APIs .NET Client](https://github.com/googleapis/google-api-dotnet-client) | 1.80.0 | Apache-2.0 |
 | [Bouncy Castle C#](https://github.com/bcgit/bc-csharp) | 2.7.0 | MIT |
 | [SSH.NET](https://github.com/sshnet/SSH.NET/tree/eaa52dba9555ca1ce57972557277c46733987dc5) | 2026.0.1 | [MIT](#sshnet-license). The agent uses SSH.NET to read and sign with SSH keys. The SSH transport uses libssh. |
-| [Microsoft.Extensions.Logging.Abstractions and Microsoft.Extensions.DependencyInjection.Abstractions](https://github.com/dotnet/runtime) | 8.0.3 and 8.0.2 | MIT, same license text as the .NET runtime |
+| [ModelContextProtocol.Core](https://github.com/modelcontextprotocol/csharp-sdk/tree/4e4544d127659e0966aeaa404c12932cc0e1572f) | 2.5.0 | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0). © Model Context Protocol a Series of LF Projects, LLC. |
+| [Microsoft.Extensions.AI.Abstractions](https://github.com/dotnet/extensions/tree/ec513f282588f3913b27da41b51bca01c333b3a7) | 11.1.0 | MIT. © Microsoft Corporation. All rights reserved. |
+| [Microsoft.Extensions.Logging.Abstractions, Microsoft.Extensions.DependencyInjection.Abstractions and System.Diagnostics.DiagnosticSource](https://github.com/dotnet/runtime) | 11.0.1 | MIT, same license text as the .NET runtime |
 | [Microsoft.Data.Sqlite](https://github.com/dotnet/efcore) and [System.Security.Cryptography.ProtectedData](https://github.com/dotnet/runtime) | 10.0.16 | MIT |
 | [YamlDotNet](https://github.com/aaubry/YamlDotNet) | 18.1.2 | MIT |
 | [SQLitePCLRaw](https://github.com/ericsink/SQLitePCL.raw), including the bundled SQLite native asset | 2.1.14 | Apache-2.0 for SQLitePCLRaw. See also [SQLite copyright](https://www.sqlite.org/copyright.html). |
@@ -93,6 +95,8 @@ SOFTWARE.
 ## Optional external tools
 
 The [companion SSH agent](docs/Agent.md) can be used with separately installed OpenSSH clients. The [BoostSSH WSL helper](assets/agent/boostssh-agent.py) uses the distribution's Python 3 and WSL interop tools. BoostSSH does not bundle OpenSSH, Python or WSL.
+
+The optional [AI assistant integration](docs/AI.md) can register the app with a separately installed Codex CLI. BoostSSH does not bundle Codex or a model.
 
 Both clients download [kubectl](https://github.com/kubernetes/kubernetes) and [Helm](https://github.com/helm/helm) from their projects on demand. Both projects use Apache-2.0. The [tool catalog](src/BoostSSH.Kubernetes/ToolCatalog.cs) records the download sources and digests. Both desktop packages exclude these tools. Linux uses the upstream kubectl binaries and Helm tarballs for amd64 and arm64.
 

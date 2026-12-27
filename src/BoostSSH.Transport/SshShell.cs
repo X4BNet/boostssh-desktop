@@ -119,7 +119,7 @@ public sealed partial class SshShell : IAsyncDisposable
                     throw new OperationCanceledException("SSH host key was not accepted.", token);
 
                 await prompts.ReportPhaseAsync(SshConnectionPhase.Authenticating, token);
-                await shell.AuthenticateAsync(options, prompts, token);
+                await shell.AuthenticateAsync(options, prompts, key, token);
                 await prompts.ReportPhaseAsync(SshConnectionPhase.Authenticated, token);
                 shell.input = SocketReadiness.Create(shell);
                 return shell;

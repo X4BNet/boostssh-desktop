@@ -15,6 +15,11 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        // MCP clients own the process and its standard streams. Never enter the
+        // GUI, profile or normal instance-activation path for an adapter launch.
+        if (args is ["--mcp", ..])
+            return args.Length == 1 ? McpStdio.Run().GetAwaiter().GetResult() : 2;
+
         try
         {
             if (args is ["--wsl-agent", ..])
@@ -44,6 +49,14 @@ internal static class Program
             if (parsed.Code != 0 || parsed.Request == null) return parsed.Code;
             if (OperatingSystem.IsLinux() && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("DISPLAY")))
             {
+                if (args is ["--help"])
+                {
+                    Console.WriteLine("Usage: BoostSSH [--viewer | --mcp]\nStart the desktop, open the offline capture viewer or serve MCP over standard input and output.");
+                    return 0;
+                }
+                if (args is ["--viewer" or "--smoke-test"])
+                    return AppBuilder.Configure<App>().UsePlatformDetect().StartWithClassicDesktopLifetime(args);
+                if (args.Length != 0) return 2;
                 Console.Error.WriteLine("BoostSSH requires an X11 display or XWayland.");
                 return 1;
             }

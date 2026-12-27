@@ -17,12 +17,15 @@ internal sealed partial class App : Application
     internal static Link Hub = null!;
     internal static BrokerChannel? Control;
     internal Profiles Store { get; private set; } = null!;
+    internal McpAssistant Assistant { get; private set; } = null!;
     internal Account Account { get; private set; } = null!;
     internal Preferences Options { get; private set; } = new();
     internal readonly Dictionary<Guid, SessionWindow> Windows = [];
     private Func<LoginRequest, string> issue = null!;
     // The supervisor may queue a launch before it creates the worker and sends Attached.
-    private readonly Dictionary<Guid, Guid> pendingGroups = [];
+    private readonly Dictionary<Guid, (Guid Group, string Profile)> pendingGroups = [];
+    internal IEnumerable<(Guid Id, string Profile)> PendingSessions =>
+        pendingGroups.Select(pair => (pair.Key, pair.Value.Profile));
     private readonly Dictionary<Guid, Session> live = [];
     internal bool HasConnections => pendingGroups.Count != 0 || Windows.Values.Any(w => w.HasRunning);
     private IClassicDesktopStyleApplicationLifetime lifetime = null!;
@@ -59,12 +62,13 @@ internal sealed partial class App : Application
         control.Listen(FromBroker);
         InitializeProfile(new Profiles(control));
         var touchKeyboard = TouchKeyboard.Install();
-        lifetime.Exit += (_, _) => { RemoveAgentTray(); syncTimer.Stop(); touchKeyboard.Dispose(); Account.Dispose(); Store.Dispose(); };
+        lifetime.Exit += (_, _) => { Assistant.Dispose(); RemoveAgentTray(); syncTimer.Stop(); touchKeyboard.Dispose(); Account.Dispose(); Store.Dispose(); };
         syncTimer.Tick += async (_, _) => await Account.BackgroundSync();
         syncTimer.Start();
         await Unlock();
         if (quitting) return;
         Account.RefreshBroker();
+        Assistant.Start();
         if (OperatingSystem.IsWindows())
             UpdateAgentTray(control.Call<AgentSettings>("agent.get"));
         WatchLock();
@@ -77,6 +81,8 @@ internal sealed partial class App : Application
         issue = issueTicket ?? (request => (profiles.Broker ??
             throw new InvalidOperationException("Reconnect to the credential broker.")).Call<string>("issue", request));
         Store = profiles;
+        Assistant?.Dispose();
+        Assistant = new McpAssistant(this);
         Account = new Account(Store);
         Options = Store.Get<Preferences>("options") ?? new();
         ApplySyncedPreferences();
@@ -276,7 +282,7 @@ internal sealed partial class App : Application
         return hops;
     }
 
-    internal void Open(SyncedConnection p, string? startup, Guid? group = null,
+    internal Guid Open(SyncedConnection p, string? startup, Guid? group = null,
         IReadOnlyList<SyncedConnection>? available = null,
         ForwardTarget[]? forwards = null, string? collection = null, bool? tabs = null, Guid activation = default)
     {
@@ -288,12 +294,13 @@ internal sealed partial class App : Application
             var visible = Windows.Values.Where(x => x.IsVisible);
             group = (visible.FirstOrDefault(x => x.WindowState != WindowState.Minimized)
                 ?? visible.FirstOrDefault())?.Group;
-            if (group == null && pendingGroups.Count != 0) group = pendingGroups.Values.First();
+            if (group == null && pendingGroups.Count != 0) group = pendingGroups.Values.First().Group;
         }
         var placement = new Placement(group ?? Guid.NewGuid(), Active: true);
         string ticket = issue(new(id, p, Account.Revision, startup, forwards, collection));
-        pendingGroups.Add(id, placement.Group);
+        pendingGroups.Add(id, (placement.Group, p.Id));
         Send(new(Op.Open, id, ticket, Place: placement, Request: activation));
+        return id;
     }
 
     internal static string Canonical(string host, int port)

@@ -50,7 +50,7 @@ public sealed partial class SyncState
 
     // Retention is explicit and bound to the original version. Markers cannot
     // retrieve data and never enter the stored or synced representation.
-    internal SyncedIdentity RestoreFields(SyncedIdentity draft)
+    internal SyncedIdentity RestoreFields(SyncedIdentity draft, Action<string>? retained = null)
     {
         string Original(string value, string field)
         {
@@ -60,6 +60,7 @@ public sealed partial class SyncState
                 || VaultSnapshot.Visible(versions) is not { Record: { } row } current
                 || Marker(id, current.Dot) != value || row.Get(field) is not { } saved)
                 throw new InvalidOperationException("This identity changed. Review the saved login again.");
+            retained?.Invoke(id);
             return saved;
         }
         return draft with
