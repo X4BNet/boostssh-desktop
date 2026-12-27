@@ -32,7 +32,7 @@ internal sealed partial class KubeWorkspaceWindow : Window
     private bool initializing = true;
 
     internal KubeWorkspaceWindow(WorkspaceClient client, KubeEdit profile, string server, string route,
-        LiveClusterStream[]? resumed = null)
+        LiveClusterStream[]? resumed = null, Control? artwork = null)
     {
         this.client = client;
         this.server = server;
@@ -46,21 +46,32 @@ internal sealed partial class KubeWorkspaceWindow : Window
         MinWidth = 780;
         MinHeight = 530;
         var address = Heading(profile.Name);
+        address.FontSize = 20;
+        ToolTip.SetTip(address, profile.Name);
         var endpoint = new TextBlock { Text = $"{profile.Context}  ·  {server}  ·  {route}",
-            TextTrimming = TextTrimming.CharacterEllipsis };
+            Classes = { "muted" }, FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis };
         ToolTip.SetTip(endpoint, endpoint.Text);
-        var header = new Grid { ColumnDefinitions = new("*,Auto,Auto"), ColumnSpacing = 16 };
-        header.Children.Add(new StackPanel { Spacing = 2, Children = { address, endpoint } });
-        var namespaces = new StackPanel { Spacing = 2, Children = { new TextBlock { Text = "Namespace" }, scope } };
+        var header = new Grid { ColumnDefinitions = new("*,Auto,Auto"), ColumnSpacing = 12 };
+        var cluster = new DockPanel { VerticalAlignment = VerticalAlignment.Center };
+        if (artwork != null)
+        {
+            DockPanel.SetDock(artwork, Dock.Left);
+            artwork.Margin = new Thickness(0, 0, 12, 0);
+            cluster.Children.Add(artwork);
+        }
+        cluster.Children.Add(new StackPanel { Spacing = 3, Children = { address, endpoint } });
+        header.Children.Add(cluster);
+        var namespaces = Horizontal(new TextBlock { Text = "Namespace", Classes = { "muted" },
+            VerticalAlignment = VerticalAlignment.Center }, scope);
+        namespaces.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(namespaces, 1);
         header.Children.Add(namespaces);
         var console = Action("kubectl…", KubectlConsole);
-        console.VerticalAlignment = VerticalAlignment.Bottom;
         Identify(console, "Kubectl", "Local kubectl console");
         var sessions = Action("Sessions…", ShowSessions);
         Identify(sessions, "Sessions", "Active sessions and file transfers");
         var actions = Horizontal(sessions, console);
-        actions.VerticalAlignment = VerticalAlignment.Bottom;
+        actions.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(actions, 2);
         header.Children.Add(actions);
         Identify(scope, "Scope", "Namespace");
@@ -68,27 +79,34 @@ internal sealed partial class KubeWorkspaceWindow : Window
         scope.SelectedIndex = 1;
         scope.SelectionChanged += async (_, _) =>
         {
+            ToolTip.SetTip(scope, scope.SelectedItem);
             if (!initializing) await Safe(() => Navigate(tab));
         };
         foreach (var name in new[] { "Overview", "Resources", "Metrics", "Applications", "History" })
         {
             int index = links.Count;
             var button = Action(name, () => Navigate(index));
+            button.Classes.Add("workspaceTab");
             Identify(button, name, name);
             links.Add(button);
             navigation.Children.Add(button);
         }
         var refresh = Action("Refresh", () => Navigate(tab));
         var apply = Action("Apply YAML…", ApplyManifest);
+        Identify(refresh, "Refresh", "Refresh this page");
+        Identify(apply, "Apply", "Apply YAML");
         var tools = Horizontal(refresh, apply);
+        tools.Margin = new Thickness(0, 0, 0, 8);
+        tools.VerticalAlignment = VerticalAlignment.Center;
         var bar = new DockPanel { LastChildFill = true };
         DockPanel.SetDock(tools, Dock.Right);
         bar.Children.Add(tools);
         bar.Children.Add(navigation);
-        var top = new StackPanel { Spacing = 14, Margin = new Thickness(18, 14, 18, 12), Children = { header, bar } };
-        var foot = new Border { Classes = { "footer" }, Padding = new Thickness(18, 10), Child = footer };
+        var top = new Border { Classes = { "workspaceRule" }, Padding = new Thickness(18, 12, 18, 0),
+            Child = new StackPanel { Spacing = 10, Children = { header, bar } } };
+        var foot = new Border { Classes = { "footer" }, Padding = new Thickness(18, 8), Child = footer };
         Identify(footer, "State", "Status");
-        page.Margin = new Thickness(18, 0, 18, 12);
+        page.Margin = new Thickness(18, 14, 18, 12);
         var panel = new DockPanel();
         DockPanel.SetDock(top, Dock.Top);
         DockPanel.SetDock(foot, Dock.Bottom);
@@ -256,8 +274,8 @@ internal sealed partial class KubeWorkspaceWindow : Window
         tab = index;
         for (int i = 0; i < links.Count; i++)
         {
-            links[i].Classes.Set("accent", i == index);
-            links[i].Classes.Set("flat", i != index);
+            links[i].Classes.Set("current", i == index);
+            AutomationProperties.SetHelpText(links[i], i == index ? "Current page" : "");
         }
         var ct = view.Token;
         page.Content = new TextBlock { Text = "Loading…" };
@@ -312,39 +330,7 @@ internal sealed partial class KubeWorkspaceWindow : Window
         scope.ItemsSource = names;
         scope.SelectedItem = current;
         initializing = false;
-        var panel = new StackPanel { Spacing = 12 };
-        panel.Children.Add(Heading("Cluster health"));
-        var buttons = new WrapPanel();
-        foreach (var (name, group) in new[] { ("pods",""), ("deployments","apps"), ("statefulsets","apps"),
-                     ("daemonsets","apps"), ("nodes",""), ("namespaces","") })
-        {
-            var section = sections[name];
-            var rows = section.Items().ToList();
-            var unavailable = section?["overview"]?["complete"]?.ToString() == "false" || section?["items"] == null;
-            var issue = rows.Count(WorkspaceResources.NeedsAttention);
-            var count = unavailable && rows.Count == 0 ? "Unavailable" :
-                $"{rows.Count}{(unavailable ? "+" : "")} total" + (issue == 0 ? "" : $" · {issue} to review");
-            var button = Action($"{char.ToUpperInvariant(name[0])}{name[1..]} · {count}", () => Browse(group, name));
-            button.MinWidth = 195;
-            button.MinHeight = 74;
-            button.Margin = new Thickness(0, 0, 8, 8);
-            buttons.Children.Add(button);
-        }
-        panel.Children.Add(buttons);
-        panel.Children.Add(Heading("Warnings in the last hour"));
-        var events = sections["events"].Items().ToArray();
-        if (events.Length == 0)
-            panel.Children.Add(new TextBlock { Text = sections["events"]?["items"] == null ? "Event access unavailable." : "No warnings returned." });
-        foreach (var e in events.Take(30))
-            panel.Children.Add(new TextBlock { Text = $"{e["involvedObject"].Str("name")}   {e.Str("reason")}   {e.Str("message")}",
-                TextWrapping = TextWrapping.Wrap });
-        panel.Children.Add(Action("View events", () => Browse("", "events")));
-        panel.Children.Add(Heading("CPU and memory"));
-        var metrics = sections["nodeMetrics"].Items().Select(n => $"{n["metadata"].Str("name")}   CPU {n["usage"].Str("cpu")}   Memory {n["usage"].Str("memory")}")
-            .Concat(sections["podMetrics"].Items().SelectMany(p => p["containers"].Items().Select(c =>
-                $"{p["metadata"].Str("name")} / {c.Str("name")}   CPU {c["usage"].Str("cpu")}   Memory {c["usage"].Str("memory")}")));
-        panel.Children.Add(new TextBlock { Text = string.Join("\n", metrics.Take(100).DefaultIfEmpty("Metrics API unavailable or empty.")) });
-        page.Content = new ScrollViewer { Content = panel };
+        page.Content = OverviewPage(sections, ct);
         Status($"Overview · {scope.SelectedItem} · {DateTime.Now:t}");
     }
 

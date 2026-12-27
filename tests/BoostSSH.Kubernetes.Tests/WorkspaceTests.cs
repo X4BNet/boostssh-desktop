@@ -10,7 +10,7 @@ using Xunit;
 
 namespace BoostSSH.Kubernetes.Tests;
 
-public sealed class WorkspaceTests
+public sealed partial class WorkspaceTests
 {
     private sealed class Cluster : IKubeProfiles
     {
@@ -91,8 +91,7 @@ public sealed class WorkspaceTests
             Find<TextBox>(window, "Filter").Text = "gate";
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(1, list.ItemCount);
-            foreach (int index in new[] { 1, 2, 3, 0 }) Find<ComboBox>(window, "Sort").SelectedIndex = index;
-            Click(window, "Pin / unpin");
+            BrowserAction(window, "Pin");
             Assert.Single(api.Preferences["pins"].Items());
             Click(window, "Save view");
             Click(window, "Save view");
@@ -160,8 +159,8 @@ public sealed class WorkspaceTests
             Assert.Equal("22", api.Calls.Last(m => m.Operation == "watch").Args.Str("resourceVersion"));
             Assert.Equal(new[] { "id", "new-id" }, list.Items.OfType<JsonNode>().Select(x => x["metadata"].Str("uid")));
             watch.IsChecked = false;
-            Click(window, "Pin / unpin");
-            Click(window, "Pin / unpin");
+            BrowserAction(window, "Pin");
+            BrowserAction(window, "Pin");
             Assert.Empty(api.Preferences["pins"].Items());
             Click(window, "Find across kinds…");
             Assert.Empty(window.OwnedWindows);
@@ -235,7 +234,8 @@ public sealed class WorkspaceTests
                 "findResources" when m.Args.Str("continue") == "" => new("result", new JsonObject { ["continue"] = "next" }),
                 _ => new("result", new JsonObject { ["items"] = batch.DeepClone() })
             };
-            Click(window, "Load");
+            BrowserAction(window, "Selectors");
+            BrowserAction(window, "Load");
             Assert.Equal(2000, Find<ListBox>(window, "List").ItemCount);
             Assert.Contains("limit", Find<TextBlock>(window, "State").Text);
             Click(window, "Find across kinds…");

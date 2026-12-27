@@ -31,7 +31,7 @@ internal sealed partial class KubeWorkspaceWindow
         ct.ThrowIfCancellationRequested();
         if (catalog.Length == 0) throw new InvalidDataException("No listable resources. Check discovery permissions.");
         var pins = Preferences["pins"].Items().Select(x => x.ToString()).ToHashSet();
-        var type = new ComboBox { Width = 300, ItemsSource = catalog.OrderByDescending(k => pins.Contains(k.Key))
+        var type = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = catalog.OrderByDescending(k => pins.Contains(k.Key))
             .ThenBy(k => k.Kind).ToArray() };
         var saved = savedFilter;
         savedFilter = null;
@@ -40,61 +40,166 @@ internal sealed partial class KubeWorkspaceWindow
         if (saved != null && requested == null)
             throw new InvalidDataException("This saved API version is unavailable. Select the current kind from Resources.");
         type.SelectedItem = requested ?? catalog[0];
-        var labels = new TextBox { PlaceholderText = "Label selector · app=web", Width = 215 };
-        var fields = new TextBox { PlaceholderText = "Field selector", Width = 245 };
-        ToolTip.SetTip(fields, "For example, status.phase=Running");
-        var filter = new TextBox { PlaceholderText = "Filter by name, namespace or labels", Width = 265 };
-        var sort = new ComboBox { ItemsSource = new[] { "Name", "Namespace", "Newest", "Health" }, SelectedIndex = 0 };
-        var watch = new CheckBox { Content = "Watch" };
+        var labels = new TextBox { PlaceholderText = "Label selector · app=web" };
+        var fields = new TextBox { PlaceholderText = "Field selector · status.phase=Running" };
+        var filter = new TextBox { PlaceholderText = "Filter by name, namespace or labels" };
+        var watch = new CheckBox { Content = "Watch", VerticalAlignment = VerticalAlignment.Center };
+        ToolTip.SetTip(watch, "Follow live updates for this resource type");
+        var columns = new BrowserColumns();
+        int sort = 0;
+        bool reverse = false;
         if (saved != null)
         {
             fields.Text = saved.Str("fields");
             labels.Text = saved.Str("labels");
             filter.Text = saved.Str("filter");
-            if (int.TryParse(saved.Str("sort"), out int choice) && choice is >= 0 and <= 3) sort.SelectedIndex = choice;
+            if (saved["columns"] is JsonArray selected)
+            {
+                columns.Visible.Clear();
+                columns.Visible.Add(0);
+                foreach (var column in selected)
+                {
+                    int index = Array.IndexOf(BrowserColumns.Names, column?.ToString());
+                    if (index > 0) columns.Visible.Add(index);
+                }
+            }
+            if (int.TryParse(saved.Str("sort"), out int choice) && columns.Visible.Contains(choice)) sort = choice;
+            reverse = saved["reverse"]?.GetValue<bool>() == true;
         }
-        var all = new ListBox();
+
+        var all = new ListBox
+        {
+            Padding = new Thickness(0), BorderThickness = new Thickness(0),
+            ItemTemplate = new FuncDataTemplate<JsonNode>((item, _) => item == null ? null : ResourceLine(item, columns))
+        };
+        all.PreparingContainer += (_, e) => e.Container.Classes.Add("resource");
+        ScrollViewer.SetHorizontalScrollBarVisibility(all, ScrollBarVisibility.Disabled);
         Identify(type, "Kind", "Resource type");
         Identify(all, "List", "Resources");
         Identify(labels, "Labels", "Label selector");
         Identify(fields, "Fields", "Field selector");
         Identify(filter, "Filter", "Filter resources");
-        Identify(sort, "Sort", "Sort resources");
+        Identify(watch, "Watch", "Watch for changes");
         var items = new Dictionary<string, JsonNode>();
         CancellationTokenSource? query = null;
-        all.ItemTemplate = new FuncDataTemplate<JsonNode>((item, _) =>
+
+        var count = new TextBlock { FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis };
+        var empty = new TextBlock { TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap };
+        Identify(empty, "Empty", "Resource list message");
+        var clearFilter = Action("Clear filter", () =>
         {
-            if (item == null) return null;
-            var line = new Grid { ColumnDefinitions = new("2*,*,*,Auto"), ColumnSpacing = 12, MinHeight = 32 };
-            var meta = item["metadata"];
-            var status = item["status"];
-            string[] values = [meta.Str("name"), meta.Str("namespace"), status.Str("phase") is { Length: > 0 } phase
-                ? phase : item.Str("kind"), WorkspaceResources.NeedsAttention(item) ? "Review" : "Details  ›"];
-            for (int i = 0; i < values.Length; i++)
-            {
-                var label = new TextBlock { Text = values[i], VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
-                ToolTip.SetTip(label, values[i]);
-                Grid.SetColumn(label, i);
-                line.Children.Add(label);
-            }
-            return line;
+            filter.Text = "";
+            filter.Focus();
+            return Task.CompletedTask;
         });
+        Identify(clearFilter, "ClearFilter", "Clear filter");
+        clearFilter.HorizontalAlignment = HorizontalAlignment.Center;
+        var notice = new StackPanel
+        {
+            VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center,
+            MaxWidth = 480, Spacing = 10, Children = { empty, clearFilter }
+        };
+        void Message(string text, bool clear = false, bool error = false)
+        {
+            empty.Text = text;
+            empty.Classes.Set("danger", error);
+            clearFilter.IsVisible = clear;
+            notice.IsVisible = empty.IsVisible = text.Length != 0;
+        }
+
+        // Saved sort indices predate the clickable headings. Keep their original order
+        // and default directions, including attention-first health and newest-first age.
+        bool loaded = false;
+        string[] headings = BrowserColumns.Names;
+        string[] ids = ["Name", "Namespace", "Newest", "Health", "Restarts", "Cpu", "Memory", "Ready", "Node", "Labels"];
+        var buttons = new Button[headings.Length];
+        for (int i = 0; i < headings.Length; i++)
+        {
+            int column = i;
+            var button = buttons[i] = new Button
+            {
+                Classes = { "flat" }, Padding = new Thickness(0), BorderThickness = new Thickness(0),
+                HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left
+            };
+            button.Click += (_, _) =>
+            {
+                reverse = sort == column && !reverse;
+                sort = column;
+                UpdateHeadings();
+                Draw();
+            };
+        }
+        var header = new Grid();
+        var table = ResourceTable(header, all, notice);
+        var viewport = new ScrollViewer
+        {
+            Content = table, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
+        };
+        void FitColumns() => table.Width = Math.Max(columns.MinWidth, viewport.Bounds.Width);
+        viewport.SizeChanged += (_, _) => FitColumns();
+        void UpdateColumns()
+        {
+            if (header.Children.FirstOrDefault() is Grid old) old.Children.Clear();
+            header.Children.Clear();
+            header.Children.Add(columns.Row(index => buttons[index]));
+            FitColumns();
+        }
+        UpdateColumns();
+        Identify(header, "Sort", "Sort resources");
+        void UpdateHeadings()
+        {
+            for (int i = 0; i < buttons.Length; i++)
+            {
+                var button = buttons[i];
+                bool selected = i == sort;
+                string order = i switch
+                {
+                    2 => reverse ? "oldest first" : "newest first",
+                    3 => reverse ? "attention last" : "attention first",
+                    4 or 5 or 6 => reverse ? "lowest first" : "highest first",
+                    _ => reverse ? "descending" : "ascending"
+                };
+                button.Content = headings[i] + (selected ? reverse ? "  ↓" : "  ↑" : "");
+                button.FontWeight = selected ? FontWeight.Bold : FontWeight.SemiBold;
+                string help = $"Sort by {headings[i]}" + (selected ? $" · {order}" : "");
+                ToolTip.SetTip(button, help);
+                Identify(button, "Sort" + ids[i], help);
+            }
+        }
+        UpdateHeadings();
 
         void Draw()
         {
+            if (!loaded) return;
             var selected = (all.SelectedItem as JsonNode)?["metadata"].Str("uid");
-            var visible = items.Values.Where(item => new[] { "name", "namespace", "labels" }
-                .Any(field => item["metadata"].Str(field).Contains(filter.Text ?? "", StringComparison.OrdinalIgnoreCase)));
-            var ordered = sort.SelectedIndex switch
+            string term = filter.Text ?? "";
+            var visible = items.Values.Where(item => term.Length == 0 ||
+                item["metadata"].Str("name").Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                item["metadata"].Str("namespace").Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                item["metadata"].Str("labels").Contains(term, StringComparison.OrdinalIgnoreCase));
+            IOrderedEnumerable<JsonNode> Order<T>(Func<JsonNode, T> key, bool descending = false) =>
+                descending != reverse ? visible.OrderByDescending(key) : visible.OrderBy(key);
+            var ordered = sort switch
             {
-                1 => visible.OrderBy(i => i["metadata"].Str("namespace")),
-                2 => visible.OrderByDescending(i => i["metadata"].Str("creationTimestamp")),
-                3 => visible.OrderByDescending(WorkspaceResources.NeedsAttention),
-                _ => visible.OrderBy(i => i["metadata"].Str("name"))
+                1 => Order(i => i["metadata"].Str("namespace")),
+                2 => Order(i => i["metadata"].Str("creationTimestamp"), true),
+                3 => Order(WorkspaceResources.NeedsAttention, true),
+                4 => Order(i => ResourceFacts.Restarts(i) ?? -1, true),
+                5 or 6 => Order(i => columns.Usage(i, sort) ?? (reverse ? double.MaxValue : -1), true),
+                7 => Order(ResourceFacts.Ready),
+                8 => Order(i => i["spec"].Str("nodeName")),
+                9 => Order(i => i["metadata"].Str("labels")),
+                _ => Order(i => i["metadata"].Str("name"))
             };
             var shown = ordered.ThenBy(i => i["metadata"].Str("name")).ToArray();
             all.ItemsSource = shown;
             all.SelectedItem = shown.FirstOrDefault(i => i["metadata"].Str("uid") == selected);
+            count.Text = term.Length == 0 ? $"{shown.Length:N0} resource{(shown.Length == 1 ? "" : "s")}" :
+                $"{shown.Length:N0} of {items.Count:N0} resources";
+            Message(items.Count == 0 ? "No resources found. Check the namespace and selectors." :
+                shown.Length == 0 ? "No resources match this filter." : "", shown.Length == 0 && term.Length != 0);
             Status($"{shown.Length} shown · {items.Count} loaded" +
                 (items.Count == 2000 ? " · limit reached, narrow the selection" : watch.IsChecked == true ? " · Watching" : ""));
         }
@@ -112,8 +217,22 @@ internal sealed partial class KubeWorkspaceWindow
             args["summary"] = true;
             args["selector"] = labels.Text?.Trim() ?? "";
             args["fieldSelector"] = fields.Text?.Trim() ?? "";
+            loaded = false;
+            count.Text = "Loading…";
+            Message($"Loading {kind.Resource}…");
             items.Clear();
             all.ItemsSource = null;
+            try { await ReadList(kind, args, token); }
+            catch (Exception error) when (!token.IsCancellationRequested)
+            {
+                count.Text = "Unable to load resources";
+                if (items.Count == 0) Message(Failure(error), error: true);
+                throw;
+            }
+        }
+
+        async Task ReadList(ResourceType kind, JsonObject args, CancellationToken token)
+        {
             for (int attempts = 0; ; attempts++)
             {
                 token.ThrowIfCancellationRequested();
@@ -130,6 +249,9 @@ internal sealed partial class KubeWorkspaceWindow
                     next = list?["metadata"].Str("continue") ?? "";
                     version = list?["metadata"].Str("resourceVersion") ?? "";
                 } while (next.Length != 0 && batch.Count < 2000);
+                await columns.LoadUsage(client, Namespace, kind, token);
+                token.ThrowIfCancellationRequested();
+                loaded = true;
                 items = batch;
                 Draw();
                 if (watch.IsChecked != true || batch.Count >= 2000) return;
@@ -147,30 +269,135 @@ internal sealed partial class KubeWorkspaceWindow
 
         Task OpenSelected() => type.SelectedItem is ResourceType selected && all.SelectedItem is JsonNode row
             ? Inspect(WorkspaceResources.Target(selected, row), ct) : Task.CompletedTask;
+        var details = new Button { Content = "Details", IsEnabled = false };
+        Identify(details, "Details", "Open resource details");
+        ToolTip.SetTip(details, "Open the selected resource (Enter or double-click)");
+        details.Click += async (_, _) => await Safe(OpenSelected);
+        all.SelectionChanged += (_, _) =>
+        {
+            details.IsEnabled = all.SelectedItem != null;
+            details.Classes.Set("accent", details.IsEnabled);
+        };
         all.DoubleTapped += async (_, _) => await Safe(OpenSelected);
-        all.KeyDown += async (_, e) => { if (e.Key == Avalonia.Input.Key.Enter) await Safe(OpenSelected); };
-        sort.SelectionChanged += (_, _) => Draw();
+        all.AddHandler(KeyDownEvent, async (_, e) =>
+        {
+            if (e.Key != Avalonia.Input.Key.Enter || all.SelectedItem == null) return;
+            e.Handled = true;
+            await Safe(OpenSelected);
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         filter.TextChanged += (_, _) => Draw();
-        var pin = Action("Pin / unpin", async () =>
+
+        var pin = new Button();
+        pin.Click += async (_, _) => await Safe(TogglePin);
+        async Task TogglePin()
         {
             if (type.SelectedItem is not ResourceType selected) return;
             if (!pins.Add(selected.Key)) pins.Remove(selected.Key);
             Preferences["pins"] = new JsonArray(pins.Select(s => (JsonNode?)JsonValue.Create(s)).ToArray());
+            UpdatePin();
             await SavePreferences();
             Status(pins.Contains(selected.Key) ? "Pinned. This type will appear first on your next visit." : "Unpinned.");
-        });
-        type.SelectionChanged += async (_, _) => await Safe(Load);
+        }
+        void UpdatePin()
+        {
+            if (type.SelectedItem is not ResourceType kind) return;
+            bool pinned = pins.Contains(kind.Key);
+            pin.Content = pinned ? "Unpin" : "Pin";
+            pin.Classes.Set("chosen", pinned);
+            string help = pinned ? "Unpin this resource type" : "Pin this resource type to the top of the list";
+            Identify(pin, "Pin", help);
+            ToolTip.SetTip(pin, help);
+            ToolTip.SetTip(type, kind.ToString());
+        }
+        UpdatePin();
+        type.SelectionChanged += async (_, _) => { UpdatePin(); await Safe(Load); };
         watch.IsCheckedChanged += async (_, _) => await Safe(Load);
-        var top = new WrapPanel { Children = { type, pin, labels, fields, Action("Load", Load) } };
-        foreach (var child in top.Children) child.Margin = new Thickness(0, 0, 6, 6);
-        var actions = new WrapPanel { Children = { filter, sort, watch, Action("Details", OpenSelected),
-            Action("Find across kinds…", () => FindAcross(filter.Text?.Trim() ?? "", ct)),
-            Action("Save view", () => SaveView((ResourceType)type.SelectedItem!, labels.Text ?? "", fields.Text ?? "",
-                filter.Text ?? "", sort.SelectedIndex)) } };
-        foreach (var child in actions.Children) child.Margin = new Thickness(0, 0, 6, 4);
-        var toolbar = new StackPanel { Margin = new Thickness(0, 0, 0, 8), Children = { top, actions } };
+
+        // A watch can run until navigation. Keep Apply available for replacing that query.
+        var apply = new Button { Content = "Apply selectors" };
+        Identify(apply, "Load", "Apply selectors");
+        apply.Click += async (_, _) => await Safe(Load);
+        var reset = new Button { Content = "Clear" };
+        Identify(reset, "ResetSelectors", "Clear selectors");
+        reset.Click += async (_, _) =>
+        {
+            labels.Text = fields.Text = "";
+            await Safe(Load);
+        };
+        var panel = BrowserRow("*,*,Auto,Auto", labels, fields, apply, reset);
+        Identify(panel, "SelectorPanel", "Label and field selectors");
+        var selectors = new Button();
+        int SelectorCount() => (string.IsNullOrWhiteSpace(labels.Text) ? 0 : 1) +
+            (string.IsNullOrWhiteSpace(fields.Text) ? 0 : 1);
+        void UpdateSelectors()
+        {
+            int active = SelectorCount();
+            selectors.Content = "Selectors" + (active == 0 ? "" : $" ({active})") + (panel.IsVisible ? "  ▴" : "  ▾");
+            string help = (panel.IsVisible ? "Hide" : "Show") + " label and field selectors";
+            Identify(selectors, "Selectors", help);
+            ToolTip.SetTip(selectors, help);
+        }
+        panel.IsVisible = SelectorCount() > 0;
+        UpdateSelectors();
+        selectors.Click += (_, _) =>
+        {
+            panel.IsVisible = !panel.IsVisible;
+            UpdateSelectors();
+            if (panel.IsVisible) labels.Focus();
+        };
+        labels.TextChanged += (_, _) => UpdateSelectors();
+        fields.TextChanged += (_, _) => UpdateSelectors();
+        panel.KeyDown += async (_, e) =>
+        {
+            if (e.Key != Avalonia.Input.Key.Enter || e.Source is not TextBox) return;
+            e.Handled = true;
+            await Safe(Load);
+        };
+        var find = Action("Find across kinds…", () => FindAcross(filter.Text?.Trim() ?? "", ct));
+        var save = Action("Save view", () => SaveView((ResourceType)type.SelectedItem!, labels.Text ?? "", fields.Text ?? "",
+            filter.Text ?? "", sort, reverse, columns.Shown.Select(i => headings[i])));
+        Identify(find, "Find", "Find across resource kinds");
+        Identify(save, "SaveView", "Save resource view");
+        var choices = new WrapPanel { IsVisible = false };
+        Identify(choices, "ColumnOptions", "Visible resource columns");
+        var choose = new Button { Content = "Columns  ▾" };
+        Identify(choose, "Columns", "Choose resource columns");
+        choose.Click += (_, _) =>
+        {
+            choices.IsVisible = !choices.IsVisible;
+            choose.Content = choices.IsVisible ? "Columns  ▴" : "Columns  ▾";
+        };
+        foreach (int index in BrowserColumns.Order.Skip(1))
+        {
+            var box = new CheckBox { Content = headings[index], IsChecked = columns.Visible.Contains(index),
+                Margin = new Thickness(0, 0, 14, 0) };
+            Identify(box, "Show" + ids[index], "Show " + headings[index]);
+            choices.Children.Add(box);
+            box.IsCheckedChanged += async (_, _) =>
+            {
+                bool hadUsage = columns.ShowUsage;
+                if (box.IsChecked == true) columns.Visible.Add(index);
+                else columns.Visible.Remove(index);
+                if (!columns.Visible.Contains(sort)) { sort = 0; reverse = false; }
+                UpdateHeadings();
+                UpdateColumns();
+                if (!hadUsage && columns.ShowUsage && loaded && type.SelectedItem is ResourceType kind)
+                    await Safe(() => columns.LoadUsage(client, Namespace, kind, query!.Token));
+                Draw();
+            };
+        }
+        var toolbar = new StackPanel
+        {
+            Margin = new Thickness(0, 0, 0, 10), Spacing = 8,
+            Children =
+            {
+                BrowserRow("2*,Auto,3*,Auto", type, pin, filter, find),
+                BrowserRow("*,Auto,Auto,Auto,Auto,Auto", count, watch, selectors, choose, save, details),
+                panel, choices
+            }
+        };
         DockPanel.SetDock(toolbar, Dock.Top);
-        page.Content = new DockPanel { Children = { toolbar, all } };
+        page.Content = new DockPanel { Children = { toolbar, viewport } };
         _ = Safe(Load);
     }
 

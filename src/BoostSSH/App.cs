@@ -72,7 +72,8 @@ internal sealed partial class App : Application
         foreach (var saved in control.Call<BoostSSH.Kubernetes.LiveWorkspace[]>("kube.resume"))
         {
             var workspace = new BoostSSH.Kubernetes.KubeWorkspaceWindow(
-                new(clusterStore, saved.Session), saved.Profile, saved.Server, saved.Route, saved.Streams)
+                new(clusterStore, saved.Session), saved.Profile, saved.Server, saved.Route, saved.Streams,
+                ConnectionIconPicker.Preview(ConnectionIcon.Read(Account.State, saved.Profile.Id.ToString(), true), true))
                 { Icon = SessionWindow.ClusterIcon(this, saved.Profile.Id), TerminalHost = CreateKubeHost() };
             workspace.Show();
         }

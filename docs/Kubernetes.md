@@ -20,9 +20,13 @@ BoostSSH does not download or install CLI tools. It resolves fixed native execut
 
 ## Everyday use
 
-**Overview** shows workload health, warning events and available metrics. Change the namespace at the top, or select all namespaces for a broader view. **Metrics** requires access to a Prometheus service and the applicable service proxy. Empty or unavailable sections can indicate restricted permissions.
+**Overview** groups workloads by the selected namespace. Nodes and namespaces are cluster-wide. Each count opens the matching resource list. A **+** beside a count means that the result is partial. Finished pods are excluded from active readiness. Failed pods still count toward the items to review. Choose a warning to inspect the affected object or **View events** for the full list. CPU and memory readings come from the Kubernetes metrics API. **Open metrics** uses a Prometheus service and requires service proxy access.
 
-**Resources** uses API discovery, including custom resources. Select a kind, enter label or field selectors, and choose **Load**. The text filter and sort order apply to loaded rows. Narrow the selection if the list reaches 2,000 objects. Enable **Watch** for live updates. Open details with Enter or double-click, then inspect YAML, events, related objects and permissions. Expand the ownership tree under **Related resources** to trace owners and dependents. Permissions and scan limits may restrict the tree. Use **History** for bookmarks, recent objects and operation outcomes.
+**Resources** lists the kinds the API exposes, including custom resources. Use **Pin** for frequently used kinds. Type in the filter to narrow loaded rows by name, namespace or label. To limit the query on the server, open **Selectors**, enter a label or field selector and choose **Apply selectors**. Narrow the selection if the list reaches 2,000 objects.
+
+Choose **Columns** to show readiness, restarts, CPU, memory, node or labels. CPU and memory are snapshots for pods and nodes when the metrics API is accessible. Click a heading to sort and click again to reverse the order. **Save view** keeps the namespace, kind, columns, selectors, text filter and sort order together under **History**. **Watch** follows changes to resources.
+
+Select a row and choose **Details**, press Enter or double-click to inspect YAML, events, related objects and permissions. Expand the ownership tree under **Related resources** to trace owners and dependents. Permissions and scan limits may restrict the tree. Use **History** for bookmarks, recent objects and operation outcomes.
 
 Select **Save view** to keep the current kind, API version, namespace, selectors, filter and sort order together. Open it from **History → Saved views**. To look for a name across kinds, enter at least two characters and select **Find across kinds…**. The search checks metadata for up to 20 pages per kind and displays the first 200 matches. Restricted kinds can produce partial results.
 

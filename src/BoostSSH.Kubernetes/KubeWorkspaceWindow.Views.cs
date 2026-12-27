@@ -43,7 +43,8 @@ internal sealed partial class KubeWorkspaceWindow
         panel.Children.Add(actions);
     }
 
-    private async Task SaveView(ResourceType kind, string labels, string fields, string filter, int sort)
+    private async Task SaveView(ResourceType kind, string labels, string fields, string filter, int sort, bool reverse,
+        IEnumerable<string> columns)
     {
         var views = Preferences["views"] as JsonArray ?? [];
         if (views.Parent == null) Preferences["views"] = views;
@@ -52,6 +53,11 @@ internal sealed partial class KubeWorkspaceWindow
         entry["labels"] = labels;
         entry["fields"] = fields;
         entry["sort"] = sort;
+        // Keep default views identical to older workspace copies for deduplication.
+        var shown = columns.ToArray();
+        if (!shown.SequenceEqual(["Name", "Namespace", "Status", "Age"]))
+            entry["columns"] = new JsonArray(shown.Select(c => (JsonNode?)JsonValue.Create(c)).ToArray());
+        if (reverse) entry["reverse"] = true;
         entry["scope"] = Namespace;
         foreach (var copy in views.OfType<JsonObject>().Where(x => JsonNode.DeepEquals(x, entry)).ToArray())
             views.Remove(copy);
