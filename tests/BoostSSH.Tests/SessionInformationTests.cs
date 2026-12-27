@@ -106,4 +106,30 @@ public sealed class SessionInformationTests
         await pair.B.Send(new(Op.Close), ct);
         await worker.WaitAsync(ct);
     }
+
+    [AvaloniaFact]
+    public async Task RefreshKeepsTheLanguageInWhichTheDialogWasOpened()
+    {
+        var previous = System.Globalization.CultureInfo.CurrentUICulture;
+        var malayalam = System.Globalization.CultureInfo.GetCultureInfo("ml");
+        try
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = malayalam;
+            using var desktop = new WindowTests.Desktop();
+            var session = desktop.Add();
+            session.Alive = false;
+            var showing = SessionInformation.Show(session);
+            var dialog = Assert.Single(session.Window.OwnedWindows);
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo("en");
+            var refresh = dialog.GetVisualDescendants().OfType<Button>().Single(control =>
+                AutomationProperties.GetAutomationId(control) == "RefreshSessionInfo");
+            refresh.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            var text = dialog.GetVisualDescendants().OfType<TextBox>().Single(control =>
+                AutomationProperties.GetAutomationId(control) == "SessionInfoDetails");
+            Assert.Contains(Strings.Get("Disconnected", malayalam), text.Text);
+            dialog.Close();
+            await showing;
+        }
+        finally { System.Globalization.CultureInfo.CurrentUICulture = previous; }
+    }
 }

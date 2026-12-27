@@ -229,6 +229,34 @@ public sealed class AgentWindowsTests
     }
 
     [AvaloniaFact]
+    public async Task EmbeddedAgentRetriesLoadingAndRestoresEditingAfterASaveFailure()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var f = new Fixture();
+        var host = new AgentSettingsHost(f.Owner, f.Account);
+        f.Owner.Content = host.Body;
+        f.Failure = "agent.get";
+        await host.Load();
+        Assert.True(Find<Button>(f.Owner, "RetryAgentSettings").IsEnabled);
+        f.Failure = null;
+        Click(f.Owner, "RetryAgentSettings");
+        await Until(() => f.Owner.GetVisualDescendants().OfType<CheckBox>().Any(control =>
+            AutomationProperties.GetAutomationId(control) == "EnableWindowsAgent"));
+        await host.Load();
+        Assert.Single(host.Body.Children);
+        Check(f.Owner, "EnableWindowsAgent");
+        Check(f.Owner, "WindowsKey" + f.Keys[0].Id);
+        f.Failure = "agent.save";
+        await Assert.ThrowsAsync<InvalidOperationException>(host.Save);
+        Assert.True(host.Body.IsEnabled);
+        f.Failure = null;
+        await host.Save();
+        Assert.True(f.Config.Windows);
+        Assert.Equal(f.Keys[0].Id, Assert.Single(f.Config.Keys));
+        Assert.Equal(1, f.Saves);
+    }
+
+    [AvaloniaFact]
     public async Task ForwardsHandleEmptyUnavailableKeysAndScope()
     {
         using var f = new Fixture(0);

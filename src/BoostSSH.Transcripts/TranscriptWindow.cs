@@ -47,8 +47,14 @@ public sealed class TranscriptWindow : Window
     private bool? recordingEnabled;
     internal Task Pending { get; private set; } = Task.CompletedTask;
 
-    public static Task OpenAsync(Window owner, string rootFolder, Func<Task<HttpClient>>? drive = null) =>
-        new TranscriptWindow(rootFolder, drive).ShowDialog(owner);
+    public static async Task OpenAsync(Window owner, string rootFolder, Func<Task<HttpClient>>? drive = null)
+    {
+        var window = new TranscriptWindow(rootFolder, drive);
+        await window.ShowDialog(owner);
+        // Cancellation stops future work. A database read already on the pool
+        // must release its connection before the caller can tear down a profile.
+        await window.Pending;
+    }
 
     internal TranscriptWindow(string rootFolder, Func<Task<HttpClient>>? drive = null)
     {

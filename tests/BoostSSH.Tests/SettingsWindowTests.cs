@@ -115,6 +115,33 @@ public sealed class SettingsWindowTests
         }
     }
 
+    [AvaloniaFact]
+    public void ConflictingSyncKeepsTheDraftAndAllowsReviewBeforeRetry()
+    {
+        using var desktop = new WindowTests.Desktop();
+        desktop.Account.Edit(state => state.SetPreference("terminal:theme", "2"));
+        Click(desktop.Main, "Settings");
+        var window = Assert.Single(desktop.Main.OwnedWindows);
+        Select(window, "SettingsTerminal");
+        Find<ComboBox>(window, "TerminalTheme").SelectedIndex = 2;
+        Find<NumericUpDown>(window, "TerminalFontSize").Value = 20;
+        desktop.Account.Edit(state => state.SetPreference("terminal:theme", "5"));
+        Click(window, "SaveSettings");
+        var warning = Assert.Single(window.OwnedWindows);
+        Assert.Contains(warning.GetVisualDescendants().OfType<TextBlock>(), text =>
+            text.Text?.Contains("changed on another device", StringComparison.Ordinal) == true);
+        Assert.Equal("5", desktop.Account.State.GetPreference("terminal:theme"));
+        Assert.Equal(15, desktop.App.Options.Font);
+        Assert.Equal(20, Find<NumericUpDown>(window, "TerminalFontSize").Value);
+        Click(warning, "OK");
+        Assert.True(Find<Button>(window, "SaveSettings").IsEnabled);
+        Find<ComboBox>(window, "TerminalTheme").SelectedIndex = 5;
+        Click(window, "SaveSettings");
+        Assert.Empty(desktop.Main.OwnedWindows);
+        Assert.Equal("5", desktop.Account.State.GetPreference("terminal:theme"));
+        Assert.Equal(20, desktop.App.Options.Font);
+    }
+
     [Fact]
     public void PreferenceEditsMergeUnrelatedSyncAndRejectConflictingAppearanceChanges()
     {
