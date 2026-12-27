@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -590,8 +592,13 @@ internal sealed partial class Launcher : Window
         {
             var dialog = Panel("Review conflicting changes", out var body);
             body.Children.Add(Label("Choose the version to keep. The selected version will sync to your other devices."));
-            var choices = new ListBox { ItemsSource = conflict.Choices.Select(x => x.Label).ToList(), SelectedIndex = 0,
-                MaxHeight = 280 };
+            var choices = new ListBox
+            {
+                ItemsSource = conflict.Choices.Select(x => x.Label).ToList(),
+                ItemTemplate = new FuncDataTemplate<string>((caption, _) => Label(caption ?? "")),
+                SelectedIndex = 0, MaxHeight = 280
+            };
+            ScrollViewer.SetHorizontalScrollBarVisibility(choices, ScrollBarVisibility.Disabled);
             AutomationProperties.SetName(choices, "Versions");
             var later = Action("Review later", "Later", dialog.Close);
             later.IsCancel = true;

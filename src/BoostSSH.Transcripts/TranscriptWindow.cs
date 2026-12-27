@@ -72,7 +72,9 @@ public sealed class TranscriptWindow : Window
         delete.IsEnabled = upload.IsEnabled = earlier.IsEnabled = later.IsEnabled = false;
         var restore = Button("Restore", () => Transfer(false), "Restore from Drive");
         restore.IsVisible = upload.IsVisible = drive != null;
-        password.PlaceholderText = drive == null ? "Set a new passphrase" : "Set a new one or enter one to restore";
+        password.PlaceholderText = drive == null ? "Set a new passphrase" : "New or existing passphrase";
+        if (drive != null)
+            AutomationProperties.SetHelpText(password, "Set a new passphrase or enter the one used for the backup.");
         var apply = Button("Apply", Save, "Apply settings");
         apply.Classes.Add("accent");
         clear = Button("Clear", async () =>
@@ -119,8 +121,7 @@ public sealed class TranscriptWindow : Window
         {
             var destination = Label(row.Destination);
             destination.FontWeight = FontWeight.SemiBold;
-            destination.TextWrapping = TextWrapping.NoWrap;
-            destination.TextTrimming = TextTrimming.CharacterEllipsis;
+            destination.FlowDirection = FlowDirection.LeftToRight;
             var started = DateTimeOffset.FromUnixTimeMilliseconds(row.Started).LocalDateTime;
             var details = Label($"{started:g} · {row.State.ToLowerInvariant()}", "muted");
             var item = new StackPanel { Spacing = 2, Children = { destination, details } };
