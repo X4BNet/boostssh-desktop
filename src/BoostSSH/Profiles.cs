@@ -69,7 +69,7 @@ internal sealed record Endpoint(string User, string Host, int Port)
 }
 
 internal sealed record Preferences(bool Tabs = false, bool Ask = true, bool PqOnly = false,
-    double Font = 15, bool Dark = false, bool CompactTabs = false);
+    double Font = 15, bool Dark = false, bool CompactTabs = false, bool SearchConnections = false);
 internal sealed record SavedKey(string Algorithm, string Value);
 
 internal sealed class Profiles : IDisposable

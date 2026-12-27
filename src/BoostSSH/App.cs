@@ -8,6 +8,7 @@ using BoostSSH.Sync;
 using BoostSSH.Terminal;
 using System.Text.Json;
 using System.Threading.Channels;
+using BoostSSH.Launching;
 
 namespace BoostSSH;
 
@@ -172,7 +173,11 @@ internal sealed partial class App : Application
             while (!quitting)
             {
                 var msg = await Hub.Read();
-                if (unlocking != null) await unlocking.Task;
+                if (unlocking != null)
+                {
+                    if (msg.Kind == Op.Launch) OpenFromTray();
+                    await unlocking.Task;
+                }
                 if (quitting) break;
                 Dispatch(msg);
             }
@@ -187,7 +192,7 @@ internal sealed partial class App : Application
     {
         switch (msg.Kind)
         {
-            case Op.Launch: ShowLauncher(); break;
+            case Op.Launch: _ = Activate(msg); break;
             case Op.Attached:
                 bool requested = pendingGroups.Remove(msg.Id);
                 var s = new Session(this, msg.Id, msg.Text ?? "Terminal", msg.Address);
@@ -279,12 +284,12 @@ internal sealed partial class App : Application
 
     internal Guid Open(SyncedConnection p, string? startup, Guid? group = null,
         IReadOnlyList<SyncedConnection>? available = null,
-        ForwardTarget[]? forwards = null, string? collection = null)
+        ForwardTarget[]? forwards = null, string? collection = null, bool? tabs = null, Guid activation = default)
     {
         if (Account.State.BlockedConnections.Contains(p.Id)) throw new InvalidOperationException("Resolve this connection’s sync conflicts before connecting.");
         Route(p, available ?? Account.State.Connections);
         Guid id = Guid.NewGuid();
-        if (group == null && Options.Tabs)
+        if (group == null && (tabs ?? Options.Tabs))
         {
             var visible = Windows.Values.Where(x => x.IsVisible);
             group = (visible.FirstOrDefault(x => x.WindowState != WindowState.Minimized)
@@ -294,7 +299,7 @@ internal sealed partial class App : Application
         var placement = new Placement(group ?? Guid.NewGuid(), Active: true);
         string ticket = issue(new(id, p, Account.Revision, startup, forwards, collection));
         pendingGroups.Add(id, (placement.Group, p.Id));
-        Send(new(Op.Open, id, ticket, Place: placement));
+        Send(new(Op.Open, id, ticket, Place: placement, Request: activation));
         return id;
     }
 

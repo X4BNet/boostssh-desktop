@@ -40,6 +40,10 @@ These entries identify the main runtime dependencies from the [desktop](src/Boos
 
 | Package or family | Version in the Windows dependency graph | Project license or included notice |
 | --- | --- | --- |
+| [CommandDotNet](https://github.com/bilal-fazlani/commanddotnet) | 8.1.1 | [MIT](assets/licenses/CommandDotNet-MIT.txt) |
+| [PowerToys Command Palette extension SDK](https://github.com/microsoft/PowerToys) | 0.12.260812002 | [MIT](assets/licenses/CommandPalette-MIT.txt) |
+| [CsWinRT](https://github.com/microsoft/CsWinRT) | 2.3.1 | MIT |
+| [Shmuelie.WinRTServer](https://github.com/shmuelie/WinRTServer) | 2.1.1 | MIT |
 | [Avalonia](https://github.com/AvaloniaUI/Avalonia), including Desktop and Fluent themes | 12.2.2 | MIT |
 | [XTerm.NET](https://github.com/tomlm/XTerm.NET) | 3.0.7 | MIT. Copyright © 2025 Tom Laird-McConnell. The terminal assembly embeds the package’s LICENSE and THIRD-PARTY-NOTICES.txt for xterm.js, wcwidth and libX11 Xcms. |
 | [Google APIs .NET Client](https://github.com/googleapis/google-api-dotnet-client) | 1.80.0 | Apache-2.0 |

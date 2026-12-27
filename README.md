@@ -26,6 +26,8 @@ For the dedicated Windows x64 MSIX, see [Store packaging and validation](docs/St
 
 For [SSH agent forwarding](docs/Agent.md#forward-keys-to-one-remote-terminal), choose BoostSSH keys or a system agent per connection. Windows can also forward a WSL agent or [provide keys to local applications](docs/Agent.md#set-up-windows-powershell).
 
+See [command-line launching and PowerToys search](docs/CommandLine.md) for saved-ID/ad hoc activation, agent startup, and the optional Command Palette companion.
+
 To use Codex or another [local AI assistant](docs/AI.md), open **Settings → AI assistants**. Share selected SSH connections by alias, send a one-time terminal excerpt or review a proposed edit. Assistant access starts off.
 
 See the [Windows guide](docs/Windows.md) for keyboard shortcuts, icons, groups, connection logs and settings. The [feature map](design/Parity.md) lists known differences from Android.

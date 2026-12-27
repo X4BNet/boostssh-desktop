@@ -165,4 +165,73 @@ public class SupervisorTests
         Assert.True(code.Verify("123456",230,out code));
         Assert.Equal(0,code.Tries);
     }
+
+    [Fact]
+    public async Task SavedActivationSurvivesDesktopReplacementUntilAcknowledged()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var ct = timeout.Token;
+        var request = new BoostSSH.Launching.LaunchRequest(Guid.NewGuid(), ConnectionId: "saved");
+        var supervisor = new Supervisor(instance) { StartChild = Spawn };
+        var running = supervisor.Run(request);
+        using var first = await desktop.Reader.ReadAsync(ct);
+        var packet = await first.Read(ct);
+        Assert.Equal(request, BoostSSH.Launching.LaunchRequest.Decode(packet.Data!));
+        first.Dispose();
+        using var second = await desktop.Reader.ReadAsync(ct);
+        var replay = await second.Read(ct);
+        Assert.Equal(packet.Request, replay.Request);
+        Assert.Equal(request, BoostSSH.Launching.LaunchRequest.Decode(replay.Data!));
+        await second.Send(new(Op.Activated, Request: request.RequestId), ct);
+        await second.Finish();
+        second.Dispose();
+        using var third = await desktop.Reader.ReadAsync(ct);
+        var plain = await third.Read(ct);
+        Assert.Equal(Op.Launch, plain.Kind);
+        Assert.Null(plain.Data);
+
+        async Task Send(BoostSSH.Launching.LaunchRequest value)
+        {
+            using var client = new NamedPipeClientStream(".", instance, PipeDirection.InOut, PipeOptions.Asynchronous);
+            await client.ConnectAsync(ct);
+            await BoostSSH.Launching.LaunchRequest.Write(client, value, ct);
+            var ack = new byte[1];
+            await client.ReadExactlyAsync(ack, ct);
+            Assert.Equal(1, ack[0]);
+        }
+        await Send(request); // Already acknowledged: do not replay.
+        var next = request with { RequestId = Guid.NewGuid() };
+        await Send(next);
+        Assert.Equal(next, BoostSSH.Launching.LaunchRequest.Decode((await third.Read(ct)).Data!));
+        await third.Send(new(Op.Exit), ct);
+        Assert.Equal(0, await running.WaitAsync(ct));
+    }
+
+    [Fact]
+    public async Task MalformedExternalRequestDoesNotBreakTheActivationListener()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var ct = timeout.Token;
+        var supervisor = new Supervisor(instance) { StartChild = Spawn };
+        var running = supervisor.Run();
+        using var ui = await desktop.Reader.ReadAsync(ct);
+        Assert.Equal(Op.Launch, (await ui.Read(ct)).Kind);
+        using (var invalid = new NamedPipeClientStream(".", instance, PipeDirection.InOut, PipeOptions.Asynchronous))
+        {
+            await invalid.ConnectAsync(ct);
+            await invalid.WriteAsync(new byte[] { 255, 255, 255, 127 }, ct);
+        }
+        var request = new BoostSSH.Launching.LaunchRequest(Guid.NewGuid(), Destination: "alice@host");
+        using (var valid = new NamedPipeClientStream(".", instance, PipeDirection.InOut, PipeOptions.Asynchronous))
+        {
+            await valid.ConnectAsync(ct);
+            await BoostSSH.Launching.LaunchRequest.Write(valid, request, ct);
+            var ack = new byte[1];
+            await valid.ReadExactlyAsync(ack, ct);
+            Assert.Equal(1, ack[0]);
+        }
+        Assert.Equal(request, BoostSSH.Launching.LaunchRequest.Decode((await ui.Read(ct)).Data!));
+        await ui.Send(new(Op.Exit), ct);
+        Assert.Equal(0, await running.WaitAsync(ct));
+    }
 }

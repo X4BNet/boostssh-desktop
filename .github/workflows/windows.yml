@@ -104,6 +104,13 @@ jobs:
         if: matrix.rid == 'win-x64'
         timeout-minutes: 9
         run: python -B scripts/test_localized_ui.py
+      - name: Package the optional PowerToys companion
+        run: python -B scripts/command_palette.py --rid ${{ matrix.rid }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: PowerToys-companion-${{ matrix.rid }}
+          path: artifacts/command-palette/${{ matrix.rid }}/*-TEST.msix
+          if-no-files-found: error
       - uses: actions/upload-artifact@v7
         if: always() && matrix.rid == 'win-x64'
         with:
@@ -124,6 +131,7 @@ jobs:
             LICENSE
             THIRD_PARTY_NOTICES.md
             assets/license_unicode_cldr.txt
+            assets/licenses/*.txt
             src/BoostSSH/Fonts/OFL.txt
           if-no-files-found: error
 
@@ -322,6 +330,8 @@ jobs:
         run: |
           dotnet run --project tests/BoostSSH.UiTests -c Release -- artifacts/win-x64/BoostSSH.exe
           if ($LASTEXITCODE) { throw 'FlaUI smoke test failed' }
+          dotnet run --no-build --project tests/BoostSSH.UiTests -c Release -- artifacts/win-x64/BoostSSH.exe --launch
+          if ($LASTEXITCODE) { throw 'CLI activation UI test failed' }
           dotnet run --no-build --project tests/BoostSSH.UiTests -c Release -- artifacts/win-x64/BoostSSH.exe --capacity --ssh --five-minutes
           if ($LASTEXITCODE) { throw 'Tabbed load test failed' }
           dotnet run --no-build --project tests/BoostSSH.UiTests -c Release -- artifacts/win-x64/BoostSSH.exe --capacity --ssh --separate --five-minutes

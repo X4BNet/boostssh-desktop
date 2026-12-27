@@ -46,6 +46,7 @@ Use an unlocked, dedicated Windows 10 or 11 x64 desktop. The [FlaUI harness](tes
 
 ```powershell
 dotnet run --project tests/BoostSSH.UiTests -c Release -- artifacts/win-x64/BoostSSH.exe
+dotnet run --no-build --project tests/BoostSSH.UiTests -c Release -- artifacts/win-x64/BoostSSH.exe --launch
 dotnet run --no-build --project tests/BoostSSH.UiTests -c Release -- artifacts/win-x64/BoostSSH.exe --capacity --ssh --five-minutes
 dotnet run --no-build --project tests/BoostSSH.UiTests -c Release -- artifacts/win-x64/BoostSSH.exe --capacity --ssh --five-minutes --separate
 ```

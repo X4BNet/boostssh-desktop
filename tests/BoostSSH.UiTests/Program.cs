@@ -38,6 +38,21 @@ bool testTabs = !args.Contains("--capacity") && !args.Contains("--ssh") && !args
 if (testTabs) start.Environment["PROMPT"] = "BoostSSH$G"; // Keep the local home path out of review images.
 // Never open an account chooser or request real credentials during an automated run.
 start.Environment["BOOSTSSH_GOOGLE_CLIENT"] = Path.Combine(root, "unconfigured.json");
+bool launchMode = args.Contains("--launch");
+string launchId = Guid.NewGuid().ToString();
+if (launchMode)
+{
+    if (installed != null) throw new ArgumentException("Use the portable isolated launch test.");
+    var state = BoostSSH.Sync.SyncState.CreateLocal();
+    state.Upsert(new BoostSSH.Sync.SyncedConnection(launchId, "CLI local", "cmd", Protocol: "local"));
+    using var fixture = new BoostSSH.LocalProfiles(root);
+    fixture.Set("vault", state.Export());
+    var salt = System.Security.Cryptography.RandomNumberGenerator.GetBytes(16);
+    fixture.Set("pin", new { Salt = salt, Hash = System.Security.Cryptography.Rfc2898DeriveBytes.Pbkdf2(
+        "1234", salt, 600000, System.Security.Cryptography.HashAlgorithmName.SHA256, 32), Tries = 0, Until = 0L });
+    start.ArgumentList.Add("--connect");
+    start.ArgumentList.Add(launchId);
+}
 using var ssh = args.Contains("--ssh") ? new CapacityServer(root) : null;
 using var supervisor = installed?.Start() ?? Process.Start(start)!;
 using var automation = new UIA3Automation();
@@ -306,9 +321,64 @@ static void CaptureTerminal(Window terminal, nint hwnd, int uiPid)
 try
 {
     var main = Find("BoostSSH");
+    if (launchMode)
+    {
+        if (Children().Length != 1) throw new InvalidOperationException("A CLI worker started before PIN unlock.");
+        Get(main, "UnlockPin").AsTextBox().Text = "1234";
+        Click(main, "Unlock");
+        main = Wait(() => desktop.FindAllChildren().FirstOrDefault(w =>
+            w.Properties.ProcessId.TryGetValue(out var pid) && Children().Contains(pid) &&
+            w.FindFirstDescendant("Host") != null)?.AsWindow(), "unlocked CLI launcher");
+        Console.WriteLine("PASS cold activation waits for PIN unlock");
+    }
     if (installed != null && !File.Exists(Path.Combine(root, "profiles.db")))
         throw new InvalidOperationException("Package activation did not use its default LocalState profile.");
     Console.WriteLine("PASS launcher");
+    if (launchMode)
+    {
+        int launchPid = main.Properties.ProcessId;
+        void Terminals(int count) => Wait(() => desktop.FindAllChildren()
+            .Count(w => w.Properties.ProcessId.TryGetValue(out var pid) && pid == launchPid &&
+                w.FindFirstDescendant("Terminal") != null) == count ? "ok" : null, count + " CLI terminal windows");
+        void Request(params string[] options)
+        {
+            var request = new ProcessStartInfo(path) { UseShellExecute = false };
+            request.Environment["BOOSTSSH_DATA_DIR"] = root;
+            foreach (var option in options) request.ArgumentList.Add(option);
+            using var process = Process.Start(request)!;
+            if (!process.WaitForExit(15000) || process.ExitCode != 0)
+                throw new InvalidOperationException("CLI activation failed.");
+        }
+        Terminals(1);
+        Console.WriteLine("PASS cold launch by saved ID");
+        Request("--destination", "cmd", "--protocol", "local", "--name", "CLI ad hoc", "--new-window");
+        Terminals(2);
+        Console.WriteLine("PASS running-instance ad hoc launch in a separate window");
+        Request("--connect", launchId, "--tab");
+        Wait(() => Children().Count(pid => pid != launchPid) == 3 ? "ok" : null, "three CLI workers");
+        Terminals(2);
+        Console.WriteLine("PASS saved connection in an existing tab group");
+        Request("--connect", "deleted");
+        var warning = Wait(() => desktop.FindAllChildren()
+            .Where(w => w.Properties.ProcessId.TryGetValue(out var pid) && pid == launchPid)
+            .Select(w => w.FindFirstDescendant("OK")).FirstOrDefault(c => c != null), "deleted connection message");
+        warning.AsButton().Invoke();
+        Console.WriteLine("PASS stale connection message without launching a worker");
+        Request("--agent");
+        var agentSettings = Find("SSH agent");
+        if (Get(agentSettings, "EnableWindowsAgent").AsCheckBox().IsChecked == true)
+            throw new InvalidOperationException("Agent launch silently enabled permissions.");
+        Click(agentSettings, "Close");
+        Console.WriteLine("PASS unconfigured agent opens settings without enabling keys");
+        Click(main, "Exit");
+        var disconnect = Wait(() => desktop.FindAllChildren()
+            .Where(w => w.Properties.ProcessId.TryGetValue(out var pid) && pid == launchPid)
+            .Select(w => w.FindFirstDescendant("Disconnect")).FirstOrDefault(c => c != null), "CLI disconnect confirmation");
+        disconnect.AsButton().Invoke();
+        if (!supervisor.WaitForExit(10000) || supervisor.ExitCode != 0)
+            throw new InvalidOperationException("CLI test shutdown failed.");
+        return;
+    }
     int uiPid = main.Properties.ProcessId;
     var host = Get(main, "Host").AsTextBox();
     host.Text = "user@localhost:2222";

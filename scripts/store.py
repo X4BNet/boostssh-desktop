@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
+from command_palette import add_to_desktop, publish as publish_companion, verify as verify_companion
 
 from release import VERSION
 from store_google import client_resource, verify_resource
@@ -80,7 +81,9 @@ def manifest(output, version, settings):
         identity.set("Name", name)
         identity.set("Publisher", publisher)
         doc.find("{*}Properties/{*}PublisherDisplayName").text = display
+    add_to_desktop(doc)
     doc.write(output, encoding="utf-8", xml_declaration=True)
+    verify_companion(output)
     return production
 
 
@@ -117,7 +120,8 @@ def notices(folder, commit):
         raise ValueError("Expected exact source commit")
     for name in ("LICENSE", "THIRD_PARTY_NOTICES.md", "docs/Source.md", "native/README.md",
                  "native/patches/libssh-client-agent.patch", "native/out/win-x64/NOTICES.txt",
-                 "src/BoostSSH/Fonts/OFL.txt", "assets/license_unicode_cldr.txt"):
+                 "src/BoostSSH/Fonts/OFL.txt", "assets/license_unicode_cldr.txt",
+                 "assets/licenses/CommandDotNet-MIT.txt", "assets/licenses/CommandPalette-MIT.txt"):
         dst = folder / name
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / name, dst)
@@ -183,6 +187,7 @@ def build(version, require_production, archive_commit=None):
         finally:
             resource.unlink(missing_ok=True)
         shutil.copytree(app, staged, ignore=shutil.ignore_patterns("*.pdb"))
+        publish_companion(staged / "CommandPalette")
         check_payload(staged, worker, client)
         shutil.copyfile(manifest_file, staged / manifest_file.name)
         logos = staged / "Assets"

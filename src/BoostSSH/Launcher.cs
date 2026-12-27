@@ -377,7 +377,8 @@ internal sealed partial class Launcher : Window
             await Connect(p);
     }
 
-    internal async Task<Guid?> Connect(SyncedConnection p, bool quick = false, string? assistant = null,
+    internal async Task<Guid?> Connect(SyncedConnection p, bool quick = false,
+        BoostSSH.Launching.LaunchRequest? launch = null, string? assistant = null,
         CancellationToken ct = default)
     {
         try
@@ -407,17 +408,24 @@ internal sealed partial class Launcher : Window
                 p = p with { Username = name };
             }
             var identity = source.Identities.FirstOrDefault(i => i.Id == p.IdentityId);
-            var startup = source.Snippets.FirstOrDefault(s => s.Id == (p.SnippetId ?? identity?.SnippetId));
+            string? snippet = launch?.SnippetId ?? p.SnippetId ?? identity?.SnippetId;
+            var startup = source.Snippets.FirstOrDefault(s => s.Id == snippet);
+            if (launch?.SnippetId != null && startup == null)
+                throw new InvalidOperationException("The selected startup snippet was removed.");
             if (startup != null && await Choose(this, "Startup snippet",
                 $"Run “{startup.Name}” on {p.DisplayName()}?\n\n{startup.Content}", ct, "Run", "Cancel") != "Run") return null;
             var forwards = await SavedForwards.Review(this, p, source, ct);
             if (forwards == null) return null;
             ct.ThrowIfCancellationRequested();
+            if (launch?.SnippetId != null) new EditGuard(source, Account.State).Snippet(launch.SnippetId);
             if (!quick) new EditGuard(source, Account.State).Launch(reviewed, testingDraft: false);
             // An assistant request must not consume a pending "new tab" target.
             if (assistant != null) return app.Open(p, startup?.Content, forwards: forwards);
             UpdateTarget();
-            var id = app.Open(p, startup?.Content, group: targetGroup, forwards: forwards);
+            var id = app.Open(p, startup?.Content,
+                group: launch?.NewWindow == true ? Guid.NewGuid() : launch?.Tab == true ? null : targetGroup,
+                forwards: forwards, tabs: launch?.Tab == true ? true : null,
+                activation: launch?.RequestId ?? default);
             targetGroup = null;
             UpdateTarget();
             // Count explicit saved opens. Quick connect, recovery, and reattaching
@@ -505,7 +513,12 @@ internal sealed partial class Launcher : Window
                 try { await AgentWindows.Settings(dialog, Account); }
                 catch (Exception ex) { await Warn(dialog, ex.Message); }
             }));
-        general.Children.Add(safety);
+        body.Children.Add(safety);
+        var searchConnections = Check("Show saved connections in PowerToys search", "SearchConnections", app.Options.SearchConnections);
+        searchConnections.IsVisible = OperatingSystem.IsWindows();
+        ToolTip.SetTip(searchConnections, "Publishes connection names, destinations, usernames and groups on this PC. Credentials stay in BoostSSH. Hidden while PIN-locked.");
+        general.Children.Add(searchConnections);
+        general.Children.Add(UiDivider());
 
         var backup = new StackPanel { Spacing = 8, Margin = new Thickness(0, 10, 0, 0) };
         backup.Children.Add(Section(Strings.Get("Encrypted backup files")));
@@ -572,7 +585,7 @@ internal sealed partial class Launcher : Window
             {
                 assistants.Save(app);
                 app.Configure(new(tabs.IsChecked == true, ask.IsChecked == true, pq.IsChecked == true,
-                    (double)(size.Value ?? 15), dark.IsChecked == true, compact.IsChecked == true));
+                    (double)(size.Value ?? 15), dark.IsChecked == true, compact.IsChecked == true, searchConnections.IsChecked == true));
                 dialog.Close();
             }
             catch (Exception e) { await Warn(dialog, e.Message); }

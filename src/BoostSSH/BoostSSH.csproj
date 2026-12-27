@@ -26,6 +26,9 @@
     <EmbeddedResource Include="../../assets/drawable/ic_connection_*.xml;../../assets/drawable/ic_kubernetes.xml"
                       LogicalName="BoostSSH.Icons.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../assets/license_unicode_cldr.txt" LogicalName="BoostSSH.EmojiSearch.License" />
+    <EmbeddedResource Include="../../assets/licenses/CommandDotNet-MIT.txt" LogicalName="BoostSSH.CommandLine.License" />
+    <ProjectReference Include="../BoostSSH.Launching/BoostSSH.Launching.csproj" />
+    <PackageReference Include="CommandDotNet" Version="8.1.1" />
     <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
     <PackageReference Include="Google.Apis.Auth" Version="1.80.0" />
