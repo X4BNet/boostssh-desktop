@@ -1,6 +1,7 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using BoostSSH.Kubernetes;
 
@@ -13,6 +14,7 @@ public sealed partial class LocaleUiTests
         private readonly KubeProfileView profile = new(Guid.NewGuid(), "Staging",
             [new("dev", "default", "https://cluster.example")], "dev", "default", Release.Auto);
         private bool saving;
+        internal Query? InformationQuery;
         public KubeProfileView[] List() => [];
         public KubeProfileView Import(byte[] data) => profile;
         public KubeProfileView[] Save(KubeEdit edit) => [profile];
@@ -20,7 +22,12 @@ public sealed partial class LocaleUiTests
         public async Task<string> RunAsync(KubeEdit edit, Query query, QueryProgress progress, CancellationToken token)
         {
             if (query.Operation == Operation.ConnectionInfo)
-                return "Connection status: Connected\nServer version: v1.37.4\nkubectl client version: 1.37.4";
+            {
+                InformationQuery = query;
+                return "Connection status: Connected\nContext: dev\nNamespace: default\n" +
+                    "API server: https://cluster.example\nTransport: HTTPS (TLS)\n" +
+                    "TLS certificate verification: Enabled\nServer version: v1.37.4\nClient version: 1.37.4";
+            }
             if (!saving)
             {
                 saving = true;
@@ -33,7 +40,8 @@ public sealed partial class LocaleUiTests
 
     private void KubernetesScreens()
     {
-        var window = new KubernetesWindow(new SampleClusters(), () => Task.FromResult<Stream?>(new MemoryStream([1])),
+        var profiles = new SampleClusters();
+        var window = new KubernetesWindow(profiles, () => Task.FromResult<Stream?>(new MemoryStream([1])),
             editIcon: (_, _, _, _) => Task.CompletedTask);
         T Find<T>(string id) where T : Control => window.GetVisualDescendants().OfType<T>()
             .Single(c => AutomationProperties.GetAutomationId(c) == "Kube." + id);
@@ -74,7 +82,22 @@ public sealed partial class LocaleUiTests
             Assert.Contains("pod-1", Find<TextBox>("Output").Text);
             Observe("kube-results", window);
             Click("Info");
-            Cancel("kube-info");
+            Assert.Equal(Operation.ConnectionInfo, profiles.InformationQuery?.Operation);
+            Assert.Equal("default", profiles.InformationQuery?.Namespace);
+            var information = Assert.Single(window.OwnedWindows);
+            Observe("kube-info", information);
+            var text = information.GetVisualDescendants().OfType<TextBox>().Single(control =>
+                AutomationProperties.GetAutomationId(control) == "Kube.InfoDetails");
+            Assert.True(text.IsReadOnly && text.AcceptsReturn);
+            Assert.Equal(FlowDirection.LeftToRight, text.FlowDirection);
+            Assert.Contains("https://cluster.example", text.Text);
+            Assert.Contains("v1.37.4", text.Text);
+            var close = information.GetVisualDescendants().OfType<Button>().Single(control =>
+                AutomationProperties.GetAutomationId(control) == "Kube.CloseInfo");
+            Assert.True(close.IsCancel);
+            close.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            PumpLayout();
+            Assert.Empty(window.OwnedWindows);
         }
         finally { window.Close(); }
     }

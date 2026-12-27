@@ -26,7 +26,8 @@ public sealed partial class LocaleUiTests
         "connection-progress", "connection-failed", "terminal", "terminal-menu", "tabs",
         "compact-tabs", "all-tabs", "run-snippet", "host-review", "host-change", "password",
         "passphrase", "challenge", "disconnect", "files", "download-error", "upload-confirm",
-        "local-forwards", "forward-error", "capture-viewer", "merge-source", "merge-target", "open-link", "session-info"
+        "local-forwards", "forward-error", "capture-viewer", "merge-source", "merge-target", "open-link",
+        "session-info", "session-info-disconnected"
     ];
 
 
@@ -69,18 +70,7 @@ public sealed partial class LocaleUiTests
         CheckTerminalPeer(first.View, "TEST OUTPUT");
         Assert.Equal(FlowDirection.LeftToRight, SessionControl<TextBlock>(window, "Destination").FlowDirection);
 
-        first.Details = new("ssh", "Connected", 123456789, 987654321,
-            new("mlkem768x25519-sha256", "aes256-gcm@openssh.com", "aes256-gcm@openssh.com",
-                "aead-gcm", "aead-gcm", "SSH-2.0-fixture"));
-        var information = SessionInformation.Show(first);
-        var infoRequest = await desktop.Read(Op.Info);
-        first.Complete(new(Op.Result, first.Id, Request: infoRequest.Request, Details: first.Details));
-        Dispatcher.UIThread.RunJobs();
-        var infoDialog = Assert.Single(window.OwnedWindows);
-        Observe("session-info", infoDialog);
-        Assert.Equal(FlowDirection.LeftToRight, SessionControl<TextBox>(infoDialog, "SessionInfoDetails").FlowDirection);
-        SessionClick(infoDialog, "CloseSessionInfo");
-        await information;
+        await SessionInfoScreens(desktop, first);
 
         await SessionPrompts(desktop, first);
         await SessionFiles(desktop, first);
@@ -149,6 +139,54 @@ public sealed partial class LocaleUiTests
             CheckTerminalPeer(SessionControl<TerminalControl>(capture, "Terminal"), "BoostSSH");
         }
         finally { capture.Close(); }
+    }
+
+    private async Task SessionInfoScreens(WindowTests.Desktop desktop, Session session)
+    {
+        var showing = SessionInformation.Show(session);
+        var query = await desktop.Read(Op.Info);
+        Assert.Equal(session.Id, query.Id);
+        var details = new SessionDetails("ssh", "Connected", 123456789, 987654321,
+            new("mlkem768x25519-sha256", "aes256-gcm@openssh.com", "aes256-gcm@openssh.com",
+                "aead-gcm", "aead-gcm", "SSH-2.0-localized-fixture"));
+        session.Complete(new(Op.Result, session.Id, Request: query.Request, Details: details));
+        var dialog = Assert.Single(session.Window.OwnedWindows);
+        var text = SessionControl<TextBox>(dialog, "SessionInfoDetails");
+        bool alive = session.Alive;
+        async Task Rendered(string value)
+        {
+            var elapsed = Stopwatch.StartNew();
+            while (text.Text?.Contains(value, StringComparison.Ordinal) != true)
+            {
+                Assert.True(elapsed.Elapsed < TimeSpan.FromSeconds(5), value);
+                await Task.Delay(1, TestContext.Current.CancellationToken);
+                PumpLayout();
+            }
+        }
+        try
+        {
+            await Rendered("aes256-gcm@openssh.com");
+            Observe("session-info", dialog);
+            Assert.True(text.IsReadOnly && text.AcceptsReturn);
+            Assert.Equal(FlowDirection.LeftToRight, text.FlowDirection);
+            Assert.Contains("SSH-2.0-localized-fixture", text.Text);
+            Assert.Equal(Strings.Get("Refresh"), SessionControl<Button>(dialog, "RefreshSessionInfo").Content);
+            Assert.True(SessionControl<Button>(dialog, "CloseSessionInfo").IsCancel);
+
+            session.Alive = false;
+            session.FailPending();
+            SessionClick(dialog, "RefreshSessionInfo");
+            await Rendered(Strings.Get("Disconnected"));
+            Observe("session-info-disconnected", dialog);
+            Assert.Contains("aes256-gcm@openssh.com", text.Text);
+            SessionClick(dialog, "CloseSessionInfo");
+            await showing;
+        }
+        finally
+        {
+            dialog.Close();
+            session.Alive = alive;
+        }
     }
 
     private async Task SessionPrompts(WindowTests.Desktop desktop, Session session)
