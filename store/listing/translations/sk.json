@@ -1,0 +1,10 @@
+{
+  "shortDescription": "Pripájajte sa k serverom cez SSH a prenášajte súbory pomocou SFTP.",
+  "description": "S aplikáciou BoostSSH sa zo systému Windows pripojíte k svojim serverom. Zadaním user@host spustíte reláciu SSH alebo môžete vyhľadať uložený server podľa názvu či skupiny.\n\nTerminály môžete otvoriť v samostatných oknách alebo ich zoskupiť na kartách, ktoré sa dajú oddeliť od okna. Na prenos súborov použite SFTP. Niektoré ovládacie prvky a nastavenia sú preložené, zvyšok rozhrania je v angličtine.",
+  "captions": [
+    "Nájdite uložený server podľa názvu, skupiny alebo hostiteľa.",
+    "Prepínajte medzi reláciami SSH v jednom okne.",
+    "Zobrazte si pody vo vybratom priestore názvov Kubernetes.",
+    "Zapnite tmavý režim pre adresár a terminály."
+  ]
+}

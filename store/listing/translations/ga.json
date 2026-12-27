@@ -1,0 +1,10 @@
+{
+  "shortDescription": "Ceangail le freastalaithe SSH agus aistrigh comhaid le SFTP.",
+  "description": "Le BoostSSH, is féidir leat ceangal le do fhreastalaithe ó Windows. Clóscríobh user@host chun seisiún SSH a thosú nó cuardaigh freastalaí atá sábháilte agat de réir ainm nó grúpa.\n\nOscail teirminéil i bhfuinneoga ar leith nó grúpáil i gcluaisíní inscartha iad. Aistrigh comhaid le SFTP. Tá roinnt rialtán agus socruithe aistrithe agus tá an chuid eile den chomhéadan i mBéarla.",
+  "captions": [
+    "Aimsigh freastalaí atá sábháilte agat de réir ainm, grúpa nó óstaigh.",
+    "Athraigh idir seisiúin SSH san fhuinneog chéanna.",
+    "Féach ar na pods san ainmspás Kubernetes atá roghnaithe agat.",
+    "Úsáid an mód dorcha don leabhar seoltaí agus do na teirminéil."
+  ]
+}

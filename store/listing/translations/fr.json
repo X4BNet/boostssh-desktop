@@ -1,0 +1,10 @@
+{
+  "shortDescription": "Connectez-vous à des serveurs SSH et transférez des fichiers via SFTP.",
+  "description": "Avec BoostSSH, connectez-vous à vos serveurs depuis Windows. Saisissez user@host pour ouvrir une session SSH ou recherchez un serveur enregistré par nom ou par groupe.\n\nOuvrez vos terminaux dans des fenêtres distinctes ou regroupez-les dans des onglets détachables. Transférez des fichiers via SFTP. Une partie des commandes et des paramètres est traduite, tandis que le reste de l’interface est en anglais.",
+  "captions": [
+    "Retrouvez un serveur enregistré par nom, groupe ou hôte.",
+    "Passez d’une session SSH à l’autre dans une même fenêtre.",
+    "Affichez les pods de l’espace de noms Kubernetes sélectionné.",
+    "Utilisez le mode sombre pour le carnet d’adresses et les terminaux."
+  ]
+}

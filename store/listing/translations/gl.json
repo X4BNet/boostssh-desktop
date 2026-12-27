@@ -1,0 +1,10 @@
+{
+  "shortDescription": "Conéctate a servidores SSH e transfire ficheiros mediante SFTP.",
+  "description": "Conéctate aos teus servidores desde Windows con BoostSSH. Escribe user@host para iniciar unha sesión SSH ou busca un servidor gardado polo nome ou polo grupo.\n\nAbre os terminais en ventás separadas ou agrúpaos en lapelas que podes separar da ventá. Transfire ficheiros mediante SFTP. Algúns controis e axustes están traducidos e o resto da interface está en inglés.",
+  "captions": [
+    "Busca un servidor gardado polo nome, polo grupo ou polo anfitrión.",
+    "Cambia entre sesións SSH nunha mesma ventá.",
+    "Consulta os pods do espazo de nomes de Kubernetes seleccionado.",
+    "Usa o modo escuro na axenda de enderezos e nos terminais."
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "shortDescription": "Sambung ke pelayan SSH dan pindahkan fail menggunakan SFTP.",
+  "description": "Gunakan BoostSSH untuk menyambung ke pelayan anda daripada Windows. Taip user@host untuk memulakan sesi SSH atau cari pelayan yang telah disimpan mengikut nama atau kumpulan.\n\nBuka terminal dalam tetingkap berasingan atau kumpulkan terminal dalam tab yang boleh dipisahkan daripada tetingkap. Pindahkan fail menggunakan SFTP. Sebahagian daripada kawalan dan tetapan telah diterjemahkan, manakala antara muka selebihnya dalam bahasa Inggeris.",
+  "captions": [
+    "Cari pelayan yang disimpan mengikut nama, kumpulan atau hos.",
+    "Beralih antara sesi SSH dalam satu tetingkap.",
+    "Lihat pod dalam ruang nama Kubernetes yang dipilih.",
+    "Gunakan mod gelap untuk buku alamat dan terminal."
+  ]
+}

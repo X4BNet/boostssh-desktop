@@ -1,0 +1,10 @@
+{
+  "shortDescription": "Csatlakozzon szervereihez SSH-val, és vigyen át fájlokat SFTP-vel.",
+  "description": "A BoostSSH segítségével Windowsról csatlakozhat szervereihez. SSH-munkamenet indításához írja be a user@host címet, vagy keressen meg egy mentett szervert név vagy csoport alapján.\n\nA terminálokat külön ablakokban vagy egy ablakba csoportosítva, leválasztható lapokon nyithatja meg. A fájlok átviteléhez használja az SFTP-t. Egyes vezérlőelemek és beállítások le vannak fordítva, a felület többi része angol nyelvű.",
+  "captions": [
+    "Keressen mentett szervert név, csoport vagy gépnév alapján.",
+    "Váltson az SSH-munkamenetek között egyetlen ablakban.",
+    "Tekintse meg a kiválasztott Kubernetes-névtérben lévő podokat.",
+    "Kapcsolja be a sötét módot a címjegyzékben és a terminálokban."
+  ]
+}

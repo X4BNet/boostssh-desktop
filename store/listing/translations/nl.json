@@ -1,0 +1,10 @@
+{
+  "shortDescription": "Maak verbinding met SSH-servers en zet bestanden over via SFTP.",
+  "description": "Maak vanuit Windows met BoostSSH verbinding met je servers. Typ user@host om een SSH-sessie te starten of zoek een opgeslagen server op naam of groep.\n\nOpen terminals in aparte vensters of groepeer ze in tabbladen die je kunt losmaken. Zet bestanden over via SFTP. Een deel van de bedieningselementen en instellingen is vertaald en de rest van de interface is in het Engels.",
+  "captions": [
+    "Zoek een opgeslagen server op naam, groep of host.",
+    "Schakel tussen SSH-sessies in hetzelfde venster.",
+    "Bekijk de pods in de geselecteerde Kubernetes-naamruimte.",
+    "Gebruik de donkere modus voor het adresboek en de terminals."
+  ]
+}

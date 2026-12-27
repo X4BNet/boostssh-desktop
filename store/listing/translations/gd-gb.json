@@ -1,0 +1,10 @@
+{
+  "shortDescription": "Ceangail ri frithealaichean SSH agus gluais faidhlichean le SFTP.",
+  "description": "Ceangail ris na frithealaichean agad o Windows le BoostSSH. Sgrìobh user@host gus seisean SSH a thòiseachadh no lorg frithealaiche a shàbhail thu a-rèir ainm no buidhinn.\n\nFosgail tèirminealan ann an uinneagan fa leth no cuir còmhla iad ann an tabaichean a ghabhas sgaradh on uinneig. Gluais faidhlichean le SFTP. Chaidh cuid de na h-uidheaman-smachd is roghainnean eadar-theangachadh agus tha an còrr dhen eadar-aghaidh sa Bheurla.",
+  "captions": [
+    "Lorg frithealaiche a shàbhail thu a-rèir ainm, buidhinn no òstair.",
+    "Leum eadar seiseanan SSH san aon uinneig.",
+    "Seall na pods san ainm-spàs Kubernetes a thagh thu.",
+    "Cleachd am modh dorcha ann an leabhar nan seòladh agus sna tèirminealan."
+  ]
+}

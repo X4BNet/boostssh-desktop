@@ -1,0 +1,10 @@
+{
+  "shortDescription": "Hubungkan perangkat ke server SSH dan transfer file dengan SFTP.",
+  "description": "Gunakan BoostSSH di Windows untuk terhubung ke server Anda. Masukkan user@host untuk memulai sesi SSH atau cari server yang sudah disimpan berdasarkan nama atau grup.\n\nBuka terminal di jendela terpisah atau kelompokkan terminal dalam tab yang bisa dilepas. Transfer file dengan SFTP. Beberapa kontrol dan pengaturan sudah diterjemahkan, sedangkan bagian antarmuka lainnya masih dalam bahasa Inggris.",
+  "captions": [
+    "Cari server yang sudah disimpan berdasarkan nama, grup, atau host.",
+    "Beralih dari satu sesi SSH ke sesi lain dalam satu jendela.",
+    "Lihat pod di namespace Kubernetes yang dipilih.",
+    "Gunakan mode gelap untuk buku alamat dan terminal."
+  ]
+}

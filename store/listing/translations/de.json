@@ -1,0 +1,10 @@
+{
+  "shortDescription": "Verbinde dich mit SSH-Servern und übertrage Dateien per SFTP.",
+  "description": "Mit BoostSSH kannst du von Windows aus auf deine Server zugreifen. Gib user@host ein, um eine SSH-Sitzung zu starten, oder suche nach einem gespeicherten Server anhand seines Namens oder seiner Gruppe.\n\nÖffne Terminals in separaten Fenstern oder gruppiere sie in abtrennbaren Tabs. Übertrage Dateien per SFTP. Einige Bedienelemente und Einstellungen sind übersetzt, der Rest der Benutzeroberfläche ist auf Englisch.",
+  "captions": [
+    "Suche einen gespeicherten Server nach Name, Gruppe oder Host.",
+    "Wechsle im selben Fenster zwischen SSH-Sitzungen.",
+    "Sieh dir die Pods im ausgewählten Kubernetes-Namespace an.",
+    "Nutze den dunklen Modus für das Adressbuch und die Terminals."
+  ]
+}

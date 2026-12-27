@@ -1,0 +1,10 @@
+{
+  "shortDescription": "Connecta’t a servidors SSH i transfereix fitxers amb SFTP.",
+  "description": "Amb BoostSSH, connecta’t als teus servidors des del Windows. Escriu user@host per iniciar una sessió SSH o cerca un servidor desat pel nom o pel grup.\n\nObre els terminals en finestres diferents o agrupa’ls en pestanyes que pots separar de la finestra. Transfereix fitxers amb SFTP. Alguns controls i paràmetres estan traduïts i la resta de la interfície és en anglès.",
+  "captions": [
+    "Cerca un servidor desat pel nom, el grup o l’amfitrió.",
+    "Canvia de sessió SSH dins d’una mateixa finestra.",
+    "Consulta els pods de l’espai de noms de Kubernetes seleccionat.",
+    "Utilitza el mode fosc a la llibreta d’adreces i als terminals."
+  ]
+}

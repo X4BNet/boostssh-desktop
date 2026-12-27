@@ -1,0 +1,10 @@
+{
+  "shortDescription": "Konektatu SSH zerbitzarietara eta transferitu fitxategiak SFTP bidez.",
+  "description": "Konektatu zure zerbitzarietara Windows sistematik BoostSSH erabiliz. Idatzi user@host SSH saio bat hasteko edo bilatu gordetako zerbitzari bat izenaren edo taldearen arabera.\n\nIreki terminalak leiho bereizietan edo elkartu leihotik askatu daitezkeen fitxetan. Transferitu fitxategiak SFTP bidez. Kontrol eta ezarpen batzuk itzulita daude eta gainerako interfazea ingelesez dago.",
+  "captions": [
+    "Bilatu gordetako zerbitzari bat izenaren, taldearen edo ostalariaren arabera.",
+    "Aldatu SSH saio batetik bestera leiho berean.",
+    "Ikusi podak hautatutako Kubernetes izen-lekuan.",
+    "Erabili modu iluna helbide-liburuan eta terminaletan."
+  ]
+}

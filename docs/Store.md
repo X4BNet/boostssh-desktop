@@ -45,9 +45,17 @@ Testers sign in to Microsoft Store with the **personal Microsoft account** regis
 
 ## Languages on the product page
 
-Partner Center reads the languages supported by the app from the [MSIX manifest](../store/AppxManifest.xml). English (US) comes first and is the fallback for untranslated labels. The [Store description and screenshots](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/add-and-edit-store-listing-info) are maintained separately. Keep the English listing selected when uploading the package. If Partner Center adds incomplete listings for the other package languages, remove the incomplete listings from **Add/remove languages**. This preserves the package declarations.
+Partner Center reads the languages supported by the app from the [MSIX manifest](../store/AppxManifest.xml). English (US) comes first and is the fallback for untranslated labels. The [Store description and screenshots](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/add-and-edit-store-listing-info) are maintained separately.
 
 For each [active translation](../localization/active), check its written form in [the review index](../localization/review.json) against [Microsoft's supported codes](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/app-package-requirements#supported-languages). Update the manifest and the mapping test in [test_store.py](../scripts/test_store.py) together. Exclude draft-only languages. Filipino, Norwegian Bokmål and some Traditional Chinese locales have equivalent aliases. West Frisian remains embedded and is mentioned in the English listing because Microsoft has no matching package code.
+
+To refresh the [localized Store pages](../store/listing/translations), upload the MSIX to a private draft and save the package. Complete the English listing first. Choose **Export listings** in Partner Center. Keep both CSV files outside the repository because the export can include account-specific asset references.
+
+```sh
+python -B scripts/store_listings.py path/to/export.csv path/to/import.csv
+```
+
+The script checks the language columns against the manifest. It writes a new CSV with localized descriptions, summaries and four screenshot captions per language. It retains English, the default column and existing localized images. Missing screenshots, the logo and license terms use the English listing's assets and text. Keep the four screenshots in the order in [en-US.json](../store/listing/en-US.json). Review changes before [importing the CSV](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/import-and-export-store-listings). Check that each language is complete in Partner Center. The translations are machine-assisted and should be reviewed by speakers of each language before a public release.
 
 ## GitHub authentication for updates
 

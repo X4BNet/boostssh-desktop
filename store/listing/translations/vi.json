@@ -1,0 +1,10 @@
+{
+  "shortDescription": "Kết nối với máy chủ qua SSH và truyền tệp bằng SFTP trên Windows.",
+  "description": "Dùng BoostSSH để kết nối với máy chủ của bạn từ Windows. Nhập user@host để bắt đầu phiên SSH hoặc tìm máy chủ đã lưu theo tên hoặc nhóm.\n\nMở các phiên dòng lệnh trong những cửa sổ riêng biệt hoặc nhóm chúng thành các thẻ có thể tách rời. Truyền tệp bằng SFTP. Một số mục điều khiển và tùy chọn cài đặt đã được dịch, còn phần còn lại của giao diện hiển thị bằng tiếng Anh.",
+  "captions": [
+    "Tìm máy chủ đã lưu theo tên, nhóm hoặc địa chỉ máy chủ.",
+    "Chuyển giữa các phiên SSH trong cùng một cửa sổ.",
+    "Xem các pod trong không gian tên Kubernetes đã chọn.",
+    "Dùng chế độ tối cho sổ địa chỉ và các cửa sổ dòng lệnh."
+  ]
+}

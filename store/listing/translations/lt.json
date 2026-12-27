@@ -1,0 +1,10 @@
+{
+  "shortDescription": "Prisijunkite prie SSH serverių ir perkelkite failus naudodami SFTP.",
+  "description": "Naudodami „BoostSSH“ prisijunkite prie savo serverių iš „Windows“. Įveskite user@host, kad pradėtumėte SSH seansą, arba ieškokite įrašyto serverio pagal pavadinimą ar grupę.\n\nAtverkite terminalus atskiruose languose arba sugrupuokite juos į skirtukus, kuriuos galite atskirti nuo lango. Perkelkite failus naudodami SFTP. Kai kurie valdikliai ir parametrai išversti, o likusi sąsajos dalis pateikiama anglų kalba.",
+  "captions": [
+    "Raskite įrašytą serverį pagal pavadinimą, grupę arba pagrindinį kompiuterį.",
+    "Perjunkite SSH seansus tame pačiame lange.",
+    "Peržiūrėkite pasirinktoje „Kubernetes“ vardų srityje esančius podus.",
+    "Adresų knygoje ir terminaluose naudokite tamsųjį režimą."
+  ]
+}

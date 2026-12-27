@@ -1,0 +1,10 @@
+{
+  "shortDescription": "Kople til SSH-tenarar frå Windows og overfør filer med SFTP.",
+  "description": "Kople til tenarane dine frå Windows med BoostSSH. Skriv inn user@host for å starte ei SSH-økt, eller finn ein lagra tenar ved å søkje på namn eller gruppe.\n\nOpne terminalar i eigne vindauge eller samle dei i faner som du kan losne frå vindauget. Overfør filer med SFTP. Nokre kontrollelement og innstillingar er omsette, medan resten av brukargrensesnittet er på engelsk.",
+  "captions": [
+    "Finn ein lagra tenar ut frå namn, gruppe eller vert.",
+    "Byt mellom SSH-økter i same vindauge.",
+    "Sjå podane i det valde Kubernetes-namnerommet.",
+    "Bruk mørk modus i adresseboka og terminalane."
+  ]
+}

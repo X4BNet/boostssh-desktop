@@ -1,0 +1,10 @@
+{
+  "shortDescription": "Izveidojiet savienojumu ar SSH serveriem un pārsūtiet failus, izmantojot SFTP.",
+  "description": "Ar BoostSSH izveidojiet savienojumu ar saviem serveriem no sistēmas Windows. Ievadiet user@host, lai sāktu SSH sesiju, vai meklējiet saglabātu serveri pēc nosaukuma vai grupas.\n\nAtveriet termināļus atsevišķos logos vai grupējiet tos cilnēs, kuras var atdalīt no loga. Pārsūtiet failus, izmantojot SFTP. Daļa vadīklu un iestatījumu ir iztulkota, bet pārējā saskarne ir angļu valodā.",
+  "captions": [
+    "Atrodiet saglabātu serveri pēc nosaukuma, grupas vai resursdatora.",
+    "Pārslēdzieties starp SSH sesijām vienā logā.",
+    "Skatiet podus atlasītajā Kubernetes nosaukumvietā.",
+    "Izmantojiet tumšo režīmu adrešu grāmatā un termināļos."
+  ]
+}

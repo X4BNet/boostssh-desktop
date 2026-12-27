@@ -1,0 +1,10 @@
+{
+  "shortDescription": "Cysylltwch â gweinyddion SSH a throsglwyddwch ffeiliau drwy SFTP.",
+  "description": "Defnyddiwch BoostSSH i gysylltu â’ch gweinyddion o Windows. Teipiwch user@host i ddechrau sesiwn SSH neu chwiliwch am weinydd rydych wedi’i gadw yn ôl enw neu grŵp.\n\nAgorwch derfynellau mewn ffenestri ar wahân neu grwpiwch nhw mewn tabiau y gallwch eu datgysylltu o’r ffenestr. Trosglwyddwch ffeiliau drwy SFTP. Mae rhai rheolyddion a gosodiadau wedi’u cyfieithu ac mae gweddill y rhyngwyneb yn Saesneg.",
+  "captions": [
+    "Dewch o hyd i weinydd rydych wedi’i gadw yn ôl enw, grŵp neu westeiwr.",
+    "Newidiwch rhwng sesiynau SSH mewn un ffenestr.",
+    "Gwelwch y podiau yn y gofod enwau Kubernetes a ddewiswyd.",
+    "Defnyddiwch y modd tywyll ar gyfer y llyfr cyfeiriadau a’r terfynellau."
+  ]
+}

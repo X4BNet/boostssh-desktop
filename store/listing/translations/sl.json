@@ -1,0 +1,10 @@
+{
+  "shortDescription": "Povežite se s strežniki prek SSH in prenašajte datoteke prek SFTP.",
+  "description": "Z aplikacijo BoostSSH se iz sistema Windows povežite s svojimi strežniki. Za začetek seje SSH vnesite user@host ali poiščite shranjeni strežnik po imenu ali skupini.\n\nTerminale odprite v ločenih oknih ali jih združite v enem oknu na zavihkih, ki jih lahko ločite. Datoteke prenašajte prek SFTP. Nekateri kontrolniki in nastavitve so prevedeni, preostali del vmesnika pa je v angleščini.",
+  "captions": [
+    "Poiščite shranjeni strežnik po imenu, skupini ali gostitelju.",
+    "Preklapljajte med sejami SSH v enem oknu.",
+    "Oglejte si pode v izbranem imenskem prostoru sistema Kubernetes.",
+    "Vklopite temni način za imenik in terminale."
+  ]
+}

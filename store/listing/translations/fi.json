@@ -1,0 +1,10 @@
+{
+  "shortDescription": "Yhdistä SSH-palvelimiin ja siirrä tiedostoja SFTP-yhteydellä.",
+  "description": "Yhdistä Windowsista palvelimiisi BoostSSH-sovelluksella. Aloita SSH-istunto kirjoittamalla user@host tai etsi tallennettu palvelin nimen tai ryhmän perusteella.\n\nAvaa päätteet erillisissä ikkunoissa tai ryhmittele ne irrotettaville välilehdille. Siirrä tiedostoja SFTP-yhteydellä. Osa ohjaimista ja asetuksista on käännetty, ja muu käyttöliittymä on englanniksi.",
+  "captions": [
+    "Etsi tallennettu palvelin nimen, ryhmän tai isäntäkoneen perusteella.",
+    "Vaihda SSH-istunnosta toiseen samassa ikkunassa.",
+    "Näytä valitun Kubernetes-nimiavaruuden podit.",
+    "Käytä tummaa tilaa osoitekirjassa ja päätteissä."
+  ]
+}

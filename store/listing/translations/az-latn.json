@@ -1,0 +1,10 @@
+{
+  "shortDescription": "Windows-da serverlərinizə SSH ilə qoşulun və faylları SFTP ilə ötürün.",
+  "description": "BoostSSH ilə Windows-dan serverlərinizə qoşulun. SSH sessiyasına başlamaq üçün user@host daxil edin və ya yadda saxladığınız serveri adına və ya qrupuna görə axtarın.\n\nTerminalları ayrı-ayrı pəncərələrdə açın və ya ayrıla bilən vərəqlərdə qruplaşdırın. Faylları SFTP ilə ötürün. Bəzi idarəetmə elementləri və parametrlər tərcümə olunub, interfeysin qalan hissəsi isə ingilis dilindədir.",
+  "captions": [
+    "Yadda saxladığınız serveri adına, qrupuna və ya hostuna görə tapın.",
+    "Eyni pəncərədə SSH sessiyaları arasında keçid edin.",
+    "Kubernetes-də seçilmiş ad məkanındakı podlara baxın.",
+    "Ünvan kitabçası və terminallar üçün qaranlıq rejimdən istifadə edin."
+  ]
+}
