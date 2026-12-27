@@ -1,0 +1,22 @@
+{
+  "AgentPrompt.cs": 2,
+  "AgentTray.cs": 1,
+  "AgentWindows.cs": 5,
+  "BrokerConfirmation.cs": 2,
+  "CaptureViewer.cs": 1,
+  "ConnectionIconPicker.cs": 2,
+  "Editors.cs": 3,
+  "FileActions.cs": 2,
+  "Launcher.cs": 5,
+  "LauncherControls.cs": 2,
+  "LauncherManagement.cs": 1,
+  "SavedForwards.cs": 2,
+  "Security.cs": 1,
+  "SessionTabs.cs": 1,
+  "SessionWindow.cs": 1,
+  "Sharing.cs": 2,
+  "TerminalCommands.cs": 2,
+  "Ui.cs": 4,
+  "KubernetesWindow.cs": 2,
+  "TranscriptWindow.cs": 1
+}

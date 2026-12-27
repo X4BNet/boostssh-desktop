@@ -54,6 +54,9 @@ public sealed class TranscriptWindow : Window
     {
         this.drive = drive;
         root = rootFolder;
+        FlowDirection = CultureInfo.CurrentUICulture.TextInfo.IsRightToLeft
+            ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+        output.FlowDirection = FlowDirection.LeftToRight;
         Title = "Logs · BoostSSH";
         Width = 840;
         Height = 610;

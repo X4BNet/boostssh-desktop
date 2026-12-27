@@ -1,5 +1,6 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Media;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using BoostSSH.Sync;
@@ -137,6 +138,8 @@ internal sealed partial class Launcher
             var confirm = Panel("Save the collection recovery code", out var content);
             var field = Field("", "CollectionKey", code);
             field.IsReadOnly = true;
+            field.FlowDirection = FlowDirection.LeftToRight;
+            field.TextWrapping = TextWrapping.Wrap;
             var caption = Section("Collection recovery code");
             AutomationProperties.SetLabeledBy(field, caption);
             var cancel = Action(Strings.Get("Cancel"), "Cancel", confirm.Close);

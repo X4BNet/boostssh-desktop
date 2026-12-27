@@ -1,5 +1,6 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Media;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Layout;
@@ -55,6 +56,7 @@ internal static class AgentWindows
         var distro = Field("Ubuntu", "ForwardDistro", previous.Distro);
         var socket = Field("/run/user/1000/ssh-agent.sock", "ForwardSocket", previous.Socket);
         var command = Field("WSL command", "ForwardWslCommand", "printf '%s\\n' \"$WSL_DISTRO_NAME\" \"$SSH_AUTH_SOCK\"");
+        distro.FlowDirection = socket.FlowDirection = command.FlowDirection = FlowDirection.LeftToRight;
         command.IsReadOnly = true;
         var wsl = new StackPanel { Spacing = 7, Children =
         {
@@ -103,6 +105,7 @@ internal static class AgentWindows
             foreach (var key in keys)
             {
                 var value = Label(key.Fingerprint, 12);
+                value.FlowDirection = FlowDirection.LeftToRight;
                 value.Classes.Add("muted");
                 fingerprints.Children.Add(new StackPanel { Children = { Label(key.Label), value } });
             }
@@ -203,6 +206,7 @@ internal static class AgentWindows
             AutomationProperties.SetName(check, key.Label);
             check.Tag = key.Id;
             var value = Label(key.Fingerprint, 12);
+            value.FlowDirection = FlowDirection.LeftToRight;
             value.Classes.Add("muted");
             list.Children.Add(new StackPanel { Children = { check, value } });
             return check;
@@ -218,6 +222,7 @@ internal static class AgentWindows
         body.Children.Add(Label(hint));
         var input = Field("", "AgentCommand", command);
         input.IsReadOnly = true;
+        input.FlowDirection = FlowDirection.LeftToRight;
         input.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
         AutomationProperties.SetName(input, title);
         body.Children.Add(input);

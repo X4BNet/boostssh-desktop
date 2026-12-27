@@ -16,7 +16,7 @@ namespace BoostSSH.Tests;
 // profile, external agent listener, shell launch, clipboard or export.
 public sealed class AgentWindowsTests
 {
-    private sealed class Fixture : IDisposable
+    internal sealed class Fixture : IDisposable
     {
         // Real links are initialized before Avalonia starts. Never capture
         // its UI context for the pipe writer which services synchronous calls.

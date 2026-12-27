@@ -105,6 +105,7 @@ internal static class ConnectionIconPicker
         var preview = new Border();
         var name = Label(string.IsNullOrWhiteSpace(title) ? "New connection" : title, 15, true);
         var address = Label(detail, 13);
+        address.FlowDirection = FlowDirection.LeftToRight;
         address.Classes.Add("muted");
         name.TextWrapping = address.TextWrapping = TextWrapping.NoWrap;
         name.TextTrimming = address.TextTrimming = TextTrimming.CharacterEllipsis;

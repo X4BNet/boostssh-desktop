@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
@@ -32,8 +33,10 @@ internal sealed partial class Session
         Name = string.IsNullOrWhiteSpace(name) ? address?.Endpoint ?? Strings.Get("Terminal") : name;
         View = new TerminalControl
         {
+            FlowDirection = FlowDirection.LeftToRight,
             FontSize = app.Options.Font, TerminalType = "xterm", BackspaceCharacter = app.BackspaceCharacter
         };
+        AutomationProperties.SetName(View, Strings.Get("Terminal"));
         View.LinkRequested += async uri =>
         {
             if (uri.Scheme is not ("http" or "https") || await Choose(Window, "Open link", uri.AbsoluteUri, "Open", "Cancel") != "Open") return;
@@ -111,6 +114,7 @@ internal sealed partial class SessionWindow : Window
     {
         this.app = app;
         Group = p.Group;
+        FlowDirection = Ui.Direction;
         Width = p.Width > 0 ? p.Width : 864;
         Height = p.Height > 0 ? p.Height : 540;
         MinWidth = 500;

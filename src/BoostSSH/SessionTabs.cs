@@ -89,7 +89,7 @@ internal sealed partial class SessionWindow
         ToolTip.SetTip(button, Describe(session));
         EnableDrag(button, session);
 
-        var close = TabAction("Close " + session.Name, "CloseTab-" + session.Id, "×", () => _ = CloseSessions([session]));
+        var close = TabAction(Strings.Get("Close") + " " + session.Name, "CloseTab-" + session.Id, "×", () => _ = CloseSessions([session]));
         close.Width = close.Height = 24;
         close.FontSize = 16;
         close.Margin = new Thickness(0, 0, 4, 0);

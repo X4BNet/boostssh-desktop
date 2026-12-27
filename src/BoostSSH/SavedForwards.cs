@@ -1,5 +1,6 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Media;
 using Avalonia.Controls.Primitives;
 using Avalonia.Threading;
 using BoostSSH.Sync;
@@ -89,6 +90,7 @@ internal sealed class SavedForwards
         var name = Field(Strings.Get("Name"), "PortLabel");
         var local = Field("Local port", "PortNumber");
         var destination = Field("Destination host:port", "PortDestination");
+        local.FlowDirection = destination.FlowDirection = FlowDirection.LeftToRight;
         var start = Check("Select on connect", "AutoStart", false);
         var error = Label("", 13);
         error.Classes.Add("danger");

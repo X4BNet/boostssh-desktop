@@ -52,6 +52,10 @@ public sealed class KubernetesWindow : Window
         Closed += (_, _) => store.Close();
         pick = picker ?? PickFile;
 
+        FlowDirection = System.Globalization.CultureInfo.CurrentUICulture.TextInfo.IsRightToLeft
+            ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+        foreach (Control value in new Control[] { server, ns, resource, container, output })
+            value.FlowDirection = FlowDirection.LeftToRight;
         Title = "Kubernetes";
         Width = 900;
         Height = 660;
@@ -431,7 +435,7 @@ public sealed class KubernetesWindow : Window
         };
         var dialog = new Window
         {
-            Title = title, Width = 420, MaxHeight = 440, SizeToContent = SizeToContent.Height,
+            FlowDirection = this.FlowDirection, Title = title, Width = 420, MaxHeight = 440, SizeToContent = SizeToContent.Height,
             CanResize = false, CanMaximize = false, CanMinimize = false, ShowInTaskbar = false,
             WindowStartupLocation = WindowStartupLocation.CenterOwner, Content = new ScrollViewer { Content = body }
         };

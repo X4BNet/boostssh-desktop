@@ -53,6 +53,7 @@ internal sealed partial class SessionWindow
         BuildTabBar();
         DockPanel.SetDock(tabBar, Dock.Top);
         root.Children.Add(tabBar);
+        destination.FlowDirection = FlowDirection.LeftToRight;
         void FitFooter() => state.MaxWidth = Math.Max(175, Bounds.Width * .6);
         FitFooter();
         SizeChanged += (_, _) => FitFooter();
@@ -183,6 +184,7 @@ internal sealed partial class SessionWindow
             HorizontalAlignment = HorizontalAlignment.Stretch
         }.Id("RunSnippetChoice");
         var preview = Field("No commands", "RunSnippetPreview");
+        preview.FlowDirection = FlowDirection.LeftToRight;
         preview.IsReadOnly = preview.AcceptsReturn = true;
         preview.TextWrapping = TextWrapping.Wrap;
         preview.Height = 150;

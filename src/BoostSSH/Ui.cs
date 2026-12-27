@@ -9,6 +9,9 @@ namespace BoostSSH;
 
 internal static class Ui
 {
+    internal static FlowDirection Direction => System.Globalization.CultureInfo.CurrentUICulture.TextInfo.IsRightToLeft
+            ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+
     internal static readonly FontFamily Monospace = new("Cascadia Mono, Consolas, DejaVu Sans Mono");
 
     // Android permits an empty nickname. Give the row and tab a readable
@@ -126,7 +129,7 @@ internal static class Ui
     public static Window Panel(string title, out StackPanel body, double width = 455, bool resizable = false)
     {
         body = new StackPanel { Margin = new Thickness(20), Spacing = 12 };
-        return new Window { Title = title, Width = width, MaxHeight = 690, MinWidth = 320,
+        return new Window { FlowDirection = Direction, Title = title, Width = width, MaxHeight = 690, MinWidth = 320,
             CanResize = resizable, CanMaximize = resizable, CanMinimize = false,
             SizeToContent = SizeToContent.Height, WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Content = new ScrollViewer { Content = body }, ShowInTaskbar = false };
@@ -155,6 +158,13 @@ internal static class Ui
         return dialog.ShowDialog<string?>(owner);
     }
 
+    private static TextBlock TechnicalLabel(string text, bool bold = false)
+    {
+        var label = Label(text, bold: bold);
+        label.FlowDirection = FlowDirection.LeftToRight;
+        return label;
+    }
+
     public static Task<string?> ReviewHost(Window owner, string host, int port, string algorithm,
         string fingerprint, bool changed)
     {
@@ -166,11 +176,12 @@ internal static class Ui
             ? "BoostSSH stopped this connection. Confirm the new key with the server administrator before updating the saved key."
             : "Compare this fingerprint with one from the server administrator before connecting."));
         body.Children.Add(UiDivider());
-        body.Children.Add(Across(Label(Strings.Get("Host")), Label(host, 14, true).Id("TrustHost"), "94,*"));
-        body.Children.Add(Across(Label(Strings.Get("Port")), Label(port.ToString()).Id("TrustPort"), "94,*"));
-        body.Children.Add(Across(Label("Algorithm"), Label(algorithm).Id("TrustAlgorithm"), "94,*"));
+        body.Children.Add(Across(Label(Strings.Get("Host")), TechnicalLabel(host, true).Id("TrustHost"), "94,*"));
+        body.Children.Add(Across(Label(Strings.Get("Port")), TechnicalLabel(port.ToString()).Id("TrustPort"), "94,*"));
+        body.Children.Add(Across(Label("Algorithm"), TechnicalLabel(algorithm).Id("TrustAlgorithm"), "94,*"));
         body.Children.Add(Label("Fingerprint", 13, true));
         var value = Field("Fingerprint", "Fingerprint", fingerprint);
+        value.FlowDirection = FlowDirection.LeftToRight;
         value.IsReadOnly = true;
         value.FontFamily = Monospace;
         value.TextWrapping = TextWrapping.Wrap;

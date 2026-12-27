@@ -31,7 +31,7 @@ internal sealed partial class Launcher : Window
     private readonly HashSet<string> collapsedMatches = [];
     private Button? primaryRow;
     private readonly Button clearSearch;
-    private readonly ComboBox sort = new ComboBox { ItemsSource = new[] { Strings.Get("Name A–Z"), Strings.Get("Most used") }, MinWidth = 122, MaxWidth = 185 }.Id("Sort");
+    private readonly ComboBox sort = new ComboBox { ItemsSource = new[] { Strings.Get("Name A–Z"), Strings.Get("Most used") }, MinWidth = 122 }.Id("Sort");
     private readonly Dictionary<string, int> useCounts;
     private readonly Button cancelTarget;
     private readonly TextBlock targetName = Label("", 13, true);
@@ -62,6 +62,8 @@ internal sealed partial class Launcher : Window
     public Launcher(App app)
     {
         this.app = app;
+        FlowDirection = Ui.Direction;
+        host.FlowDirection = FlowDirection.LeftToRight;
         useCounts = app.Store.Get<Dictionary<string, int>>("localOpenCounts") ?? [];
         collapsedGroups = app.Store.Get<HashSet<string>>("collapsedGroups") ?? [];
         sort.SelectedIndex = app.Store.Get<string>("savedSort") == "frequent" ? 1 : 0;
@@ -78,11 +80,13 @@ internal sealed partial class Launcher : Window
 
         sync = Tool(Strings.Get("Sync"), "Sync", Sync, "sync");
         cancelSignIn = Tool(Strings.Get("Cancel sign-in"), "CancelSignIn", Account.CancelSignIn, "close");
-        var tools = Row(sync, cancelSignIn, Tool(Strings.Get("Settings"), "Settings", Settings, "settings"),
-            Tool(Strings.Get("Logs"), "Logs", Logs, "logs"));
-        tools.Spacing = 0;
+        var tools = new WrapPanel
+        {
+            Children = { sync, cancelSignIn, Tool(Strings.Get("Settings"), "Settings", Settings, "settings"),
+                Tool(Strings.Get("Logs"), "Logs", Logs, "logs") }
+        };
         var brand = Label("BoostSSH", 20, true);
-        var bar = Across(Row(Brand(), brand), tools);
+        var bar = new AdaptiveRow(Row(Brand(), brand), tools);
         Place(Bar(bar, top: true), 0);
 
         var top = new StackPanel { Spacing = 8, Margin = new Thickness(20, 16, 20, 10) };
@@ -94,7 +98,7 @@ internal sealed partial class Launcher : Window
         ToolTip.SetTip(saveQuick, "Save this address as a connection");
         AutomationProperties.SetName(protocol, Strings.Get("Protocol"));
         AutomationProperties.SetName(host, Strings.Get("Host"));
-        top.Children.Add(Across(protocol, Across(host, Row(connect, saveQuick)), "Auto,*"));
+        top.Children.Add(new AdaptiveRow(Across(protocol, host, "Auto,*"), Row(connect, saveQuick)));
         quickError.IsVisible = false;
         quickError.Classes.Add("danger");
         top.Children.Add(quickError);
@@ -109,6 +113,7 @@ internal sealed partial class Launcher : Window
         top.Children.Add(heading);
         AutomationProperties.SetName(search, Strings.Get("Search saved connections"));
         search.Padding = new Thickness(34, 5, 8, 5);
+        search.MinWidth = 160;
         var magnifier = Glyph(SearchPath);
         magnifier.Margin = new Thickness(11, 0, 0, 0);
         magnifier.HorizontalAlignment = HorizontalAlignment.Left;
@@ -125,10 +130,15 @@ internal sealed partial class Launcher : Window
         };
         var by = Label(Strings.Get("Sort by"), 13);
         by.Classes.Add("muted");
-        top.Children.Add(Across(new Grid { Children = { search, magnifier } }, Row(clearSearch, by, sort)));
+        // Keep Clear with its field even when a long sort choice needs a second line.
+        var query = Across(new Grid { Children = { search, magnifier } }, clearSearch);
+        query.ColumnSpacing = 0;
+        clearSearch.Margin = new Thickness(8, 0, 0, 0);
+        var filters = new WrapPanel { ItemSpacing = 8, LineSpacing = 6, Children = { by, sort } };
+        top.Children.Add(new AdaptiveRow(query, filters));
         Place(top, 1);
 
-        var center = new Grid { Margin = new Thickness(20, 0) };
+        var center = new ConnectionArea { Margin = new Thickness(20, 0) };
         AutomationProperties.SetName(list, Strings.Get("Saved connections"));
         center.Children.Add(list);
         empty.HorizontalAlignment = HorizontalAlignment.Center;
@@ -153,7 +163,7 @@ internal sealed partial class Launcher : Window
         targetName.TextTrimming = TextTrimming.CharacterEllipsis;
         targetName.TextWrapping = TextWrapping.NoWrap;
         Place(Bar(Across(new Grid { Children = { status, targetName } }, Row(cancelTarget, exit)), top: false), 4);
-        Content = panel;
+        Content = new ScrollViewer { Content = panel };
         AddHandler(GotFocusEvent, (_, _) => UpdateButtons(), Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
 
         void UpdateQuick()
@@ -574,7 +584,7 @@ internal sealed partial class Launcher : Window
         catch (Exception e) { await Warn(owner, Account.Failure(e)); }
     }
 
-    private async Task Review(Window? owner = null)
+    internal async Task Review(Window? owner = null)
     {
         foreach (var conflict in Account.State.ReviewConflicts())
         {
@@ -632,6 +642,7 @@ internal sealed partial class Launcher : Window
             stack.Children.Add(Label("Already syncing on another device? Cancel, then choose Settings → Sign out and reconnect with the same Google account."));
             string code = DriveSyncClient.NewRecoveryCode();
             var key = Field("Personal recovery key", "RecoveryCode", code);
+            key.FlowDirection = FlowDirection.LeftToRight;
             key.IsReadOnly = true;
             key.TextWrapping = TextWrapping.Wrap;
             key.FontFamily = Ui.Monospace;
@@ -655,6 +666,7 @@ internal sealed partial class Launcher : Window
         }.Id("DriveVault");
         AutomationProperties.SetName(target, "Personal vault");
         var recovery = Field("Personal recovery key", "RecoveryCode", secret: true);
+        recovery.FlowDirection = FlowDirection.LeftToRight;
         AutomationProperties.SetName(recovery, "Personal recovery key");
         body.Children.Add(Label("Choose your existing vault. BoostSSH will merge its saved connections with those on this PC."));
         body.Children.Add(Section("Personal vault"));

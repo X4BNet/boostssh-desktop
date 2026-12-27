@@ -1,5 +1,6 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Media;
 using Avalonia.Layout;
 using Avalonia.Platform.Storage;
 using BoostSSH.Sync;
@@ -67,6 +68,7 @@ internal static class Editors
         var identity = Choices(identities.Select(i => i.Name).Prepend("Enter username"),
             "ProfileIdentity", 1 + identities.FindIndex(i => i.Id == p?.IdentityId));
         var login = Field(Strings.Get("Username"), "Username", p?.Username);
+        host.FlowDirection = port.FlowDirection = login.FlowDirection = FlowDirection.LeftToRight;
         var snippets = source.Snippets.ToList();
         var startup = Choices(snippets.Select(s => s.Name).Prepend("No startup snippet"),
             "ProfileSnippet", 1 + snippets.FindIndex(x => x.Id == p?.SnippetId));
@@ -221,6 +223,7 @@ internal static class Editors
         var select = Choices(all.Select(i => i.Name).Prepend("New identity"), "Identity", 0);
         var name = Field(Strings.Get("Name"), "IdentityName");
         var user = Field(Strings.Get("Username"), "User");
+        user.FlowDirection = FlowDirection.LeftToRight;
         var password = Field("Password (optional)", "Password", secret: true);
         var phrase = Field("Key passphrase", "Passphrase", secret: true);
         AutomationProperties.SetName(password, Strings.Get("Password"));
@@ -314,6 +317,7 @@ internal static class Editors
         text.AcceptsReturn = text.AcceptsTab = true;
         text.Height = 186;
         text.FontFamily = Ui.Monospace;
+        text.FlowDirection = FlowDirection.LeftToRight;
         SyncedSnippet? selected = null;
         select.SelectionChanged += (_, _) =>
         {
