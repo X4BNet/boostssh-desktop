@@ -27,15 +27,16 @@ public sealed class ForwardRouteTests
         internal ForwardGrant? Persisted => profile.Store.Get<ForwardGrant>(PolicyKey);
         internal ForwardChoice Choice => new(AgentMode.Selected, [Key.Id]);
 
-        internal Desktop(bool routed = true)
+        internal Desktop(bool routed = true, Func<AgentOrigin, CancellationToken, Task<NativeAgent>>? connect = null)
         {
             Broker = new(profile.Store)
             {
                 Confirm = text => { Confirmations.Add(text); return DuringConfirmation?.Invoke() ?? Accept; },
-                ConnectAgent = (_, _) =>
+                ConnectAgent = (origin, token) =>
                 {
                     NativeCalls++;
-                    return Task.FromException<NativeAgent>(new IOException("Synthetic unavailable agent."));
+                    return connect?.Invoke(origin, token) ??
+                        Task.FromException<NativeAgent>(new IOException("Synthetic unavailable agent."));
                 }
             };
             Broker.Attach(new(pipe.A));
@@ -66,6 +67,9 @@ public sealed class ForwardRouteTests
         internal void Save(ForwardGrant? input = null) => Assert.True(Client.Call<bool>("forward.save", input ?? GrantInput));
         internal AgentPicker Picker() => Client.Call<AgentPicker>("forward.get", new RequestForwarding(Target.Id));
         internal void StoreLegacy(ForwardGrant grant) => profile.Store.Set(PolicyKey, grant);
+        internal ForwardGrant? ReadGrant(ForwardGrant grant) => profile.Store.Get<ForwardGrant>(
+            "ssh-agent.forward." + (grant.Collection == null ? "personal" : Guid.Parse(grant.Collection).ToString("N")) +
+            "." + Guid.Parse(grant.Connection).ToString("N"));
 
         internal Packet Launch(SyncedConnection? target = null, string? collection = null)
         {
@@ -298,5 +302,199 @@ public sealed class ForwardRouteTests
         Assert.Equal(AgentMode.Off, picker.Choice.Mode);
         await desktop.Approve(worker, fresh, freshTarget);
         Assert.Equal(new byte[] { 5 }, await desktop.Forward(worker, fresh, desktop.SignRequest));
+    }
+
+    private static async Task<(TeamCollection Collection, CollectionView View)> ShareRoute(
+        Desktop desktop, HttpClient http)
+    {
+        desktop.Broker.Account.ClientFactory = (_, checkpoint) => new DriveSyncClient(http, checkpoint);
+        await desktop.Account.Run(true, _ => Task.FromResult<(DriveVault?, string)?>(
+            (null, DriveSyncClient.NewRecoveryCode())));
+        await desktop.Account.Team(new("create", "root", "Forwarding lifecycle team", DriveSyncClient.NewRecoveryCode()));
+        var collection = Assert.Single(desktop.Account.State.Collections);
+        var view = (await desktop.Account.Team(new("publish", collection.Id, desktop.Target.Id, Include: true)))!;
+        return (collection, view);
+    }
+
+    [Fact]
+    public void RemovingTheDestinationDuringReviewCannotPersistItsGrant()
+    {
+        using var desktop = new Desktop();
+        desktop.DuringConfirmation = () =>
+        {
+            desktop.Broker.Account.Edit(state => state.DeleteConnection(desktop.Target.Id));
+            return true;
+        };
+
+        Assert.Throws<InvalidOperationException>(() => desktop.Save());
+
+        desktop.Account.RefreshBroker();
+        Assert.DoesNotContain(desktop.Account.State.Connections, c => c.Id == desktop.Target.Id);
+        Assert.Null(desktop.Persisted);
+        Assert.Single(desktop.Confirmations);
+    }
+
+    [Fact]
+    public async Task LeavingASharedCollectionDuringReviewCannotPersistItsGrant()
+    {
+        using var desktop = new Desktop();
+        using var drive = new TestDrive();
+        using var http = new HttpClient(drive);
+        var (collection, view) = await ShareRoute(desktop, http);
+        var target = view.Connections.Single(c => c.Host == desktop.Target.Host);
+        var grant = ForwardGrant.Bind(target, desktop.Choice, collection.Id);
+        desktop.Confirmations.Clear();
+        desktop.DuringConfirmation = () =>
+        {
+            desktop.Broker.Account.Edit(state => state.LeaveCollection(collection.Id));
+            return true;
+        };
+
+        Assert.Throws<InvalidOperationException>(() => desktop.Save(grant));
+
+        desktop.Account.RefreshBroker();
+        Assert.Empty(desktop.Account.State.Collections);
+        Assert.Null(desktop.ReadGrant(grant));
+        Assert.Single(desktop.Confirmations);
+        Assert.Throws<InvalidOperationException>(() => desktop.Launch(target, collection.Id));
+    }
+
+    [Fact]
+    public async Task ASharedGrantCannotBeUsedOfflineAfterLockingEvenWhenThePersonalVaultChanges()
+    {
+        using var desktop = new Desktop();
+        using var worker = new PipePair();
+        using var drive = new TestDrive();
+        using var http = new HttpClient(drive);
+        var (collection, view) = await ShareRoute(desktop, http);
+        var target = view.Connections.Single(c => c.Host == desktop.Target.Host);
+        var grant = ForwardGrant.Bind(target, desktop.Choice, collection.Id);
+        desktop.Save(grant);
+        var reviewed = desktop.ReadGrant(grant)!.Route;
+        desktop.Confirmations.Clear();
+        Assert.True(desktop.Client.Call<bool>("lock"));
+        Assert.True(desktop.Client.Call<bool>("unlock", ""));
+        desktop.Account.Edit(state => state.Upsert(new SyncedGroup(Id(), "Unrelated personal edit")));
+
+        Assert.True(JumpRoute.Same(reviewed, desktop.ReadGrant(grant)!.Route));
+        Assert.Throws<InvalidOperationException>(() => desktop.Client.Call<AgentPicker>("forward.get",
+            new RequestForwarding(target.Id, collection.Id)));
+        Assert.Throws<InvalidOperationException>(() => desktop.Launch(target, collection.Id));
+
+        var refreshed = (await desktop.Account.Team(new("read", collection.Id)))!;
+        var freshTarget = refreshed.Connections.Single(c => c.Id == target.Id);
+        var approved = desktop.Launch(freshTarget, collection.Id);
+        Assert.True(approved.Start!.ForwardAgent);
+        await desktop.Approve(worker, approved, freshTarget);
+        Assert.Equal(14, (await desktop.Forward(worker, approved, desktop.SignRequest))[0]);
+        Assert.Empty(desktop.Confirmations);
+
+        desktop.Account.Edit(state => state.LeaveCollection(collection.Id));
+        Assert.Null(desktop.ReadGrant(grant));
+        Assert.Equal(new byte[] { 5 }, await desktop.Forward(worker, approved, desktop.SignRequest));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task MissingOrConflictingForwardedKeysCannotSignOrStartANewForward(bool all, bool deleted)
+    {
+        using var desktop = new Desktop();
+        using var worker = new PipePair();
+        desktop.Save(desktop.GrantInput with { Choice = all ? new(AgentMode.All, []) : desktop.Choice });
+        var active = desktop.Launch();
+        await desktop.Approve(worker, active);
+        Assert.Equal(14, (await desktop.Forward(worker, active, desktop.SignRequest))[0]);
+
+        desktop.Broker.Account.Edit(state =>
+        {
+            string key = "Identity:" + desktop.Key.Id;
+            if (deleted) state.Snapshot.Write(key, null, state.Data.Device);
+            else
+            {
+                var competing = VaultSnapshot.Empty(state.VaultId);
+                var row = state.Snapshot.Get(key)!;
+                competing.Write(key, row with
+                {
+                    Values = new(row.Values) { ["privatekey"] = "unreviewed conflicting key" }
+                }, Id());
+                state.Snapshot.Merge(competing);
+            }
+            state.Data.Dirty = true;
+        });
+
+        desktop.Account.RefreshBroker();
+        Assert.Equal(new byte[] { 5 }, await desktop.Forward(worker, active, desktop.SignRequest));
+        Assert.Throws<InvalidOperationException>(() => desktop.Launch());
+        Assert.DoesNotContain(desktop.Picker().Keys, key => key.Id == desktop.Key.Id);
+        Assert.Single(desktop.Confirmations);
+    }
+
+    [Fact]
+    public async Task NativeForwardingCannotSignBeforeItsOwnAgentConnectionIsPrepared()
+    {
+        var key = AgentCodecTests.Identity with { Id = Id() };
+        var signer = AgentCodec.Create([key], _ => key);
+        var streams = new List<FixtureAgent>();
+        using var desktop = new Desktop(connect: (_, token) =>
+        {
+            var stream = new FixtureAgent(signer);
+            streams.Add(stream);
+            return stream.Connect(token);
+        });
+        using var worker = new PipePair();
+        var choice = new ForwardChoice(AgentMode.Selected, [signer.Keys.Single().Fingerprint], new(AgentSource.System));
+        desktop.Save(desktop.GrantInput with { Choice = choice });
+        var active = desktop.Launch();
+        await desktop.Approve(worker, active);
+
+        Assert.Equal(new byte[] { 5 }, await desktop.Forward(worker, active, [11]));
+        Assert.Equal(new byte[] { 5 }, await desktop.Forward(worker, active, desktop.SignRequest));
+
+        await desktop.Broker.PrepareForward(active.Id, Ct);
+        Assert.Equal(14, (await desktop.Forward(worker, active, desktop.SignRequest))[0]);
+        desktop.Save(desktop.GrantInput with { Choice = ForwardChoice.Off });
+        Assert.All(streams, stream => Assert.False(stream.CanRead));
+        Assert.Equal(new byte[] { 5 }, await desktop.Forward(worker, active, desktop.SignRequest));
+    }
+
+    [Fact]
+    public async Task RevokingWhileANativeAgentConnectsDisposesTheLateConnection()
+    {
+        var key = AgentCodecTests.Identity with { Id = Id() };
+        var signer = AgentCodec.Create([key], _ => key);
+        var arrived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var streams = new List<FixtureAgent>();
+        using var desktop = new Desktop(connect: async (_, token) =>
+        {
+            var stream = new FixtureAgent(signer);
+            streams.Add(stream);
+            var agent = await stream.Connect(token);
+            if (streams.Count == 2)
+            {
+                arrived.TrySetResult();
+                // Model a provider that returns after cancellation. The broker
+                // must dispose that late result instead of adopting it.
+                await release.Task.WaitAsync(Ct);
+            }
+            return agent;
+        });
+        var choice = new ForwardChoice(AgentMode.Selected, [signer.Keys.Single().Fingerprint], new(AgentSource.System));
+        desktop.Save(desktop.GrantInput with { Choice = choice });
+        var active = desktop.Launch();
+        var preparing = desktop.Broker.PrepareForward(active.Id, Ct);
+        try
+        {
+            await arrived.Task.WaitAsync(TimeSpan.FromSeconds(5), Ct);
+            desktop.Save(desktop.GrantInput with { Choice = ForwardChoice.Off });
+        }
+        finally { release.TrySetResult(); }
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => preparing);
+        Assert.All(streams, stream => Assert.False(stream.CanRead));
+        Assert.False(desktop.Launch().Start!.ForwardAgent);
     }
 }

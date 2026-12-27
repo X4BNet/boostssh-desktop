@@ -162,6 +162,141 @@ public sealed class TerminalSequenceBoundsTests
         Bounded(engine);
     }
 
+    [Fact]
+    public void UnicodePrefixesSurviveEmptyAndRepeatedlyIncompleteReads()
+    {
+        // PTY reads can end more than once within the same rune. Empty reads here
+        // model callers polling without adding data, not the transport's EOF.
+        SameAsPinned(new byte[] { 0xf0 }, ReadOnlyMemory<byte>.Empty,
+            new byte[] { 0x9f }, new byte[] { 0x99, 0x82 });
+        SameAsPinned(new byte[] { 0xe2 }, new byte[] { 0x82 },
+            ReadOnlyMemory<byte>.Empty, new byte[] { 0xac });
+        // An invalid maximal subsequence can end at the held bytes while a new
+        // incomplete prefix remains in this read. Replacement timing must match.
+        SameAsPinned(new byte[] { 0xf0, 0x9f }, new byte[] { 0xf0 },
+            new byte[] { 0x9f }, new byte[] { 0x99, 0x82 });
+    }
+
+    [Theory]
+    [InlineData("escape", "B", 1)]
+    [InlineData("parameters", "m", 1)]
+    [InlineData("dcs-parameters", "qhidden\e\\", 0)]
+    public void SplitUnicodeInDiscardedSequencesNeverLeaksOrPreventsRecovery(string kind, string end, int bells)
+    {
+        using var engine = new TerminalEngine();
+        engine.Feed("safe"u8);
+        Feed(engine, Attack(kind), 257);
+        // A C0 control preceding a split rune still has the original semantics:
+        // BEL executes in ESC/CSI, but remains ignored inside a DCS header/payload.
+        engine.Feed(new byte[] { 7, 0xf0 });
+        engine.Feed(ReadOnlySpan<byte>.Empty);
+        engine.Feed(new byte[] { 0x9f });
+        engine.Feed(new byte[] { 0x99, 0x82 });
+        engine.Feed(new byte[] { 0xc3 });
+        engine.Feed(new byte[] { 0xc3 });
+        engine.Feed(new byte[] { 0xa9 });
+        Assert.Equal("safe", engine.Snapshot().VisibleText());
+        Feed(engine, end + "OK", 1);
+        Assert.Equal("safeOK", engine.Snapshot().VisibleText());
+        Assert.Equal(bells, engine.Snapshot().BellCount);
+        Bounded(engine);
+    }
+
+    [Fact]
+    public void APartialUnicodeCharacterCannotCarryAnOversizedHeaderPastItsBudget()
+    {
+        foreach (bool malformed in new[] { false, true })
+        {
+            using var engine = new TerminalEngine();
+            engine.Feed("safe"u8);
+            Feed(engine, "\e[" + new string('9', 1024), 257);
+            if (malformed)
+            {
+                engine.Feed(new byte[] { 0xc3 });
+                engine.Feed(new byte[] { 0xc3 });
+                engine.Feed(new byte[] { 0xa9 });
+            }
+            else
+            {
+                engine.Feed(new byte[] { 0xe2 });
+                engine.Feed(new byte[] { 0x82 });
+                engine.Feed(new byte[] { 0xac });
+            }
+            // A truncated CUB would move left and overwrite "safe". The whole
+            // oversized command must be abandoned before its final is seen.
+            engine.Feed("DOK"u8);
+            Assert.Equal("safeOK", engine.Snapshot().VisibleText());
+            Bounded(engine);
+        }
+    }
+
+    [Fact]
+    public void UnfinishedAndMalformedDcsHeadersKeepControlsAndPayloadPrivate()
+    {
+        string[] scripts =
+        [
+            "\eP?1;2qhidden\e\\OK",
+            "\eP:1qhidden\u009cOK",
+            "\eP1?qhidden\u009cOK",
+            "\eP$1qhidden\u009cOK",
+            "\eP$?qhidden\u009cOK",
+            "\eP$é$qhidden\u009cOK",
+            "\ePé?1qhidden\u009cOK",
+            "\eP1éqhidden\u009cOK",
+            "\eP1;\0\a\u007f$qm\u009cOK",
+            "\eP\0\a\u007f\u009cOK",
+            "\eP1\u009cOK",
+            "\eP$\u009cOK"
+        ];
+        foreach (string script in scripts)
+        {
+            byte[] bytes = Encoding.UTF8.GetBytes(script);
+            for (int split = 0; split <= bytes.Length; split++)
+                SameAsPinned(bytes.AsMemory(0, split), bytes.AsMemory(split));
+            using var engine = new TerminalEngine();
+            Feed(engine, script, 1);
+            Assert.Equal("OK", engine.Snapshot().VisibleText());
+            Assert.Equal(0, engine.Snapshot().BellCount);
+            Bounded(engine);
+        }
+    }
+
+    [Fact]
+    public void IgnoredHeaderCharactersAndSosTerminationMatchThePinnedParser()
+    {
+        string[] scripts =
+        [
+            "\eéOK",
+            "\e(éBOK",
+            "\e[é31mOK",
+            "\e[ é mOK",
+            "\e[$1mOK",
+            "\e[ $:1?mOK",
+            "\e[1?é5hOK",
+            "\eXhidden\u001ahidden\u009cOK"
+        ];
+        foreach (string script in scripts)
+        {
+            byte[] bytes = Encoding.UTF8.GetBytes(script);
+            for (int split = 0; split <= bytes.Length; split++)
+                SameAsPinned(bytes.AsMemory(0, split), bytes.AsMemory(split));
+        }
+    }
+
+    [Fact]
+    public void ControlCharactersCannotReplaceAnExistingTerminalTitle()
+    {
+        using var engine = new TerminalEngine();
+        engine.Feed("\e]2;safe title\a"u8);
+        // DEL is payload in the pinned OSC grammar, unlike the ignored C0/C1
+        // controls. It must still be rejected before reaching window metadata.
+        Feed(engine, "\e]2;untrusted\u007ftitle\aOK", 1);
+        Assert.Equal("safe title", engine.Snapshot().Title);
+        Assert.Equal("OK", engine.Snapshot().VisibleText());
+        Assert.Equal(0, engine.Snapshot().BellCount);
+        Bounded(engine);
+    }
+
     private static void SameAsPinned(params ReadOnlyMemory<byte>[] chunks)
     {
         using var engine = new TerminalEngine(80, 24);
