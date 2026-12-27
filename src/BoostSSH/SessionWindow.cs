@@ -20,6 +20,7 @@ internal sealed partial class Session
     public string Message { get; private set; } = Strings.Get("Connecting…");
     public bool Alive = true, Closing;
     internal Placement? LastPlacement;
+    internal SessionDetails? Details;
     public SessionWindow Window = null!;
     public TerminalControl View { get; }
 
@@ -56,7 +57,9 @@ internal sealed partial class Session
     }
 
     private readonly Dictionary<Guid, TaskCompletionSource<Packet>> requests = [];
-    public async Task<Packet> Call(Packet request)
+    public Task<Packet> Call(Packet request) => Call(request, default);
+
+    internal async Task<Packet> Call(Packet request, CancellationToken cancellationToken)
     {
         if (!Alive || Closing) throw new IOException("This session has disconnected.");
         var id = Guid.NewGuid();
@@ -65,7 +68,7 @@ internal sealed partial class Session
         try
         {
             await App.Hub.Send(request with { Id = Id, Request = id });
-            var response = await task.Task;
+            var response = await task.Task.WaitAsync(cancellationToken);
             return response.A == -1 ? throw new IOException(response.Text) : response;
         }
         finally { requests.Remove(id); }

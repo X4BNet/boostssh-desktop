@@ -9,7 +9,7 @@ internal enum Op
 {
     Launch, Exit, Open, Attach, Attached, Layout, Close, Ended, Input, Resize,
     Scroll, Frame, Drawn, Ready, Files, Download, Upload, Forward, ListForwards, StopForward, ResumeFiles, Result, Notice, AskHost, Password, Challenge, Passphrase, Answer, Fail,
-    Control, Call, Reply, AgentLogin, AgentForward, AgentResponse, Activated
+    Control, Call, Reply, AgentLogin, AgentForward, AgentResponse, Activated, Info
 }
 
 internal sealed record ForwardTarget(int LocalPort, string Host, int RemotePort);
@@ -21,7 +21,7 @@ internal sealed record Placement(Guid Group, int Index = 0, bool Hidden = false,
 internal sealed record SessionAddress(string Protocol, string Endpoint, Guid? ProfileId = null);
 internal sealed record Packet(Op Kind, Guid Id = default, string? Text = null, byte[]? Data = null,
     int A = 0, int B = 0, StartSpec? Start = null, Placement? Place = null, Guid Request = default,
-    SessionAddress? Address = null);
+    SessionAddress? Address = null, SessionDetails? Details = null);
 
 /// <summary>One ordered full-duplex pipe per child. A private channel incarnation identifies
 /// the desktop generation. Commands from an obsolete generation are never forwarded.</summary>

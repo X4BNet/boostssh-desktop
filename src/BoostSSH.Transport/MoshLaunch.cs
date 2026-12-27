@@ -15,11 +15,14 @@ public sealed class MoshLaunch : IDisposable
     private bool disposed;
     public string Executable => image.Name;
     public string Arguments { get; }
+    public string RemoteEndpoint { get; }
+    public SshConnectionInfo? Bootstrap { get; internal set; }
 
     private MoshLaunch(FileStream image, IPAddress host, ushort port, ReadOnlySpan<byte> token)
     {
         this.image = image;
         Arguments = FormattableString.Invariant($"{host} {port}");
+        RemoteEndpoint = new IPEndPoint(host, port).ToString();
         key = new char[token.Length];
         Encoding.ASCII.GetChars(token, key);
     }
@@ -146,7 +149,9 @@ public sealed partial class SshShell
                     if (count == 0)
                     {
                         var host = shell.upstream is null ? shell.address : IPAddress.Parse(options.Host);
-                        return MoshLaunch.Parse(image, host, output.AsSpan(0, offset));
+                        var launch = MoshLaunch.Parse(image, host, output.AsSpan(0, offset));
+                        launch.Bootstrap = shell.GetConnectionInfo();
+                        return launch;
                     }
                     offset += count;
                 }

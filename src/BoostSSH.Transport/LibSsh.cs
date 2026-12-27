@@ -50,6 +50,18 @@ internal static unsafe partial class LibSsh
     [LibraryImport(Library)]
     internal static partial nint ssh_get_error(nint session);
     [LibraryImport(Library)]
+    internal static partial nint ssh_get_kex_algo(nint session);
+    [LibraryImport(Library)]
+    internal static partial nint ssh_get_cipher_in(nint session);
+    [LibraryImport(Library)]
+    internal static partial nint ssh_get_cipher_out(nint session);
+    [LibraryImport(Library)]
+    internal static partial nint ssh_get_hmac_in(nint session);
+    [LibraryImport(Library)]
+    internal static partial nint ssh_get_hmac_out(nint session);
+    [LibraryImport(Library)]
+    internal static partial nint ssh_get_serverbanner(nint session);
+    [LibraryImport(Library)]
     internal static partial int ssh_options_set(nint session, int option, in int value);
     [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial int ssh_options_set(nint session, int option, string value);

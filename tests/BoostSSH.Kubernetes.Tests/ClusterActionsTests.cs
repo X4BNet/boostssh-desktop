@@ -11,6 +11,49 @@ namespace BoostSSH.Kubernetes.Tests;
 public sealed class ClusterActionsTests
 {
     [Fact]
+    public async Task ConnectionInformationReportsSelectedClientsAndUnavailableFieldsWithoutServerErrors()
+    {
+        var context = KubeConfigTests.Profile().Selected;
+        var ct = TestContext.Current.CancellationToken;
+        var auto = await VersionProbe.InformationCore(context, Release.Auto, ct,
+            (selected, token) =>
+            {
+                Assert.Same(context, selected);
+                Assert.Equal(ct, token);
+                return Task.FromResult(new VersionProbe.ServerDetails(Release.Pin("1.37"), "v1.37.4+k3s1"));
+            });
+        Assert.Contains("Server version: v1.37.4+k3s1", auto);
+        Assert.Contains("kubectl client version: 1.37.4", auto);
+        Assert.Contains("Connected (version endpoint)", auto);
+        Assert.DoesNotContain("latency: Unavailable", auto);
+        var pinned = await VersionProbe.InformationCore(context, "1.35", ct,
+            (_, _) => Task.FromResult(new VersionProbe.ServerDetails(Release.Pin("1.37"), "v1.37.4")));
+        Assert.Contains("kubectl client version: 1.35", pinned);
+        var failed = await VersionProbe.InformationCore(context, "1.35", ct,
+            (_, _) => throw new IOException("SECRET server response"));
+        Assert.Contains("Server version: Unavailable", failed);
+        Assert.Contains("kubectl client version: 1.35", failed);
+        Assert.DoesNotContain("SECRET", failed);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => VersionProbe.InformationCore(context, Release.Auto, ct,
+            (_, _) => throw new OperationCanceledException()));
+    }
+
+    [Theory]
+    [InlineData("v1.37.4+k3s1", "v1.37.4+k3s1")]
+    [InlineData("private-token\nforged", "1.37")]
+    public async Task InformationKeepsExactSafeServerVersionsAndRejectsFreeFormServerText(string version, string expected)
+    {
+        using var client = new HttpClient(new SimulatedHttp(_ => new(HttpStatusCode.OK)
+        {
+            Content = new StringContent(JsonSerializer.Serialize(new { major = "1", minor = "37", gitVersion = version }))
+        }));
+        var result = await VersionProbe.RequestDetailsAsync(client, KubeConfigTests.Profile().Selected,
+            TestContext.Current.CancellationToken);
+        Assert.Equal(expected, result.Version);
+        Assert.Equal("1.37.4", result.Release.Kubectl);
+    }
+
+    [Fact]
     public void OperationsAreFixedArgumentListsWithNamesValidatedBeforeNetwork()
     {
         foreach (var operation in Enum.GetValues<Operation>())
