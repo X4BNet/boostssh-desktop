@@ -156,11 +156,13 @@ internal sealed partial class KubeWorkspaceWindow
         });
         var export = tool.Button("Export visible lines…", async () =>
         {
-            using var file = await PickWorkspaceFile(tool, "Export visible log lines", "container.log");
-            if (file == null) return;
-            await using var stream = await file.Write();
-            if (stream.CanSeek) stream.SetLength(0);
-            await stream.WriteAsync(Encoding.UTF8.GetBytes(visible), tool.Stop);
+            using (var file = await PickWorkspaceFile(tool, "Export visible log lines", "container.log"))
+            {
+                if (file == null) return;
+                await using var stream = await file.Write();
+                if (stream.CanSeek) stream.SetLength(0);
+                await stream.WriteAsync(Encoding.UTF8.GetBytes(visible), tool.Stop);
+            }
             tool.Report("Log saved");
         });
         tool.Display(new Grid { Children = { output, scroll } }, new TextBlock

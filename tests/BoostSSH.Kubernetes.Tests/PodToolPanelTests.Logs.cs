@@ -120,6 +120,41 @@ public sealed partial class PodToolPanelTests
         Assert.True(HasText(window, "2 older lines dropped"));
     }
 
+    private sealed class DelayedClose : MemoryStream
+    {
+        internal readonly TaskCompletionSource Closing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override async ValueTask DisposeAsync()
+        {
+            Closing.TrySetResult();
+            await Release.Task;
+            await base.DisposeAsync();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task LogExportWaitsForTheOutputStreamToCloseBeforeReportingSuccess()
+    {
+        using var output = new DelayedClose();
+        using var host = new Host(new Files { Save = "out.log", OpenWriter = () => output });
+        var window = host.Open("Logs…");
+        var request = Assert.Single(host.Sent("logs"));
+        host.Send(request.Request, new("data", Data: "ready\n"u8.ToArray()));
+        host.Send(request.Request, new("result"));
+        await Until(() => HasText(window, "Stopped"));
+        Click(window, "Export visible lines…");
+        try
+        {
+            await Until(() => output.Closing.Task.IsCompleted);
+            Assert.False(HasText(window, "Log saved"));
+        }
+        finally { output.Release.TrySetResult(); }
+        await Until(() => HasText(window, "Log saved"));
+        Assert.False(output.CanWrite);
+        Assert.Equal("ready", Encoding.UTF8.GetString(output.ToArray()));
+    }
+
     [AvaloniaFact]
     public async Task SolidColorLinesHaveNoExtraRunAndFailedExportKeepsTheVisibleLog()
     {

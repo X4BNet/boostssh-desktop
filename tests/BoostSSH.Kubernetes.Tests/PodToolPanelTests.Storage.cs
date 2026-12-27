@@ -10,6 +10,7 @@ public sealed partial class PodToolPanelTests
     internal sealed class Files
     {
         internal string? Open, Save, SuggestedName;
+        internal Func<Stream>? OpenWriter { get; init; }
         internal Task<KubeWorkspaceWindow.LocalFile?> Select(Window owner, string title, string? suggested)
         {
             SuggestedName = suggested;
@@ -17,7 +18,7 @@ public sealed partial class PodToolPanelTests
             return Task.FromResult<KubeWorkspaceWindow.LocalFile?>(path == null ? null : new(Path.GetFileName(path),
                 Path.IsPathFullyQualified(path) ? path : null,
                 () => Task.FromResult<Stream>(File.OpenRead(path)),
-                () => Task.FromResult<Stream>(File.OpenWrite(path))));
+                () => Task.FromResult(OpenWriter?.Invoke() ?? File.OpenWrite(path))));
         }
     }
 
