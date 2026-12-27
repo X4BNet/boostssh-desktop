@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using BoostSSH.Kubernetes;
+using BoostSSH.Sync;
 
 namespace BoostSSH.Tests;
 
@@ -28,6 +29,7 @@ public sealed class BrokerKubernetesTests
         private readonly CredentialBroker broker;
         internal readonly BrokerChannel Channel;
         internal readonly BrokerKubernetes Window;
+        internal Account Account => broker.Account;
         internal Fixture(RunQuery execute)
         {
             broker = new(profile.Store) { OpenKubernetes = () => new(profile.Folder, execute) };
@@ -51,6 +53,37 @@ public sealed class BrokerKubernetesTests
             pair.Dispose();
             profile.Dispose();
         }
+    }
+
+    [Fact]
+    public void KubernetesUsesThePersonalGroupCatalogAndDoesNotPublishClusterConfiguration()
+    {
+        using var contract = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "ConnectionGroups.json")));
+        using var f = new Fixture((_, _, _, _, _) => Task.FromResult("unused"));
+        foreach (var group in contract.RootElement.GetProperty("groups").EnumerateArray())
+            f.Account.Edit(s => s.Upsert(new SyncedGroup(group.GetProperty("id").GetString()!, group.GetProperty("name").GetString()!)));
+        foreach (var row in contract.RootElement.GetProperty("names").EnumerateArray())
+            Assert.Equal(row.GetProperty("key").GetString(), ConnectionGroupNames.Key(row.GetProperty("input").GetString()!));
+        var available = f.Window.Groups();
+        string production = available.Single(g => g.Name == "Production").Id;
+        string observability = available.Single(g => g.Name == "Observability").Id;
+        var edit = f.Import() with { GroupIds = [production], NewGroupNames = [" production ", "Observability"] };
+        var saved = Assert.Single(f.Window.Save(edit));
+        Assert.Equal(new[] { production, observability }.Order(), saved.GroupIds.Order());
+        Assert.Equal(2, f.Account.State.Groups.Count);
+        Assert.Empty(f.Account.State.Connections);
+        Assert.DoesNotContain("fixture-token", Encoding.UTF8.GetString(f.Account.State.Export()));
+        var missing = edit with { GroupIds = [Guid.NewGuid().ToString()], NewGroupNames = [] };
+        Assert.Throws<InvalidOperationException>(() => f.Window.Save(missing));
+        Assert.Equal(saved.GroupIds, Assert.Single(f.Window.List()).GroupIds);
+        f.Account.Edit(s => s.Upsert(new SyncedGroup(production, "Renamed")));
+        Assert.Equal("Renamed", f.Window.Groups().Single(g => g.Id == production).Name);
+        Assert.Contains(production, Assert.Single(f.Window.List()).GroupIds);
+        // Apply a remote group tombstone through the production snapshot writer.
+        f.Account.Edit(s => s.Snapshot.Write("ConnectionGroup:" + production, null, Guid.NewGuid().ToString()));
+        Assert.DoesNotContain(production, Assert.Single(f.Window.List()).GroupIds);
+        f.Account.Edit(s => s.Upsert(new SyncedGroup(production, "Recreated")));
+        Assert.DoesNotContain(production, Assert.Single(f.Window.List()).GroupIds);
     }
 
     [Fact]

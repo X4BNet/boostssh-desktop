@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import re
 import sys
+import uuid
 
 ROOT = Path(__file__).resolve().parent
 REPOSITORY = "https://github.com/X4BNet/boostssh-contracts"
@@ -47,8 +48,62 @@ def inventory(root):
     return {"version": VERSION, "files": {p.relative_to(root).as_posix(): sha(p) for p in files}}
 
 
+def group_name_key(value):
+    return value.strip(''.join(chr(i) for i in range(33))).translate(
+        str.maketrans('ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'))
+
+
+def validate_groups(data):
+    require(data['version'] == 1 and data['groupRecord'] == 'ConnectionGroup'
+            and data['sshMembershipRecord'] == 'ConnectionGroupMembership'
+            and data['clusterGroupsField'] == 'groupIds', 'Invalid shared group contract')
+
+    def identifier(value):
+        require(str(uuid.UUID(value)) == value, 'Groups require canonical bare UUIDs')
+        return value
+
+    groups = {identifier(row['id']): row['name'] for row in data['groups']}
+    require(len(groups) == len(data['groups']) and all(group_name_key(n) for n in groups.values()),
+            'Missing or repeated group definitions')
+    counts = dict.fromkeys(groups, 0)
+    connections = set()
+    kinds = set()
+    for connection in data['connections']:
+        key = (connection['kind'], identifier(connection['id']))
+        require(key not in connections and key[0] in {'ssh', 'kubernetes'}, 'Invalid group member')
+        connections.add(key)
+        kinds.add(key[0])
+        ids = connection['groupIds']
+        require(len(ids) == len(set(ids)) and all(identifier(i) in groups for i in ids),
+                'Missing or repeated group reference')
+        for group in ids:
+            counts[group] += 1
+    require(kinds == {'ssh', 'kubernetes'} and counts == data['expectedCounts'], 'Incorrect combined group counts')
+    require(all(group_name_key(row['input']) == row['key'] for row in data['names']), 'Invalid group name matching')
+    migration = data['migration']
+    existing = {identifier(row['id']): row for row in migration['existing']}
+    aliases = {}
+    for legacy in sorted(migration['legacy'], key=lambda row: row['id']):
+        original = identifier(legacy['id'])
+        name = legacy['name'].strip(''.join(chr(i) for i in range(33)))
+        require(name, 'Empty migrated group name')
+        matches = sorted(row['id'] for row in existing.values() if row['scope'] == 'personal'
+                         and group_name_key(row['name']) == group_name_key(name))
+        target = original if original in matches else matches[0] if matches else None
+        if target is None:
+            target, attempt = original, 0
+            while target in existing or target in migration.get('tombstones', []):
+                digest = hashlib.md5(f'BoostSSH Kubernetes group:{original}:{attempt}'.encode()).digest()
+                target = str(uuid.UUID(bytes=digest, version=3))
+                attempt += 1
+            existing[target] = {'id': target, 'name': name, 'scope': 'personal'}
+        aliases[original] = target
+    require(aliases == migration['expectedAliases'], 'Incorrect legacy group migration')
+
+
 def validate(root, android=None):
     formats = root / "formats"
+    validate_groups(read(formats / "groups/ConnectionGroups.json"))
     for client in ("Android", "Windows"):
         vault = read(formats / "vault" / f"{client}.json")
         require(vault["code"].startswith("BSR1-"), f"{client} recovery code prefix")

@@ -19,6 +19,12 @@ The .NET tests import and merge the vault pair and read encrypted backups. The t
 
 ## Update the snapshot
 
+The [shared group contract](../contracts/formats/groups/README.md) defines the
+personal catalog used by SSH and local Kubernetes profiles. Broker and launcher
+tests consume `ConnectionGroups.json` to check matching, mixed counts, folding,
+search and local membership edits. Cluster credentials and memberships remain
+outside the synced vault.
+
 Use a clean checkout of the contracts repository at a reviewed commit. From that checkout, run the following commands once for each client you maintain. Replace the path with your client checkout.
 
 ```sh

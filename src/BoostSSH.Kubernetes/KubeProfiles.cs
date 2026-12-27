@@ -9,10 +9,22 @@ internal sealed record KubeContextView(string Name, string Namespace, string Ser
 internal sealed record KubeProfileView(Guid Id, string Name, KubeContextView[] Contexts,
     string Context, string Namespace, string Pin)
 {
+    public string[] GroupIds { get; init; } = [];
     internal KubeContextView Selected => Contexts.Single(c => c.Name == Context);
     public override string ToString() => Name;
 }
-internal sealed record KubeEdit(Guid Id, string Name, string Context, string Namespace, string Pin);
+internal sealed record KubeEdit(Guid Id, string Name, string Context, string Namespace, string Pin)
+{
+    public string[] GroupIds { get; init; } = [];
+    public string[] NewGroupNames { get; init; } = [];
+}
+
+internal sealed record KubeGroupView(string Id, string Name);
+internal interface IKubeGroups
+{
+    KubeGroupView[] List();
+    string[] Resolve(string[] selected, string[] names);
+}
 
 internal sealed class QueryProgress(Action<string> report, Func<ToolDownload, CancellationToken, Task<bool>> confirmDownload)
     : IProgress<string>
@@ -23,6 +35,7 @@ internal sealed class QueryProgress(Action<string> report, Func<ToolDownload, Ca
 
 internal interface IKubeProfiles
 {
+    KubeGroupView[] Groups() => [];
     KubeProfileView[] List();
     KubeProfileView Import(byte[] data);
     KubeProfileView[] Save(KubeEdit edit);
@@ -40,6 +53,7 @@ internal sealed class KubeProfiles : IKubeProfiles
     private readonly LocalProfiles store;
     private readonly RunQuery execute;
     private LocalProfile? draft;
+    internal IKubeGroups? SharedGroups { get; set; }
 
     internal KubeProfiles(string root, RunQuery? run = null)
     {
@@ -50,9 +64,20 @@ internal sealed class KubeProfiles : IKubeProfiles
 
     private static KubeProfileView View(LocalProfile p) => new(p.Id, p.Name,
         p.Config.Contexts.Select(c => new KubeContextView(c.Name, c.Namespace, c.Server)).ToArray(),
-        p.Context, p.Namespace, p.Pin);
+        p.Context, p.Namespace, p.Pin) { GroupIds = p.GroupIds };
 
-    public KubeProfileView[] List() => store.Load().Select(View).ToArray();
+    private LocalProfile[] Saved()
+    {
+        var profiles = store.Load();
+        if (SharedGroups == null) return profiles;
+        var available = SharedGroups.List().Select(g => g.Id).ToHashSet(StringComparer.Ordinal);
+        var clean = profiles.Select(p => p with { GroupIds = p.GroupIds.Where(available.Contains).Distinct().ToArray() }).ToArray();
+        if (profiles.Where((p, i) => !p.GroupIds.SequenceEqual(clean[i].GroupIds)).Any()) store.Save(clean);
+        return clean;
+    }
+
+    public KubeGroupView[] Groups() => SharedGroups?.List() ?? [];
+    public KubeProfileView[] List() => Saved().Select(View).ToArray();
     public void Close() => draft = null;
 
     public KubeProfileView Import(byte[] data)
@@ -86,8 +111,12 @@ internal sealed class KubeProfiles : IKubeProfiles
 
     public KubeProfileView[] Save(KubeEdit edit)
     {
-        var saved = store.Load();
+        var saved = Saved();
         var profile = Resolve(edit, saved);
+        string[] groups = SharedGroups?.Resolve(edit.GroupIds, edit.NewGroupNames)
+            ?? (edit.GroupIds.Length == 0 && edit.NewGroupNames.Length == 0 ? []
+                : throw new InvalidDataException("The shared group catalog is unavailable."));
+        profile = profile with { GroupIds = groups };
         var items = saved.Where(x => x.Id != profile.Id).Append(profile).ToArray();
         store.Save(items);
         if (draft?.Id == profile.Id) draft = null;

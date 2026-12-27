@@ -42,6 +42,14 @@ The context menu acts on the terminal or tab you opened it from. It starts with 
 
 The Windows app keeps **Ctrl+Shift+N** for the launcher and **Ctrl+Shift+T** for a new tab. Browsers may reserve these shortcuts. Use the example’s **+** button to try adding a tab. Closing a session asks for **Disconnect** or **Cancel** unless immediate disconnect is enabled in Settings.
 
+## Shared groups
+
+SSH and Kubernetes entries share personal group headings, counts and search.
+Kubernetes entries use **Open** to show the selected local profile. Its **Groups**
+section offers the same catalog as the SSH editor and allows multiple memberships.
+Group definitions can sync; kubeconfig, credentials and cluster memberships stay
+on the device.
+
 ## Connection icons
 
 Use the [default server symbol](../assets/drawable/ic_connection_server.xml) for the default saved profile. The launcher and its tab share the saved artwork. Selecting **None** without a badge leaves the tab labelled at every width. In the guide, try **More → Connection icon…** to switch between the default symbol and None.
