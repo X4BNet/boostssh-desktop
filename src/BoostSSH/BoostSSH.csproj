@@ -14,6 +14,8 @@
   <ItemGroup>
     <AvaloniaResource Include="AppIcon.ico" />
     <AvaloniaResource Include="Fonts/NotoColorEmoji.ttf" />
+    <AvaloniaResource Include="Fonts/Terminal/*.ttf;Fonts/Terminal/*.otf" />
+    <EmbeddedResource Include="../../assets/licenses/Terminal-fonts.txt" LogicalName="BoostSSH.Fonts.TerminalLicense" />
     <EmbeddedResource Include="Fonts/OFL.txt" LogicalName="BoostSSH.Fonts.License" />
     <EmbeddedResource Condition="'$(BoostSshDesktopClientResource)' != ''"
                       Include="$(BoostSshDesktopClientResource)" LogicalName="BoostSSH.GoogleDesktop"

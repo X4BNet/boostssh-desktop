@@ -21,7 +21,7 @@ public sealed partial class LocaleUiTests
         "icon/picker", "icon/search", "icon/licenses",
         "forwards/new", "forwards/error", "forwards/saved", "forwards/review",
         "identity/new", "identity/saved", "snippet/new", "snippet/saved", "snippet/test",
-        "settings", "settings/security", "settings/backup", "settings/unlock", "settings/sync",
+        "settings", "settings/terminal", "settings/font-licenses", "settings/security-tab", "settings/security", "settings/backup", "settings/unlock", "settings/sync",
         "settings/assistants", "settings/assistants-enabled", "assistant/connections-empty",
         "assistant/rules-empty", "assistant/rules", "assistant/connections", "assistant/duplicate-alias",
         "sync/setup", "sync/recover", "sync/linked", "sync/linked-recovery", "sync/conflict",
@@ -251,6 +251,13 @@ public sealed partial class LocaleUiTests
         var settings = DialogChild(main);
         SelectSettings(settings, "SettingsGeneral");
         Observe("settings", settings);
+        SelectSettings(settings, "SettingsTerminal");
+        Observe("settings/terminal", settings);
+        CheckTechnical(settings, "TerminalFont", "TerminalType", "TerminalBackspace", "TerminalFontSize", "TerminalMargin");
+        PressDialog(settings, "TerminalFontLicenses");
+        InspectChild(settings, "settings/font-licenses");
+        SelectSettings(settings, "SettingsSecurity");
+        Observe("settings/security-tab", settings);
         PressDialog(settings, "Security");
         InspectChild(settings, "settings/security");
         SelectSettings(settings, "SettingsSync");

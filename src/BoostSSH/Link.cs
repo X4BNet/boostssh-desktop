@@ -9,16 +9,19 @@ internal enum Op
 {
     Launch, Exit, Open, Attach, Attached, Layout, Close, Ended, Input, Resize,
     Scroll, Frame, Drawn, Ready, Files, Download, Upload, Forward, ListForwards, StopForward, ResumeFiles, Result, Notice, AskHost, Password, Challenge, Passphrase, Answer, Fail,
-    Control, Call, Reply, AgentLogin, AgentForward, AgentResponse, Activated, Info
+    Control, Call, Reply, AgentLogin, AgentForward, AgentResponse, Activated, Info, Theme
+
 }
 
 internal sealed record ForwardTarget(int LocalPort, string Host, int RemotePort);
 internal sealed record StartSpec(string Host, int Port, string User, string Protocol,
     string? Startup = null, bool PqOnly = false, StartSpec[]? JumpHosts = null, string? MoshCommand = null,
-    ForwardTarget[]? Forwards = null, bool LoginAgent = false, bool ForwardAgent = false);
+    ForwardTarget[]? Forwards = null, bool LoginAgent = false, bool ForwardAgent = false,
+    string TerminalType = "xterm-256color", bool Utf8 = true, int Theme = 2);
 internal sealed record Placement(Guid Group, int Index = 0, bool Hidden = false,
     int X = 0, int Y = 0, double Width = 0, double Height = 0, bool Active = false);
-internal sealed record SessionAddress(string Protocol, string Endpoint, Guid? ProfileId = null);
+internal sealed record SessionAddress(string Protocol, string Endpoint, Guid? ProfileId = null,
+    string TerminalType = "xterm-256color", bool Utf8 = true, int Theme = 2);
 internal sealed record Packet(Op Kind, Guid Id = default, string? Text = null, byte[]? Data = null,
     int A = 0, int B = 0, StartSpec? Start = null, Placement? Place = null, Guid Request = default,
     SessionAddress? Address = null, SessionDetails? Details = null);

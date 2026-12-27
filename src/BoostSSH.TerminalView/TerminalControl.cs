@@ -14,7 +14,10 @@ namespace BoostSSH.TerminalView;
 /// <summary>The desktop displays a viewport. Only the connection worker parses PTY output.</summary>
 public sealed partial class TerminalControl : Control
 {
-    private const double Inset = 5;
+    private double Inset => 5 + terminalMargin;
+    private int terminalMargin;
+    private bool bellFlash;
+    private IDisposable? bellReset;
     private TerminalSnapshot? snapshot;
     private FontFamily fontFamily = new("Cascadia Mono, Consolas, DejaVu Sans Mono");
     private double fontSize = 15;
@@ -25,6 +28,16 @@ public sealed partial class TerminalControl : Control
     public event Action<byte[]>? Input;
     public event Action<int, int>? ResizeRequested;
     public event Action<int>? ScrollRequested;
+    public event Action? SoundBellRequested;
+    public bool UseUtf8 { get; set; } = true;
+    public int BellMode { get; set; }
+    public int BackgroundColor { get; set; } = 0x10141c;
+    public int CursorColor { get; set; } = 0xe9efff;
+    public int TerminalMargin
+    {
+        get => terminalMargin;
+        set { int next = Math.Clamp(value, 0, 100); if (next == terminalMargin) return; terminalMargin = next; MetricsChanged(); }
+    }
 
     public TerminalControl()
     {
@@ -34,6 +47,7 @@ public sealed partial class TerminalControl : Control
         AutomationProperties.SetName(this, "Terminal");
         ime = new TerminalIme(this);
         TextInputMethodClientRequested += (_, args) => args.Client = ime;
+        DetachedFromVisualTree += (_, _) => { bellReset?.Dispose(); bellReset = null; bellFlash = false; };
     }
 
     public TerminalSnapshot? Snapshot
@@ -43,6 +57,11 @@ public sealed partial class TerminalControl : Control
         {
             var before = snapshot;
             snapshot = value;
+            if (before != null && value?.BellCount > before.BellCount)
+            {
+                if (BellMode == 1) SoundBellRequested?.Invoke();
+                else if (BellMode == 2) FlashBell();
+            }
             if (before?.ScrollOffset != value?.ScrollOffset || before?.Columns != value?.Columns ||
                 before?.AlternateScreen != value?.AlternateScreen || before?.Rows != value?.Rows)
                 ClearSelection();
@@ -106,10 +125,23 @@ public sealed partial class TerminalControl : Control
     private static SolidColorBrush Brush(int rgb, byte alpha = 255) =>
         new(Color.FromArgb(alpha, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb));
 
+    public void FlashBell()
+    {
+        bellReset?.Dispose();
+        bellFlash = true;
+        InvalidateVisual();
+        bellReset = Avalonia.Threading.DispatcherTimer.RunOnce(() =>
+        {
+            bellFlash = false;
+            bellReset = null;
+            InvalidateVisual();
+        }, TimeSpan.FromMilliseconds(180));
+    }
+
     public override void Render(DrawingContext context)
     {
         var frame = snapshot;
-        context.FillRectangle(Brush(frame?.Background ?? 0x10141c), new Rect(Bounds.Size));
+        context.FillRectangle(Brush(frame?.Background ?? BackgroundColor), new Rect(Bounds.Size));
         if (frame == null || cellWidth == 0) return;
 
         for (int row = 0; row < frame.Rows; ++row)
@@ -143,9 +175,10 @@ public sealed partial class TerminalControl : Control
         if (frame.CursorVisible)
         {
             var cursor = CursorRect;
-            if (IsFocused) context.FillRectangle(Brush(0xe9efff, 140), cursor);
-            else context.DrawRectangle(new Pen(Brush(0xe9efff, 150)), cursor);
+            if (IsFocused) context.FillRectangle(Brush(CursorColor, 140), cursor);
+            else context.DrawRectangle(new Pen(Brush(CursorColor, 150)), cursor);
         }
+        if (bellFlash) context.FillRectangle(Brush(CursorColor, 60), new Rect(Bounds.Size));
     }
 
     protected override AutomationPeer OnCreateAutomationPeer() => new TerminalPeer(this);

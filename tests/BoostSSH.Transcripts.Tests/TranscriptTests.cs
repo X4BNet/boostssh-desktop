@@ -212,6 +212,20 @@ public sealed class TranscriptTests
     }
 
     [Fact]
+    public void LegacyTerminalEncodingIsRecordedAsSearchableUnicode()
+    {
+        using var folder = new Folder();
+        using var store = folder.Open();
+        store.Configure(true, 30, false, "");
+        using (var writer = TranscriptWriter.Open(folder.Root, "legacy", "", utf8: false)!)
+        {
+            writer.Append([0x63, 0x61, 0x66, 0xe9, 0x1b, 0x5b, 0x33, 0x31, 0x6d, 0xa3, 0x0a]);
+        }
+        var record = Assert.Single(store.List("café"));
+        Assert.Equal("café£", Assert.Single(store.Read(record.Id, "café")).Text);
+    }
+
+    [Fact]
     public void FailureAndStoppedSessionsAreDistinguishedAndExpired()
     {
         using var folder = new Folder();

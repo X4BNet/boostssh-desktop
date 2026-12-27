@@ -23,6 +23,45 @@ public sealed class TestApp : Application
 
 public sealed class TerminalControlTests
 {
+    [AvaloniaFact]
+    public void MarginsResizeTheViewportAndLegacyInputUsesSingleBytes()
+    {
+        using var fixture = new Fixture();
+        fixture.Display("ready");
+        fixture.Window.UpdateLayout();
+        var before = fixture.Sizes.Last();
+        fixture.Control.TerminalMargin = 20;
+        fixture.Window.UpdateLayout();
+        Assert.True(fixture.Sizes.Last().Item1 < before.Item1);
+        var bytes = new List<byte>();
+        fixture.Control.Input += packet => bytes.AddRange(packet);
+        fixture.Control.UseUtf8 = false;
+        fixture.Window.KeyTextInput("café");
+        Assert.Equal(new byte[] { 99, 97, 102, 233 }, bytes);
+        bytes.Clear();
+        fixture.Control.UseUtf8 = true;
+        fixture.Window.KeyTextInput("é");
+        Assert.Equal(new byte[] { 195, 169 }, bytes);
+    }
+
+    [AvaloniaFact]
+    public void BellRequestsOnlySoundForNewBellEventsWhenEnabled()
+    {
+        using var fixture = new Fixture();
+        int rings = 0;
+        fixture.Control.SoundBellRequested += () => rings++;
+        fixture.Control.BellMode = 1;
+        fixture.Display("\a");
+        Assert.Equal(0, rings);
+        fixture.Display("\a");
+        Assert.Equal(1, rings);
+        fixture.Control.BellMode = 0;
+        fixture.Display("\a");
+        fixture.Control.BellMode = 2;
+        fixture.Display("\a");
+        Assert.Equal(1, rings);
+    }
+
     private sealed class Fixture : IDisposable
     {
         internal readonly TerminalEngine Engine = new(32, 4);
