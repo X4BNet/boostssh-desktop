@@ -215,7 +215,7 @@ internal sealed class Supervisor(string instance, CredentialBroker? broker = nul
             if (broker != null)
             {
                 if (msg.Kind is not (Op.Layout or Op.Close or Op.Answer or Op.Input or Op.Resize or Op.Scroll
-                    or Op.Drawn or Op.Files or Op.Download or Op.Upload or Op.Forward or Op.ListForwards or Op.StopForward))
+                    or Op.Drawn or Op.Files or Op.Download or Op.Upload or Op.Forward or Op.ListForwards or Op.StopForward or Op.Info))
                     return true;
                 if (msg.Kind == Op.Answer && !broker.DesktopReply(msg)) msg = msg with { Text = null };
                 if (msg.Kind == Op.Close) broker.End(msg.Id);

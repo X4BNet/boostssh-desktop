@@ -16,10 +16,63 @@ namespace BoostSSH;
 
 internal sealed partial class Launcher
 {
+    // Measure the actual language and font, including the input hint. Keep the same
+    // controls and tab order as the window grows or actions move onto a second line.
+    private sealed class AdaptiveRow : Panel
+    {
+        private const double Gap = 10;
+        private const double LineGap = 6;
+        private bool stacked;
+
+        public AdaptiveRow(Control leading, Control actions)
+        {
+            Children.Add(leading);
+            Children.Add(actions);
+        }
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            var leading = Children[0];
+            var actions = Children[1];
+            actions.Measure(availableSize);
+            leading.Measure(Size.Infinity);
+            // Keep a small allowance for the text presenter inset and fractional pixel rounding.
+            stacked = leading.DesiredSize.Width + Gap + actions.DesiredSize.Width + 4 > availableSize.Width;
+            var width = stacked ? availableSize.Width : availableSize.Width - Gap - actions.DesiredSize.Width;
+            leading.Measure(new Size(width, availableSize.Height));
+            var left = leading.DesiredSize;
+            var right = actions.DesiredSize;
+            return stacked
+                ? new Size(Math.Max(left.Width, right.Width), left.Height + LineGap + right.Height)
+                : new Size(left.Width + Gap + right.Width, Math.Max(left.Height, right.Height));
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            var leading = Children[0];
+            var actions = Children[1];
+            var x = Math.Max(0, finalSize.Width - actions.DesiredSize.Width);
+            var y = stacked ? leading.DesiredSize.Height + LineGap : 0;
+            leading.Arrange(new Rect(0, 0, stacked ? finalSize.Width : Math.Max(0, x - Gap),
+                stacked ? leading.DesiredSize.Height : finalSize.Height));
+            actions.Arrange(new Rect(x, y, finalSize.Width - x, Math.Max(0, finalSize.Height - y)));
+            return finalSize;
+        }
+    }
+
+    // An outer scroll viewer keeps the footer reachable when multiple rows wrap.
+    // Give the list a finite initial viewport so saved profiles still scroll internally.
+    private sealed class ConnectionArea : Panel
+    {
+        protected override Size MeasureOverride(Size availableSize) =>
+            base.MeasureOverride(new Size(availableSize.Width, Children[0].MinHeight));
+    }
+
     // Keep the same silhouette and fill colors as res/drawable/ic_launcher.xml.
     private static Border Brand() => new()
     {
         Width = 30, Height = 30, CornerRadius = new CornerRadius(6),
+        FlowDirection = FlowDirection.LeftToRight,
         VerticalAlignment = VerticalAlignment.Center,
         Background = new SolidColorBrush(Color.Parse("#FFC107")),
         Child = new StrokePath
@@ -60,6 +113,7 @@ internal sealed partial class Launcher
     {
         var name = Label(title, 14, true);
         var address = Label(endpoint, 13);
+        address.FlowDirection = FlowDirection.LeftToRight;
         address.Classes.Add("muted");
         name.TextWrapping = address.TextWrapping = TextWrapping.NoWrap;
         name.TextTrimming = address.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -76,7 +130,7 @@ internal sealed partial class Launcher
         Control trailing;
         if (owner == null)
         {
-            var button = Action(cluster == null ? "Connect" : "Open", "Connect-" + p.Id, () =>
+            var button = Action(Strings.Get(cluster == null ? "Connect" : "Open"), "Connect-" + p.Id, () =>
             {
                 list.SelectedItem = item;
                 OpenSelected();
@@ -87,7 +141,7 @@ internal sealed partial class Launcher
             button.IsTabStop = false;
             button.GotFocus += (_, _) => list.SelectedItem = item;
             button.DoubleTapped += (_, e) => e.Handled = true;
-            AutomationProperties.SetName(button, (cluster == null ? "Connect to " : "Open ") + label);
+            AutomationProperties.SetName(button, $"{button.Content} · {label}");
             rowButtons.Add(p.Id, button);
             trailing = button;
             if (blocked)
@@ -188,11 +242,11 @@ internal sealed partial class Launcher
     private ContextMenu ManageMenu()
     {
         var menu = new ContextMenu();
-        menu.Items.Add(Command("Identities…", "Identities", () => Editors.Identities(this, Account)));
-        menu.Items.Add(Command("Groups…", "Groups", () => ManageProfiles(ProfileSection.Group)));
-        menu.Items.Add(Command("Snippets…", "Snippets", () => Editors.Snippets(this, app)));
-        menu.Items.Add(Command("Port forwards…", "PortForwards", () => ManageProfiles(ProfileSection.LocalForwards)));
-        menu.Items.Add(Command("Shared connections…", "Teams", Teams));
+        menu.Items.Add(Command(Strings.Get("Identities…"), "Identities", () => Editors.Identities(this, Account)));
+        menu.Items.Add(Command(Strings.Get("Groups…"), "Groups", () => ManageProfiles(ProfileSection.Group)));
+        menu.Items.Add(Command(Strings.Get("Snippets…"), "Snippets", () => Editors.Snippets(this, app)));
+        menu.Items.Add(Command(Strings.Get("Port forwards…"), "PortForwards", () => ManageProfiles(ProfileSection.LocalForwards)));
+        menu.Items.Add(Command(Strings.Get("Shared connections…"), "Teams", Teams));
         menu.Items.Add(new Separator());
         menu.Items.Add(Command("Kubernetes…", "Kubernetes", async () => await OpenKubernetes()));
         return menu;
@@ -218,12 +272,12 @@ internal sealed partial class Launcher
         // A reload may change the selected row while a menu is open.
         var profile = Selected!;
         var menu = new ContextMenu();
-        menu.Items.Add(Command("Edit…", "RowEdit", () => Edit(profile)));
-        menu.Items.Add(Command("Connection icon…", "ConnectionIcon", async () =>
+        menu.Items.Add(Command(Strings.Get("Edit…"), "RowEdit", () => Edit(profile)));
+        menu.Items.Add(Command(Strings.Get("Connection icon…"), "ConnectionIcon", async () =>
             await EditIcon(this, profile.Id, profile.DisplayName(), profile.Host)));
-        menu.Items.Add(Command("Duplicate…", "DuplicateProfile", () => Edit(profile, true)));
+        menu.Items.Add(Command(Strings.Get("Duplicate…"), "DuplicateProfile", () => Edit(profile, true)));
         menu.Items.Add(new Separator());
-        menu.Items.Add(Command("Delete…", "Delete", () => Delete(profile)));
+        menu.Items.Add(Command(Strings.Get("Delete…"), "Delete", () => Delete(profile)));
         return menu;
     }
 

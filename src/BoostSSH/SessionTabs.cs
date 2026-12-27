@@ -1,5 +1,7 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Controls.Chrome;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -89,7 +91,7 @@ internal sealed partial class SessionWindow
         ToolTip.SetTip(button, Describe(session));
         EnableDrag(button, session);
 
-        var close = TabAction("Close " + session.Name, "CloseTab-" + session.Id, "×", () => _ = CloseSessions([session]));
+        var close = TabAction(Strings.Get("Close") + " " + session.Name, "CloseTab-" + session.Id, "×", () => _ = CloseSessions([session]));
         close.Width = close.Height = 24;
         close.FontSize = 16;
         close.Margin = new Thickness(0, 0, 4, 0);
@@ -121,7 +123,19 @@ internal sealed partial class SessionWindow
             Placement = PlacementMode.Bottom };
         foreach (var session in tabs)
         {
-            var item = new MenuItem { Header = Describe(session), Icon = active == session ? "✓" : null };
+            var description = Describe(session);
+            var item = new MenuItem
+            {
+                Header = description, Icon = active == session ? "✓" : null,
+                HeaderTemplate = new FuncDataTemplate<string>((caption, _) =>
+                {
+                    var label = Label(caption ?? "");
+                    label.MaxWidth = 340;
+                    label.FlowDirection = FlowDirection.LeftToRight;
+                    return label;
+                })
+            };
+            AutomationProperties.SetName(item, description);
             item.Click += (_, _) => Select(session);
             menu.Items.Add(item);
         }

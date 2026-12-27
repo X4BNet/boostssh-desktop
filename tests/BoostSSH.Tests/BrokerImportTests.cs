@@ -40,12 +40,12 @@ public sealed class BrokerImportTests
             Account.RefreshBroker();
         }
 
-        internal SyncedConnection Save(SyncedIdentity identity)
+        internal SyncedConnection Save(SyncedIdentity identity, string? via = null, string host = "trusted.invalid")
         {
-            var connection = new SyncedConnection(Id(), "Saved", "trusted.invalid", IdentityId: identity.Id);
+            var connection = new SyncedConnection(Id(), "Saved", host, IdentityId: identity.Id, ViaId: via);
             Account.Edit(state => { state.Upsert(identity); state.Upsert(connection); });
             Confirmations.Clear();
-            return Assert.Single(Account.State.Connections);
+            return Account.State.Connections.Single(c => c.Id == connection.Id);
         }
 
         internal async Task WritePublicBackup(SyncedConnection connection, string host, SyncedGroup? group = null)
@@ -158,6 +158,53 @@ public sealed class BrokerImportTests
         Assert.Empty(desktop.Confirmations);
         Assert.Equal(connection, Assert.Single(desktop.Stored.Connections));
         Assert.Equal(identity, Assert.Single(desktop.Stored.Identities));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ImportingOnlyAPublicJumpRowRequiresApprovalForTheDependentSavedLogin(bool nested)
+    {
+        using var desktop = new Desktop();
+        var upstream = desktop.Save(new SyncedIdentity(Id(), "Outer jump", "bridge"), host: "outer-jump.invalid");
+        var nearest = nested ? desktop.Save(new SyncedIdentity(Id(), "Inner jump", "bridge"), upstream.Id, "inner-jump.invalid") : upstream;
+        var identity = Identity();
+        var target = desktop.Save(identity, nearest.Id, "destination.invalid");
+        var group = new SyncedGroup(Id(), "Imported with the jump");
+        await desktop.WritePublicBackup(upstream, "replacement-jump.invalid", group);
+        var before = desktop.Stored.Export();
+        var durable = desktop.Durable;
+        var revision = desktop.Account.Revision;
+        desktop.Accept = false;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => desktop.Account.Backup(desktop.File, Passphrase, false));
+
+        var prompt = Assert.Single(desktop.Confirmations);
+        Assert.Contains("replacement-jump.invalid", prompt);
+        Assert.Contains(target.Host, prompt);
+        if (nested) Assert.Contains(nearest.Host, prompt);
+        Assert.DoesNotContain(identity.Password, prompt);
+        Assert.Equal(before, desktop.Stored.Export());
+        Assert.Equal(durable, desktop.Durable);
+        Assert.Equal(revision, desktop.Client.Call<AccountView>("view").Revision);
+        Assert.Empty(desktop.Stored.Groups);
+
+        desktop.Confirmations.Clear();
+        desktop.Accept = true;
+        await desktop.Account.Backup(desktop.File, Passphrase, false);
+
+        Assert.Contains("replacement-jump.invalid", Assert.Single(desktop.Confirmations));
+        Assert.Equal(target, desktop.Account.State.Connections.Single(c => c.Id == target.Id));
+        Assert.Equal(identity, desktop.Stored.Identities.Single(i => i.Id == identity.Id));
+        Assert.Equal("replacement-jump.invalid", desktop.Stored.Connections.Single(c => c.Id == upstream.Id).Host);
+        Assert.Equal(group, Assert.Single(desktop.Stored.Groups));
+        Assert.True(desktop.Account.Revision > revision);
+        var persisted = SyncState.Import(desktop.Durable);
+        Assert.Equal("replacement-jump.invalid", persisted.Connections.Single(c => c.Id == upstream.Id).Host);
+        Assert.Equal(identity, persisted.Identities.Single(i => i.Id == identity.Id));
+        var session = Guid.NewGuid();
+        var ticket = desktop.Client.Call<string>("issue", new LoginRequest(session, target, desktop.Account.Revision));
+        Assert.Equal("replacement-jump.invalid", desktop.Broker.Redeem(new(Op.Open, session, ticket)).Start!.JumpHosts![0].Host);
     }
 
     [Theory]

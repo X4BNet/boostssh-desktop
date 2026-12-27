@@ -9,7 +9,7 @@ internal sealed record ForwardChoice(AgentMode Mode, string[] Keys, AgentOrigin?
     internal static ForwardChoice Off { get; } = new(AgentMode.Off, []);
 }
 internal sealed record ForwardGrant(string Connection, string Host, int Port, string? Login,
-    string User, ForwardChoice Choice, string? Collection = null, string? Via = null)
+    string User, ForwardChoice Choice, string? Collection = null, string? Via = null, JumpHop[]? Route = null)
 {
     internal static ForwardGrant Bind(SyncedConnection target, ForwardChoice choice, string? collection = null) =>
         new(target.Id, target.Host, target.Port, target.IdentityId, target.Username, choice, collection, target.ViaId);
@@ -167,6 +167,17 @@ internal sealed partial class CredentialBroker
     private static string PolicyId(string id, string? team) =>
         (team == null ? "personal" : Guid.Parse(team).ToString("N")) + "." + Guid.Parse(id).ToString("N");
 
+    private IReadOnlyList<SyncedConnection>? ForwardConnections(string? collection) => collection == null
+        ? Account.State.Connections : teams.GetValueOrDefault(collection)?.Connections;
+
+    private static bool MatchesRoute(ForwardGrant grant, IReadOnlyList<SyncedConnection>? available)
+    {
+        var target = available?.SingleOrDefault(c => c.Id == grant.Connection);
+        // Legacy grants have no reviewed route, including for a direct connection.
+        return grant.Matches(target) && target != null && available != null &&
+            JumpRoute.Same(grant.Route, JumpRoute.Capture(target, available));
+    }
+
     private ForwardGrant? Policy(SyncedConnection target, string? collection)
     {
         lock (gate)
@@ -178,7 +189,7 @@ internal sealed partial class CredentialBroker
                 if (entry == null) return null;
                 policies[index] = entry;
             }
-            if (entry.Matches(target)) return entry;
+            if (entry.Matches(target) && MatchesRoute(entry, ForwardConnections(collection))) return entry;
             policies.Remove(index);
             store.Remove(PolicyKey + index);
             return null;
@@ -189,8 +200,13 @@ internal sealed partial class CredentialBroker
     {
         foreach (var (id, entry) in policies.ToArray())
         {
-            if (entry.Collection != null ? last.Collections.Any(team => team.Id == entry.Collection)
-                : entry.Matches(last.Connections.SingleOrDefault(x => x.Id == entry.Connection))) continue;
+            bool keep = entry.Route != null && (entry.Collection == null
+                ? MatchesRoute(entry, last.Connections)
+                : last.Collections.Any(link => link.Id == entry.Collection) &&
+                    // A shared route is checked when a fresh team view is available.
+                    // An unavailable collection cannot launch or use its grant.
+                    (!teams.TryGetValue(entry.Collection, out var team) || MatchesRoute(entry, team.Connections)));
+            if (keep) continue;
             policies.Remove(id);
             store.Remove(PolicyKey + id);
         }
@@ -258,37 +274,71 @@ internal sealed partial class CredentialBroker
 
     private async Task SetForwarding(ForwardGrant input, CancellationToken token)
     {
-        var shared = Collection(input.Collection);
-        var target = (shared?.Connections ?? Account.State.Connections).SingleOrDefault(c => c.Id == input.Connection);
         var choice = input.Choice;
-        if (!input.Matches(target) || !Enum.IsDefined(choice.Mode))
+        if (!Enum.IsDefined(choice.Mode))
             throw new InvalidOperationException("Review the destination before enabling forwarding.");
         string id = PolicyId(input.Connection, input.Collection);
-        if (choice.Mode != AgentMode.Off)
+        if (choice.Mode == AgentMode.Off)
         {
-            if (string.IsNullOrWhiteSpace(input.User))
-                throw new InvalidOperationException("Save a username on the connection before forwarding SSH keys.");
-            string source = "BoostSSH";
-            if (Hosted(choice.Origin)) _ = BuildForward(input, shared, () => true);
-            else
+            // Revocation must not depend on an available destination, route or agent.
+            lock (gate)
             {
-                using var preview = await OpenNative(choice, token);
-                source = choice.Origin!.Source == AgentSource.Wsl
-                    ? $"WSL ({choice.Origin.Distro}, {choice.Origin.Socket})" : "the system SSH agent";
+                token.ThrowIfCancellationRequested();
+                RequireUnlocked();
+                tickets.Clear();
+                store.Remove(PolicyKey + id);
+                policies.Remove(id);
+                foreach (var session in connections.Values) session.Withdraw(input.Connection, input.Collection);
             }
-            var destination = AgentPrompt.Display($"{input.User}@{input.Host}:{input.Port}");
-            var keys = choice.Mode == AgentMode.All ? "all available keys, including keys added before future connections"
-                : choice.Keys.Length == 1 ? "one selected key" : $"{choice.Keys.Length} selected keys";
-            if (!Confirm($"Allow {destination} to request signatures from {AgentPrompt.Display(source)} while connected?\n\n" +
-                $"This allows access to {keys}.")) throw new OperationCanceledException();
+            return;
         }
+
+        TeamView? shared;
+        JumpHop[] route;
+        long generation;
         lock (gate)
         {
             token.ThrowIfCancellationRequested();
             RequireUnlocked();
+            shared = Collection(input.Collection);
+            var available = shared?.Connections ?? Account.State.Connections;
+            var target = available.SingleOrDefault(c => c.Id == input.Connection);
+            if (!input.Matches(target) || target == null ||
+                (shared?.BlockedConnections ?? Account.State.BlockedConnections).Contains(target.Id) ||
+                JumpRoute.Capture(target, available) is not { } captured)
+                throw new InvalidOperationException("Review the destination and jump route before enabling forwarding.");
+            route = captured;
+            generation = accessGeneration;
+        }
+        if (string.IsNullOrWhiteSpace(input.User))
+            throw new InvalidOperationException("Save a username on the connection before forwarding SSH keys.");
+        var reviewed = input with { Route = route };
+        string source = "BoostSSH";
+        if (Hosted(choice.Origin)) _ = BuildForward(reviewed, shared, () => true);
+        else
+        {
+            using var preview = await OpenNative(choice, token);
+            source = choice.Origin!.Source == AgentSource.Wsl
+                ? $"WSL ({choice.Origin.Distro}, {choice.Origin.Socket})" : "the system SSH agent";
+        }
+        var destination = AgentPrompt.Display($"{input.User}@{input.Host}:{input.Port}");
+        var keys = choice.Mode == AgentMode.All ? "all available keys, including keys added before future connections"
+            : choice.Keys.Length == 1 ? "one selected key" : $"{choice.Keys.Length} selected keys";
+        var path = route.Length == 0 ? "Direct connection" : "Jump route:\n" + string.Join("\n→ ", route.Select(hop =>
+            AgentPrompt.Display(ConnectionAddress.Format(hop.Protocol, hop.Username, hop.Host, hop.Port))));
+        // Keep the control reader available for lock and disconnect requests
+        // while the independent confirmation window waits for a decision.
+        if (!await Task.Run(() => Confirm($"Allow {destination} to request signatures from {AgentPrompt.Display(source)} while connected?\n\n" +
+            $"{path}\n\nThis allows access to {keys}."), token)) throw new OperationCanceledException();
+        lock (gate)
+        {
+            token.ThrowIfCancellationRequested();
+            RequireUnlocked();
+            if (generation != accessGeneration || !MatchesRoute(reviewed, ForwardConnections(input.Collection)))
+                throw new InvalidOperationException("The destination or jump route changed. Review forwarding again.");
             tickets.Clear();
-            if (choice.Mode == AgentMode.Off) { store.Remove(PolicyKey + id); policies.Remove(id); }
-            else { store.Set(PolicyKey + id, input); policies[id] = input; }
+            store.Set(PolicyKey + id, reviewed);
+            policies[id] = reviewed;
             foreach (var session in connections.Values) session.Withdraw(input.Connection, input.Collection);
         }
     }

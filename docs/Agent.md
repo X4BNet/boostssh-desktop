@@ -107,6 +107,8 @@ The broker opens a separate connection to the external agent for each terminal. 
 
 Only the final SSH terminal gets forwarding. Jump-only hops, Mosh sessions and file-only connections do not. Changing the saved destination, route or login requires a new grant. Locking BoostSSH or recovering the desktop ends active forwarding. Reconnect after unlocking.
 
+The reviewed route includes every jump host's address, port and login, even when its saved ID stays the same. A changed route cannot reuse that grant; renaming a connection or moving it to a group does not require a new grant. After updating from a version that did not record the full route, review and save your forwarding selection again before using it.
+
 ## How the desktop handles a login
 
 The headless supervisor hosts the credential broker in a separate process from the windows. It owns the protected profile, Drive authorization, shared credentials and saved Kubernetes configurations. The window receives display data, including usernames, hostnames, snippets and indicators for saved fields. New values you type or import pass through the window. The broker never fills the editor with a stored password, private key or key passphrase.

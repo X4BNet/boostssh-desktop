@@ -98,19 +98,20 @@ internal static class ConnectionIconPicker
     internal static Task<ConnectionIcon?> Open(Window owner, string title, string detail,
         ConnectionIcon initial, bool cluster = false, Func<Window, Task<string?>>? pickImage = null)
     {
-        var dialog = Panel("Connection icon", out var body, 524);
+        var dialog = Panel(Strings.Get("Connection icon"), out var body, 524);
         dialog.MinWidth = 462;
         body.Spacing = 8;
         body.Margin = new Thickness(20, 16);
         var preview = new Border();
         var name = Label(string.IsNullOrWhiteSpace(title) ? "New connection" : title, 15, true);
         var address = Label(detail, 13);
+        address.FlowDirection = FlowDirection.LeftToRight;
         address.Classes.Add("muted");
         name.TextWrapping = address.TextWrapping = TextWrapping.NoWrap;
         name.TextTrimming = address.TextTrimming = TextTrimming.CharacterEllipsis;
         ToolTip.SetTip(name, name.Text);
         ToolTip.SetTip(address, detail);
-        var reset = new Button { Content = "Reset" }.Id("ResetIcon");
+        var reset = new Button { Content = Strings.Get("Reset") }.Id("ResetIcon");
         ToolTip.SetTip(reset, "Restore the default symbol and clear the emoji");
         body.Children.Add(Across(Across(preview, new StackPanel { Children = { name, address } }, "Auto,*"), reset));
         var selected = Section("").Id("SelectedSymbol");
@@ -121,19 +122,19 @@ internal static class ConnectionIconPicker
         var input = Field("Search by name or paste one emoji", "IconEmoji", initial.Emoji);
         AutomationProperties.SetName(input, "Search or enter an emoji");
         body.Children.Add(Section("Search or paste an emoji (optional)"));
-        var clear = Action("Clear", "IconClear", () => input.Text = "");
+        var clear = Action(Strings.Get("Clear"), "IconClear", () => input.Text = "");
         body.Children.Add(Across(input, clear));
         var history = new RecentConnectionEmoji(((App)Application.Current!).Store);
         var choices = new EmojiChoices(body, input, history.Get());
         string symbol = initial.Symbol;
         string emoji = initial.Emoji;
         bool loading = false;
-        var save = Action("Save", "SaveIcon", () =>
+        var save = Action(Strings.Get("Save"), "SaveIcon", () =>
         {
             history.Record(emoji);
             dialog.Close(new ConnectionIcon(symbol, emoji));
         }, true);
-        var cancel = Action("Cancel", "Cancel", dialog.Close);
+        var cancel = Action(Strings.Get("Cancel"), "Cancel", dialog.Close);
         save.IsDefault = true;
         cancel.IsCancel = true;
         var credits = Action("Emoji licenses", "EmojiLicense", () => ShowLicense(dialog));
@@ -229,7 +230,7 @@ internal static class ConnectionIconPicker
         using var text = new StreamReader(typeof(ConnectionIconPicker).Assembly.GetManifestResourceStream(
             "BoostSSH.EmojiSearch.License")!);
         body.Children.Add(Label(text.ReadToEnd(), 13));
-        var close = Action("Close", "CloseLicense", dialog.Close);
+        var close = Action(Strings.Get("Close"), "CloseLicense", dialog.Close);
         close.IsCancel = true;
         body.Children.Add(Actions(close));
         await dialog.ShowDialog(owner);
@@ -293,7 +294,7 @@ internal static class ConnectionIconPicker
             }
             else
             {
-                heading.Text = recent.Length == 0 ? "Suggested" : "Recently saved";
+                heading.Text = recent.Length == 0 ? Strings.Get("Suggested") : "Recently saved";
                 matches = (recent.Length == 0 ? Starters : recent)
                     .Select(e => new EmojiSearch.Match(e, search?.Name(e) ?? e)).ToArray();
             }

@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
@@ -16,9 +17,10 @@ internal sealed partial class Session
     public string Name { get; }
     public SessionAddress? Address { get; }
     public string Destination => Address?.Endpoint ?? Name;
-    public string Message { get; private set; } = "Connecting…";
+    public string Message { get; private set; } = Strings.Get("Connecting…");
     public bool Alive = true, Closing;
     internal Placement? LastPlacement;
+    internal SessionDetails? Details;
     public SessionWindow Window = null!;
     public TerminalControl View { get; }
 
@@ -29,11 +31,13 @@ internal sealed partial class Session
         this.app = app;
         Address = address;
         Id = id;
-        Name = string.IsNullOrWhiteSpace(name) ? address?.Endpoint ?? "Terminal" : name;
+        Name = string.IsNullOrWhiteSpace(name) ? address?.Endpoint ?? Strings.Get("Terminal") : name;
         View = new TerminalControl
         {
+            FlowDirection = FlowDirection.LeftToRight,
             FontSize = app.Options.Font, TerminalType = "xterm", BackspaceCharacter = app.BackspaceCharacter
         };
+        AutomationProperties.SetName(View, Strings.Get("Terminal"));
         View.LinkRequested += async uri =>
         {
             if (uri.Scheme is not ("http" or "https") || await Choose(Window, "Open link", uri.AbsoluteUri, "Open", "Cancel") != "Open") return;
@@ -53,7 +57,9 @@ internal sealed partial class Session
     }
 
     private readonly Dictionary<Guid, TaskCompletionSource<Packet>> requests = [];
-    public async Task<Packet> Call(Packet request)
+    public Task<Packet> Call(Packet request) => Call(request, default);
+
+    internal async Task<Packet> Call(Packet request, CancellationToken cancellationToken)
     {
         if (!Alive || Closing) throw new IOException("This session has disconnected.");
         var id = Guid.NewGuid();
@@ -62,7 +68,7 @@ internal sealed partial class Session
         try
         {
             await App.Hub.Send(request with { Id = Id, Request = id });
-            var response = await task.Task;
+            var response = await task.Task.WaitAsync(cancellationToken);
             return response.A == -1 ? throw new IOException(response.Text) : response;
         }
         finally { requests.Remove(id); }
@@ -102,7 +108,7 @@ internal sealed partial class SessionWindow : Window
     private Session? active;
     private bool allowClose, asking;
     public Guid Group { get; }
-    public string Caption => active?.Name ?? "Terminal";
+    public string Caption => active?.Name ?? Strings.Get("Terminal");
     public bool HasRunning => tabs.Any(x => x.Alive);
     internal IEnumerable<Session> LiveSessions => tabs.Where(x => x.Alive && !x.Closing);
     private readonly DispatcherTimer save = new() { Interval = TimeSpan.FromMilliseconds(180) };
@@ -111,6 +117,7 @@ internal sealed partial class SessionWindow : Window
     {
         this.app = app;
         Group = p.Group;
+        FlowDirection = Ui.Direction;
         Width = p.Width > 0 ? p.Width : 864;
         Height = p.Height > 0 ? p.Height : 540;
         MinWidth = 500;

@@ -32,7 +32,7 @@ internal sealed partial class Launcher
     private async void ManageProfiles(ProfileSection section)
     {
         bool ports = section == ProfileSection.LocalForwards;
-        var dialog = Panel(ports ? "Port forwards" : "Groups", out var body, 560);
+        var dialog = Panel(Strings.Get(ports ? "Port forwards" : "Groups"), out var body, 560);
         var heading = Section(ports ? "SSH connections" : "Connections by group");
         var profiles = new ListBox { MaxHeight = 285 }.Id("ManageProfiles");
         AutomationProperties.SetLabeledBy(profiles, heading);
@@ -58,8 +58,8 @@ internal sealed partial class Launcher
         }
         Button change = null!, add = null!;
         change = Action(ports ? "Edit forwards…" : "Change group…", "ManageEdit", () => EditProfile(false), true);
-        add = Action("New connection…", "ManageNew", () => EditProfile(true), true);
-        var close = Action("Close", "Close", dialog.Close);
+        add = Action(Strings.Get("New connection…"), "ManageNew", () => EditProfile(true), true);
+        var close = Action(Strings.Get("Close"), "Close", dialog.Close);
         close.IsCancel = true;
 
         void Reload()

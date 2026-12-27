@@ -179,16 +179,23 @@ internal sealed class McpAssistant(App app, TimeSpan? reviewTimeout = null) : ID
         try
         {
             if (app.Launcher == null) app.ShowLauncher();
-            var dialog = Panel("AI assistant access", out var body, 470);
-            body.Children.Add(Section($"Allow {Path.GetFileName(caller.Path)} to use BoostSSH?"));
-            body.Children.Add(Label($"{caller.Path}  ·  PID {caller.Pid}"));
-            body.Children.Add(Label("This process can see shared aliases, focus shared terminals and request actions until it disconnects. You still review connections, shared text and edits."));
-            var deny = Action("Deny", "McpDeny", () => dialog.Close(false));
-            deny.IsCancel = true;
-            body.Children.Add(Ui.Actions(Action("Allow this session", "McpAllow", () => dialog.Close(true), true), deny));
-            dialog.Opened += (_, _) => deny.Focus();
-            return await ShowModal<bool>(dialog, app.Launcher!, ct);
+            return await ReviewAccess(app.Launcher!, caller.Path, caller.Pid, ct);
         }
         finally { prompt.Release(); }
+    }
+
+    internal static Task<bool> ReviewAccess(Avalonia.Controls.Window owner, string path, int pid, CancellationToken ct)
+    {
+        var dialog = Panel("AI assistant access", out var body, 470);
+        body.Children.Add(Section($"Allow {Path.GetFileName(path)} to use BoostSSH?"));
+        var details = Label($"{path}  ·  PID {pid}");
+        details.FlowDirection = Avalonia.Media.FlowDirection.LeftToRight;
+        body.Children.Add(details);
+        body.Children.Add(Label("This process can see shared aliases, focus shared terminals and request actions until it disconnects. You still review connections, shared text and edits."));
+        var deny = Action("Deny", "McpDeny", () => dialog.Close(false));
+        deny.IsCancel = true;
+        body.Children.Add(Ui.Actions(Action("Allow this session", "McpAllow", () => dialog.Close(true), true), deny));
+        dialog.Opened += (_, _) => deny.Focus();
+        return ShowModal<bool>(dialog, owner, ct);
     }
 }

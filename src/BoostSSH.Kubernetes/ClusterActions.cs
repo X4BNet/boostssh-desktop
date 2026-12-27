@@ -13,7 +13,7 @@ namespace BoostSSH.Kubernetes;
 internal enum Operation
 {
     Namespaces, Pods, Logs, PreviousLogs, Events, Deployments, Services, Nodes,
-    HelmReleases, HelmHistory
+    HelmReleases, HelmHistory, ConnectionInfo
 }
 
 internal sealed record Query(Operation Operation, string Namespace, string Name = "", string Container = "")
@@ -43,6 +43,7 @@ internal sealed record Query(Operation Operation, string Namespace, string Name 
             Operation.Nodes => ["get", "nodes", "-o", "wide"],
             Operation.HelmReleases => ["list"],
             Operation.HelmHistory => ["history", Identifier(Name)],
+            Operation.ConnectionInfo => ["version", "--output=json"],
             _ => throw new ArgumentOutOfRangeException()
         };
         return [.. command, "--namespace", Identifier(Namespace)];
@@ -51,7 +52,10 @@ internal sealed record Query(Operation Operation, string Namespace, string Name 
 
 internal static class VersionProbe
 {
-    internal static async Task<Release> ResolveAsync(ClusterContext context, CancellationToken token)
+    internal static async Task<Release> ResolveAsync(ClusterContext context, CancellationToken token) =>
+        (await ProbeAsync(context, token)).Release;
+
+    private static async Task<ServerDetails> ProbeAsync(ClusterContext context, CancellationToken token)
     {
         using var handler = new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false, UseCookies = false };
         if (context.Authority != null)
@@ -64,7 +68,7 @@ internal static class VersionProbe
         using var certificate = ClientCertificate(context);
         if (certificate != null) handler.SslOptions.ClientCertificates = new X509CertificateCollection { certificate };
         using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(15), MaxResponseContentBufferSize = 64 * 1024 };
-        return await RequestAsync(client, context, token);
+        return await RequestDetailsAsync(client, context, token);
     }
 
     private static string Decode(string encoded) => Encoding.UTF8.GetString(Convert.FromBase64String(encoded));
@@ -83,9 +87,15 @@ internal static class VersionProbe
 
     private sealed record ServerVersion(
         [property: JsonPropertyName("major")] string? Major,
-        [property: JsonPropertyName("minor")] string? Minor);
+        [property: JsonPropertyName("minor")] string? Minor,
+        [property: JsonPropertyName("gitVersion")] string? GitVersion);
 
-    internal static async Task<Release> RequestAsync(HttpClient client, ClusterContext context, CancellationToken token)
+    internal sealed record ServerDetails(Release Release, string Version);
+
+    internal static async Task<Release> RequestAsync(HttpClient client, ClusterContext context, CancellationToken token) =>
+        (await RequestDetailsAsync(client, context, token)).Release;
+
+    internal static async Task<ServerDetails> RequestDetailsAsync(HttpClient client, ClusterContext context, CancellationToken token)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, context.Server + "/version");
         if (context.Token != null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", context.Token);
@@ -100,7 +110,37 @@ internal static class VersionProbe
         int digits = 0;
         while (digits < minor.Length && char.IsAsciiDigit(minor[digits])) digits++;
         if (!int.TryParse(minor.AsSpan(0, digits), out int number)) throw new InvalidDataException(invalid);
-        return Release.Closest(major, number);
+        string display = version.GitVersion is { Length: > 0 and <= 128 } git &&
+            git.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '+') ? git : $"{major}.{number}";
+        return new(Release.Closest(major, number), display);
+    }
+
+    internal static Task<string> InformationAsync(ClusterContext context, string pin, CancellationToken token) =>
+        InformationCore(context, pin, token, ProbeAsync);
+
+    internal static async Task<string> InformationCore(ClusterContext context, string pin, CancellationToken token,
+        Func<ClusterContext, CancellationToken, Task<ServerDetails>> probe)
+    {
+        Release? selected = pin == Release.Auto ? null : Release.Pin(pin);
+        string server = "Unavailable", status = "Unavailable (connection, trust or authorization failed)";
+        var elapsed = Stopwatch.StartNew();
+        bool connected = false;
+        try
+        {
+            var details = await probe(context, token);
+            selected ??= details.Release;
+            server = details.Version;
+            status = "Connected (version endpoint)";
+            connected = true;
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception) { /* Do not display server bodies, TLS errors or credentials. */ }
+        string latency = connected ? $"{elapsed.Elapsed.TotalMilliseconds:F0} ms" : "Unavailable";
+        return $"Connection status: {status}\nServer version: {server}\n" +
+            $"kubectl client version: {selected?.Kubectl ?? "Auto (not resolved)"}\n" +
+            $"Helm client version: {selected?.Helm ?? "Auto (not resolved)"}\n" +
+            $"Version request latency: {latency}\n\nClient versions are the selected pinned tools. " +
+            "This check does not download tools or verify access to every resource.";
     }
 }
 
@@ -164,6 +204,12 @@ internal static class ClusterActions
     internal static Task<string> RunAsync(string root, LocalProfile profile, Query query,
                                          QueryProgress progress, CancellationToken token)
     {
+        if (query.Operation == Operation.ConnectionInfo)
+        {
+            _ = query.Arguments();
+            token.ThrowIfCancellationRequested();
+            return VersionProbe.InformationAsync(profile.Selected, profile.Pin, token);
+        }
         var tools = new VerifiedTools(Path.Combine(root, "clients"), VerifiedTools.Official, progress.ConfirmDownload);
         return RunCore(root, profile, query, progress, token, VersionProbe.ResolveAsync, tools.OpenAsync, Execute);
     }

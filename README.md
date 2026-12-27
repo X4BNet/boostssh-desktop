@@ -26,6 +26,8 @@ For the dedicated Windows x64 MSIX, see [Store packaging and validation](docs/St
 
 For [SSH agent forwarding](docs/Agent.md#forward-keys-to-one-remote-terminal), choose BoostSSH keys or a system agent per connection. Windows can also forward a WSL agent or [provide keys to local applications](docs/Agent.md#set-up-windows-powershell).
 
+Choose **Info…** from a terminal tab's right-click menu to see connection status, negotiated SSH ciphers and key exchange, PQC status, and live terminal bytes received/sent. Mosh shows its UDP endpoint and encryption separately from the SSH bootstrap; Telnet identifies its unencrypted transport. Counts cover terminal payload, excluding network overhead, file transfers and forwards. Latency is unavailable when the transport does not expose it. In the Kubernetes workspace, **Info…** shows the selected kubectl/Helm client versions, server version, connection status and version-request duration.
+
 See [command-line launching and PowerToys search](docs/CommandLine.md) for saved-ID/ad hoc activation, agent startup, and the optional Command Palette companion.
 
 To use Codex or another [local AI assistant](docs/AI.md), open **Settings → AI assistants**. Share selected SSH connections by alias, send a one-time terminal excerpt or review a proposed edit. Assistant access starts off.
