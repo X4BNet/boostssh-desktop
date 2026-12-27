@@ -365,34 +365,47 @@ internal sealed partial class Launcher : Window
             await Connect(p);
     }
 
-    private async Task Connect(SyncedConnection p, bool quick = false)
+    internal async Task<Guid?> Connect(SyncedConnection p, bool quick = false, string? assistant = null,
+        CancellationToken ct = default)
     {
         try
         {
             var source = Account.State;
             var reviewed = p;
+            if (assistant != null)
+            {
+                var route = App.Route(p, source.Connections).Append(p)
+                    .Select(c => AgentPrompt.Display(ConnectionAddress.Format(c.Protocol, c.Username, c.Host, c.Port)));
+                if (await Choose(this, "Open saved connection?",
+                    $"{assistant} wants to open {AgentPrompt.Display(p.DisplayName())}.\n\n{string.Join("\n→ ", route)}\n\n" +
+                    "The assistant can see connection status. Terminal output stays private unless you share a selection.",
+                    ct, "Connect", "Cancel") != "Connect") return null;
+            }
             if (p.Protocol == "local" && !LocalPty.IsSupported(p.Host))
             {
                 await Warn(this, $"This shell isn’t available here. Edit the connection and choose {ShellHint}.");
-                return;
+                return null;
             }
             if (p.Protocol == "telnet" && await Choose(this, "Unencrypted Telnet",
-                "This session sends your input, including passwords, in plain text.", "Connect", "Cancel") != "Connect") return;
+                "This session sends your input, including passwords, in plain text.", "Connect", "Cancel") != "Connect") return null;
             if (p.Protocol is "ssh" or "mosh" && string.IsNullOrEmpty(p.Username))
             {
-                var name = await Ask(this, "SSH login", "Username");
-                if (string.IsNullOrWhiteSpace(name)) return;
+                var name = await Ask(this, "SSH login", "Username", ct: ct);
+                if (string.IsNullOrWhiteSpace(name)) return null;
                 p = p with { Username = name };
             }
             var identity = source.Identities.FirstOrDefault(i => i.Id == p.IdentityId);
             var startup = source.Snippets.FirstOrDefault(s => s.Id == (p.SnippetId ?? identity?.SnippetId));
             if (startup != null && await Choose(this, "Startup snippet",
-                $"Run “{startup.Name}” on {p.DisplayName()}?\n\n{startup.Content}", "Run", "Cancel") != "Run") return;
-            var forwards = await SavedForwards.Review(this, p, source);
-            if (forwards == null) return;
+                $"Run “{startup.Name}” on {p.DisplayName()}?\n\n{startup.Content}", ct, "Run", "Cancel") != "Run") return null;
+            var forwards = await SavedForwards.Review(this, p, source, ct);
+            if (forwards == null) return null;
+            ct.ThrowIfCancellationRequested();
             if (!quick) new EditGuard(source, Account.State).Launch(reviewed, testingDraft: false);
+            // An assistant request must not consume a pending "new tab" target.
+            if (assistant != null) return app.Open(p, startup?.Content, forwards: forwards);
             UpdateTarget();
-            app.Open(p, startup?.Content, group: targetGroup, forwards: forwards);
+            var id = app.Open(p, startup?.Content, group: targetGroup, forwards: forwards);
             targetGroup = null;
             UpdateTarget();
             // Count explicit saved opens. Quick connect, recovery, and reattaching
@@ -403,8 +416,13 @@ internal sealed partial class Launcher : Window
                 app.Store.Set("localOpenCounts", useCounts);
                 if (sort.SelectedIndex == 1) Refresh();
             }
+            return id;
         }
-        catch (Exception e) { await Warn(this, e.Message); }
+        catch (Exception e) when (!ct.IsCancellationRequested)
+        {
+            if (IsVisible) await Choose(this, "BoostSSH", e.Message, ct, "OK");
+            return null;
+        }
     }
 
     private async void SaveQuick()
@@ -448,7 +466,8 @@ internal sealed partial class Launcher : Window
     {
         var dialog = Panel("Settings", out var body);
         body.Spacing = 8;
-        body.Children.Add(Section("Terminal"));
+        var general = new StackPanel { Spacing = 8, Margin = new Thickness(0, 10, 0, 0) };
+        general.Children.Add(Section("Terminal"));
         var tabs = Check("Open connections as tabs", "Tabs", app.Options.Tabs);
         var compact = Check("Show only icons on inactive tabs when space is tight", "CompactTabs", app.Options.CompactTabs);
         ToolTip.SetTip(compact, "The active tab always keeps its label. Hover over any tab to see its destination.");
@@ -459,7 +478,7 @@ internal sealed partial class Launcher : Window
         AutomationProperties.SetName(size, "Terminal font size");
         var font = Across(Label("Terminal font size"), size, "*,135");
         foreach (Control c in new Control[] { tabs, compact, ask, pq, dark, font })
-            body.Children.Add(c);
+            general.Children.Add(c);
         var safety = Row(Action("Security…", "Security", () => Security(dialog)), Action("Logs", "Logs", Logs));
         if (Account.Broker != null && OperatingSystem.IsWindows())
             safety.Children.Add(Action("SSH agent…", "SshAgent", async () =>
@@ -467,16 +486,17 @@ internal sealed partial class Launcher : Window
                 try { await AgentWindows.Settings(dialog, Account); }
                 catch (Exception ex) { await Warn(dialog, ex.Message); }
             }));
-        body.Children.Add(safety);
-        body.Children.Add(UiDivider());
-        body.Children.Add(Section("Encrypted backup files"));
-        body.Children.Add(Row(Action("Import…", "Import", () => Backup(dialog, false)),
+        general.Children.Add(safety);
+
+        var backup = new StackPanel { Spacing = 8, Margin = new Thickness(0, 10, 0, 0) };
+        backup.Children.Add(Section("Encrypted backup files"));
+        backup.Children.Add(Row(Action("Import…", "Import", () => Backup(dialog, false)),
             Action("Export…", "Export", () => Backup(dialog, true))));
-        body.Children.Add(UiDivider());
-        body.Children.Add(Section("Google Drive"));
+        backup.Children.Add(UiDivider());
+        backup.Children.Add(Section("Google Drive"));
         var driveStatus = Label(Account.Status, 13).Id("DriveStatus");
         driveStatus.Classes.Add("muted");
-        body.Children.Add(driveStatus);
+        backup.Children.Add(driveStatus);
         var signOut = Action("Sign out", "SignOut", async () =>
         {
             try { Account.SignOut(); dialog.Close(); }
@@ -511,12 +531,27 @@ internal sealed partial class Launcher : Window
         RefreshDrive();
         Account.Changed += RefreshDrive;
         dialog.Closed += (_, _) => Account.Changed -= RefreshDrive;
-        body.Children.Add(Row(connectDrive, recover, signOut));
+        backup.Children.Add(Row(connectDrive, recover, signOut));
+
+        var assistants = new McpSettingsPage(dialog, app);
+        body.Children.Add(new TabControl
+        {
+            ItemsSource = new[]
+            {
+                new TabItem { Header = "General", Content = general }.Id("SettingsGeneral"),
+                new TabItem { Header = "Sync & backup", Content = backup }.Id("SettingsSync"),
+                new TabItem { Header = "AI assistants", Content = assistants.Body }.Id("SettingsAssistants")
+            },
+            SelectedIndex = 0, MinHeight = 420,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            VerticalContentAlignment = VerticalAlignment.Top
+        }.Id("SettingsTabs"));
         body.Children.Add(UiDivider());
         var save = Action("Save", "SaveSettings", async () =>
         {
             try
             {
+                assistants.Save(app);
                 app.Configure(new(tabs.IsChecked == true, ask.IsChecked == true, pq.IsChecked == true,
                     (double)(size.Value ?? 15), dark.IsChecked == true, compact.IsChecked == true));
                 dialog.Close();

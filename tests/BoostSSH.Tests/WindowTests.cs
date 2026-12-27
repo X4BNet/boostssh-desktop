@@ -625,7 +625,13 @@ public sealed class WindowTests
         Assert.Equal(WindowState.Normal, main.WindowState);
         Click(main, "Settings");
         var settings = Child(main);
+        var tabs = Find<TabControl>(settings, "SettingsTabs");
+        Assert.Equal(0, tabs.SelectedIndex);
+        tabs.SelectedItem = Find<TabItem>(settings, "SettingsSync");
+        Pump();
         Assert.False(Find<Button>(settings, "SignOut").IsEnabled);
+        tabs.SelectedItem = Find<TabItem>(settings, "SettingsGeneral");
+        Pump();
         Assert.True(Find<Button>(settings, "Logs").IsEnabled);
         Assert.True(Find<Button>(settings, "Security").IsEnabled);
         Find<CheckBox>(settings, "Tabs").IsChecked = true;

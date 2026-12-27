@@ -71,6 +71,7 @@ internal sealed partial class App
     internal async Task Unlock(IReadOnlyList<Window>? windows = null)
     {
         if (Store.Get<LockCode>("pin") == null || unlocking != null) return;
+        Assistant.Suspend();
         Store.Broker?.Call<bool>("lock");
         var wait = unlocking = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         // Hide the root content of each window, including owned dialogs, while preserving view state.
@@ -113,6 +114,7 @@ internal sealed partial class App
             gate.Close();
         }
         unlocking = null;
+        if (!quitting) Assistant.Resume();
     }
 }
 

@@ -122,13 +122,14 @@ internal sealed partial class CredentialBroker : IDisposable
 
     private static void CheckSetting(string name)
     {
-        if (name is not ("options" or "localOpenCounts" or "collapsedGroups" or "savedSort" or "recent-connection-emoji" or "pin"))
+        if (name is not ("options" or "localOpenCounts" or "collapsedGroups" or "savedSort" or "recent-connection-emoji" or "pin" or "mcp"))
             throw new UnauthorizedAccessException();
     }
 
     private byte[]? Setting(string name)
     {
         CheckSetting(name);
+        if (name == "mcp") RequireUnlocked();
         if (name != "pin") return store.Get<byte[]>(name);
         return store.Get<LockCode>("pin") is { } pin
             ? JsonSerializer.SerializeToUtf8Bytes(new LockCode([], [], Until: pin.Until)) : null;

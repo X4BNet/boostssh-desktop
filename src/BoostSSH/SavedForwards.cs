@@ -53,7 +53,8 @@ internal sealed class SavedForwards
     private static string Describe(SyncedForward entry) =>
         $"{entry.Name}  ·  127.0.0.1:{entry.LocalPort} → {new Endpoint("", entry.Host, entry.RemotePort)}";
 
-    public static async Task<ForwardTarget[]?> Review(Window owner, SyncedConnection profile, SyncState source)
+    public static async Task<ForwardTarget[]?> Review(Window owner, SyncedConnection profile, SyncState source,
+        CancellationToken ct = default)
     {
         var saved = source.Forwards.Where(f => f.ConnectionId == profile.Id && f.Mode == 0).ToArray();
         if (saved.Length == 0 || profile.Protocol != "ssh") return [];
@@ -75,7 +76,7 @@ internal sealed class SavedForwards
         body.Children.Add(Actions(Action("Connect", "OpenPorts", () =>
             dialog.Close(saved.Where((_, i) => checks[i].IsChecked == true)
                 .Select(f => new ForwardTarget(f.LocalPort, f.Host, f.RemotePort)).ToArray()), true), cancel));
-        return await dialog.ShowDialog<ForwardTarget[]?>(owner);
+        return await ShowModal<ForwardTarget[]?>(dialog, owner, ct);
     }
 
     public async void Edit(Window owner)

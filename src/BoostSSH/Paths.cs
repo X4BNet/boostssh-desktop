@@ -5,11 +5,13 @@ namespace BoostSSH;
 
 internal static class Paths
 {
-    private static readonly Lazy<string?> family = new(() => OperatingSystem.IsWindows() ? CurrentFamily() : null);
+    private static readonly Lazy<string?> package = new(() => OperatingSystem.IsWindows() ? CurrentPackage() : null);
     private static readonly Lazy<string> root = new(() => ResolveRoot(
         Environment.GetEnvironmentVariable("BOOSTSSH_DATA_DIR"), PackageFamilyName, PackageLocalState));
 
-    internal static string? PackageFamilyName => family.Value;
+    internal static string? PackageFullName => package.Value;
+    internal static string? PackageFamilyName => PackageFullName is { } full
+        ? full[..full.IndexOf('_')] + full[full.LastIndexOf('_')..] : null;
     internal static bool IsPackaged => PackageFamilyName != null;
     public static string Root => root.Value;
 
@@ -31,20 +33,26 @@ internal static class Paths
     }
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
-    private static extern int GetCurrentPackageFamilyName(ref uint length, [Out] char[] name);
+    private static extern int GetCurrentPackageFullName(ref uint length, [Out] char[] name);
 
-    private static string? CurrentFamily()
+    private static string? CurrentPackage()
     {
         const int NoPackage = 15700; // APPMODEL_ERROR_NO_PACKAGE
-        var name = new char[65]; // PACKAGE_FAMILY_NAME_MAX_LENGTH, including terminator
+        var name = new char[256];
         uint length = (uint)name.Length;
-        return GetCurrentPackageFamilyName(ref length, name) switch
+        return GetCurrentPackageFullName(ref length, name) switch
         {
-            0 => new string(name, 0, (int)length - 1),
+            0 => OwnPackage(Environment.ProcessPath!, new string(name, 0, (int)length - 1)),
             NoPackage => null,
             int error => throw new Win32Exception(error)
         };
     }
+
+    // A child of a packaged IDE can inherit that IDE's identity. BoostSSH's
+    // MSIX always places the executable directly in its package directory.
+    internal static string? OwnPackage(string executable, string fullName) =>
+        string.Equals(Path.GetFileName(Path.GetDirectoryName(executable)), fullName, StringComparison.OrdinalIgnoreCase)
+            ? fullName : null;
 
     [DllImport("shell32.dll", ExactSpelling = true)]
     private static extern int SHGetKnownFolderPath(in Guid folder, uint flags, nint token, out nint path);

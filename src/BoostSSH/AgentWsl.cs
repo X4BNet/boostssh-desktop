@@ -13,17 +13,10 @@ internal static class AgentWsl
     // Windows keeps each MSIX update under a new package full name. Publish
     // only its version to previously exported helpers. Never accept a path
     // from the marker or search the user's PATH for a relay.
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
-    private static extern int GetCurrentPackageFullName(ref uint length, [Out] char[] name);
-
     internal static Version? PackageVersion()
     {
         if (Paths.PackageFamilyName is not string family) return null;
-        var name = new char[256];
-        uint length = (uint)name.Length;
-        if (GetCurrentPackageFullName(ref length, name) != 0)
-            throw new IOException("Cannot identify the BoostSSH package.");
-        return PackageVersion(Environment.ProcessPath!, family, new string(name, 0, (int)length - 1));
+        return PackageVersion(Environment.ProcessPath!, family, Paths.PackageFullName!);
     }
 
     internal static Version PackageVersion(string executable, string family, string fullName)
