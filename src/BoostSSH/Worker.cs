@@ -24,7 +24,7 @@ internal sealed class SshSession(SshShell ssh) : IShell
 
 internal enum ConnectionFailure { Other, Timeout, Network, MissingFile }
 
-internal sealed class Worker(Link parent, string? profileRoot = null) : ISshPrompts
+internal sealed partial class Worker(Link parent, string? profileRoot = null) : ISshPrompts
 {
     private readonly CancellationTokenSource stop = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, TaskCompletionSource<byte[]>> agentRequests = new();
@@ -132,11 +132,14 @@ internal sealed class Worker(Link parent, string? profileRoot = null) : ISshProm
     private async Task<IShell> StartMosh(StartSpec spec, CancellationToken ct)
     {
         using var launch = await SshShell.BootstrapMoshAsync(Options(spec), this, ct, spec.MoshCommand);
+        moshBootstrap = launch.Bootstrap;
+        moshEndpoint = launch.RemoteEndpoint;
         return LocalPty.Open("", launch);
     }
 
     private async Task RunSession(StartSpec spec)
     {
+        infoSpec = spec;
         var ct = stop.Token;
         var reader = Receive(ct);
         try
@@ -151,10 +154,11 @@ internal sealed class Worker(Link parent, string? profileRoot = null) : ISshProm
                 _ => throw new NotSupportedException($"Unsupported transport: {spec.Protocol}.")
             };
             await using var work = files;
+            infoSsh = (shell as SshSession)?.Ssh;
             engine.ResponseRequested += Respond;
             ready = true;
             connecting = null;
-            await parent.Send(new(Op.Ready), ct);
+            await parent.Send(new(Op.Ready, Details: SnapshotInfo()), ct);
             if (spec.Protocol == "ssh" && profileRoot != null)
             {
                 try { recording = BoostSSH.Transcripts.TranscriptWriter.Open(profileRoot, spec.Host, spec.User); }
@@ -162,7 +166,11 @@ internal sealed class Worker(Link parent, string? profileRoot = null) : ISshProm
                 if (recording != null) await parent.Send(new(Op.Notice, Text: "Recording"), ct);
             }
             if (!string.IsNullOrEmpty(spec.Startup))
-                await shell.WriteAsync(Encoding.UTF8.GetBytes(spec.Startup + "\r"), ct);
+            {
+                var startup = Encoding.UTF8.GetBytes(spec.Startup + "\r");
+                await shell.WriteAsync(startup, ct);
+                Interlocked.Add(ref sentBytes, startup.Length);
+            }
 
             var output = Consume(shell, ct);
             var drawing = Draw(ct);
@@ -177,6 +185,7 @@ internal sealed class Worker(Link parent, string? profileRoot = null) : ISshProm
                 // in-flight paint before sending the last, possibly hidden frame.
                 updates.Writer.TryComplete();
                 await drawing;
+                await parent.Send(new(Op.Info, Details: SnapshotInfo() with { State = "Disconnected" }), ct);
             }
             stop.Cancel();
             await completed;
@@ -198,6 +207,9 @@ internal sealed class Worker(Link parent, string? profileRoot = null) : ISshProm
                 var msg = await parent.Read(ct);
                 switch (msg.Kind)
                 {
+                    case Op.Info:
+                        await parent.Send(new(Op.Result, Request: msg.Request, Details: SnapshotInfo()), ct);
+                        break;
                     case Op.Close: return;
                     case Op.AgentResponse:
                         if (agentRequests.TryGetValue(msg.Request, out var pendingAgent))
@@ -219,7 +231,7 @@ internal sealed class Worker(Link parent, string? profileRoot = null) : ISshProm
                             painting = false; dirty = true;
                             updates.Writer.TryWrite(true);
                         }
-                        if (ready) await parent.Send(new(Op.Ready), ct);
+                        if (ready) await parent.Send(new(Op.Ready, Details: SnapshotInfo()), ct);
                         else if (connecting is { } notice) await parent.Send(notice, ct);
                         if (pending != null) await parent.Send(pending, ct);
                         break;
@@ -256,6 +268,7 @@ internal sealed class Worker(Link parent, string? profileRoot = null) : ISshProm
         {
             int read = await shell.ReadAsync(input.Free, ct);
             if (read == 0) return;
+            Interlocked.Add(ref receivedBytes, read);
             if (recording != null)
             {
                 recording.Append(input.Free.Span[..read]);
@@ -306,6 +319,7 @@ internal sealed class Worker(Link parent, string? profileRoot = null) : ISshProm
                 outbound.Advance(n);
                 pos += n;
                 await shell.WriteAsync(outbound.Used, ct);
+                Interlocked.Add(ref sentBytes, n);
                 outbound.Consume(n);
             }
             lock (gate) if (offset != 0) { offset = 0; MarkDirty(); }

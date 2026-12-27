@@ -223,6 +223,7 @@ internal sealed partial class App : Application
 
     internal void Handle(Session session, Packet msg)
     {
+        if (msg.Details != null) session.Details = msg.Details;
         switch (msg.Kind)
         {
             case Op.Notice: session.Notice(msg); break;

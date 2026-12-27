@@ -107,6 +107,8 @@ internal sealed class KubeProfiles : IKubeProfiles
         if (query.Namespace != profile.Namespace) throw new InvalidDataException("Review the selected namespace.");
         _ = query.Arguments(); // Validate the allowlisted action before any network or process work.
         token.ThrowIfCancellationRequested();
+        if (query.Operation == Operation.ConnectionInfo)
+            return await VersionProbe.InformationAsync(profile.Selected, profile.Pin, token);
         string output = await execute(store.Folder, profile, query, progress, token);
         token.ThrowIfCancellationRequested();
         // A tool or server can echo authentication material in its output.

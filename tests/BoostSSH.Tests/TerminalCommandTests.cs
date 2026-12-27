@@ -379,7 +379,7 @@ public sealed class TerminalCommandTests
         Assert.True(menu.IsOpen);
         Assert.Equal("First", w.Caption);
         Assert.Equal(before, a.View.Bounds);
-        Assert.Equal(new[] { "Copy", "SelectAll", "Paste", "RunSnippet", "Files", "Ports", "Detach", "MoveTab", "CloseTab" },
+        Assert.Equal(new[] { "Copy", "SelectAll", "Paste", "RunSnippet", "Files", "Ports", "SessionInfo", "Detach", "MoveTab", "CloseTab" },
             menu.Items.OfType<MenuItem>().Select(AutomationProperties.GetAutomationId));
         Assert.False(Assert.IsType<MenuItem>(menu.Items[0]).IsEnabled);
         menu.Close();

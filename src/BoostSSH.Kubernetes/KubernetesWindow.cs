@@ -30,6 +30,7 @@ public sealed class KubernetesWindow : Window
     private readonly Button changeIcon = Button("Icon", "Icon…");
     private readonly Button remove = Button("Remove", "Remove…");
     private readonly Button runButton = Button("Run", "Run query");
+    private readonly Button infoButton = Button("Info", "Info…");
     private readonly Button cancel = Button("Cancel", "Cancel");
     private readonly StackPanel editor = new() { Spacing = 8, Margin = new Thickness(20, 16, 20, 4) };
     private readonly StackPanel details = new() { Spacing = 8 };
@@ -67,7 +68,7 @@ public sealed class KubernetesWindow : Window
         clients.ItemsSource = new[] { Release.Auto }.Concat(Release.All.Select(x => x.Label)).ToArray();
         ToolTip.SetTip(clients, "Auto chooses a client version for the selected cluster.");
         contexts.ItemTemplate = new FuncDataTemplate<KubeContextView>((context, _) => context == null ? null : Choice(context.Name));
-        operations.ItemsSource = Enum.GetValues<Operation>();
+        operations.ItemsSource = Enum.GetValues<Operation>().Where(op => op != Operation.ConnectionInfo).ToArray();
         operations.ItemTemplate = new FuncDataTemplate<Operation>((operation, _) => Choice(Caption(operation)));
         operations.SelectedItem = Operation.Pods;
         changeIcon.IsVisible = editIcon != null;
@@ -105,6 +106,7 @@ public sealed class KubernetesWindow : Window
                 Change(selected);
         };
         runButton.Click += async (_, _) => await Run();
+        infoButton.Click += async (_, _) => await ShowInformation();
         cancel.IsEnabled = cancel.IsVisible = false;
         cancel.Click += (_, _) => request?.Cancel();
         Closing += (_, e) =>
@@ -132,7 +134,7 @@ public sealed class KubernetesWindow : Window
         selector = Row("*,Auto", profiles, changeIcon);
         profileTools = Row("*,Auto,Auto", selector, import, remove);
         profileTools.RowDefinitions = new("Auto,Auto");
-        actions = Row("*,Auto,Auto", Heading("Results"), cancel, runButton);
+        actions = Row("*,Auto,Auto,Auto", Heading("Results"), infoButton, cancel, runButton);
         Content = BuildContent();
         profiles.ItemsSource = store.List();
         if (profiles.ItemCount > 0) profiles.SelectedIndex = 0;
@@ -287,6 +289,7 @@ public sealed class KubernetesWindow : Window
         profiles.PlaceholderText = "Unsaved profile";
         changeIcon.IsEnabled = remove.IsEnabled = profiles.SelectedItem != null;
         runButton.IsEnabled = details.IsVisible = !empty;
+        infoButton.IsEnabled = !empty;
         import.Classes.Set("accent", empty);
         runButton.Classes.Set("accent", !empty);
         ShowStatus(empty ? "Import a trusted kubeconfig to get started."
@@ -321,6 +324,7 @@ public sealed class KubernetesWindow : Window
     {
         request = stop;
         editor.IsEnabled = runButton.IsEnabled = false;
+        infoButton.IsEnabled = false;
         cancel.IsEnabled = cancel.IsVisible = true;
     }
 
@@ -329,6 +333,7 @@ public sealed class KubernetesWindow : Window
         if (request != stop) return;
         editor.IsEnabled = true;
         runButton.IsEnabled = current != null;
+        infoButton.IsEnabled = current != null;
         cancel.IsEnabled = cancel.IsVisible = false;
         request = null;
         if (closing) Close();
@@ -465,6 +470,41 @@ public sealed class KubernetesWindow : Window
         }
         catch (InvalidDataException error) { ShowStatus(error.Message, true); }
         catch (Exception) { ShowStatus("Could not save local profiles. Check access to the data folder.", true); }
+    }
+
+    private async Task ShowInformation()
+    {
+        if (request != null) return;
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        try
+        {
+            var profile = Edited();
+            BeginRequest(stop);
+            ShowStatus("Checking cluster connection…");
+            var details = await store.RunAsync(profile, new Query(Operation.ConnectionInfo, profile.Namespace),
+                new QueryProgress(_ => { }, (_, _) => Task.FromResult(false)), stop.Token);
+            stop.Token.ThrowIfCancellationRequested();
+            var dialog = new Window { Title = "Kubernetes session info", Width = 560, Height = 340,
+                MinWidth = 360, MinHeight = 240, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+            var text = Field("InfoDetails", "Kubernetes session info", "");
+            text.Text = details;
+            text.IsReadOnly = text.AcceptsReturn = true;
+            text.TextWrapping = TextWrapping.Wrap;
+            var close = Button("CloseInfo", "Close");
+            close.IsCancel = true;
+            close.Click += (_, _) => dialog.Close();
+            var body = new DockPanel { Margin = new Thickness(20) };
+            DockPanel.SetDock(close, Dock.Bottom);
+            body.Children.Add(close);
+            body.Children.Add(text);
+            dialog.Content = body;
+            ShowStatus("Connection information checked.");
+            await dialog.ShowDialog(this);
+        }
+        catch (OperationCanceledException) { ShowStatus("Request cancelled or timed out."); }
+        catch (InvalidDataException error) { ShowStatus(error.Message, true); }
+        catch (Exception) { ShowStatus("Unable to check this cluster connection.", true); }
+        finally { EndRequest(stop); }
     }
 
     private async Task Run()
