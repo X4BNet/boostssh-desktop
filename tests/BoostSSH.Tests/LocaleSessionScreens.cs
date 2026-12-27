@@ -176,7 +176,7 @@ public sealed partial class LocaleUiTests
             session.Alive = false;
             session.FailPending();
             SessionClick(dialog, "RefreshSessionInfo");
-            await Rendered(Strings.Get("Disconnected"));
+            await Rendered(AgentPrompt.Display(Strings.Get("Disconnected")));
             Observe("session-info-disconnected", dialog);
             Assert.Contains("aes256-gcm@openssh.com", text.Text);
             SessionClick(dialog, "CloseSessionInfo");
