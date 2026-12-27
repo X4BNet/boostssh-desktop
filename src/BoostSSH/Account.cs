@@ -83,13 +83,27 @@ internal sealed partial class Account : IDisposable
         Status = State.IsLinked ? "Google Drive connected" : "Saved on this PC";
     }
 
-    public async Task Import(Stream source, string password)
+    public Task Import(Stream source, string password) => Import(source, password, null, default);
+
+    internal async Task Import(Stream source, string password,
+        Action<SyncState, SyncState, Action>? commitImport, CancellationToken cancellationToken)
     {
         if (!await serial.WaitAsync(0)) throw new InvalidOperationException("A sync operation is already running.");
         try
         {
             Busy = true;
-            Commit(await LocalBackup.ImportAsync(State, source, password));
+            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(shutdown.Token, cancellationToken);
+            var previous = State;
+            var next = await LocalBackup.ImportAsync(previous, source, password, cancellation.Token);
+            void Publish()
+            {
+                cancellation.Token.ThrowIfCancellationRequested();
+                Commit(next);
+            }
+            // The broker validates the complete merge and publishes it under
+            // the same authorization lock. A rejected import never reaches disk.
+            if (commitImport == null) Publish();
+            else commitImport(previous, next, Publish);
             if (State.IsLinked) Schedule();
         }
         finally { Busy = false; serial.Release(); Changed?.Invoke(); }
