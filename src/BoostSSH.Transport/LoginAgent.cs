@@ -12,7 +12,7 @@ public sealed partial class SshShell
     // libssh speaks to its agent using blocking send/recv, even on
     // a nonblocking SSH session. Only an already connected, private pair is used.
     // Neither a named pipe handle nor an ambient SSH_AUTH_SOCK is suitable here.
-    private async Task<int> AuthenticateAgentAsync(IForwardedAgent broker, string user, CancellationToken token)
+    private async Task<int> AuthenticateAgentAsync(IForwardedAgent broker, string user, string hostKey, CancellationToken token)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(timeout);
@@ -23,7 +23,7 @@ public sealed partial class SshShell
             using var local = pair.Local;
             using var peer = pair.Peer;
             using var interrupt = ct.UnsafeRegister(static state => ((Socket)state!).Dispose(), peer);
-            Task pump = ServeLoginAsync(peer, broker, user, ct);
+            Task pump = ServeLoginAsync(peer, broker, user, hostKey, ct);
             try
             {
                 Check(SetAgentSocket(session, local.Handle), "Attach private agent");
@@ -91,7 +91,7 @@ public sealed partial class SshShell
         catch { peer?.Dispose(); local.Dispose(); throw; }
     }
 
-    private static async Task ServeLoginAsync(Socket peer, IForwardedAgent broker, string user, CancellationToken token)
+    private static async Task ServeLoginAsync(Socket peer, IForwardedAgent broker, string user, string hostKey, CancellationToken token)
     {
         // Unnamed AF_UNIX socket pairs do not report Socket.Connected on all Linux
         // hosts. Use send/receive directly and close on any failure to unblock libssh.
@@ -106,7 +106,7 @@ public sealed partial class SshShell
             {
                 await TransferAsync(request, send: false);
                 if (selected == null) ValidateLoginQuery(request);
-                else ValidateLoginRequest(request, user, selected);
+                else ValidateLoginRequest(request, user, selected, hostKey);
                 byte[] response = await broker.ReplyAsync(request, token).WaitAsync(token);
                 try
                 {
@@ -153,6 +153,12 @@ public sealed partial class SshShell
     /// Forwarded agent traffic uses a different authorization.</summary>
     /// <exception cref="InvalidDataException">The packet is not a matching public-key login.</exception>
     public static void ValidateLoginRequest(ReadOnlySpan<byte> request, string user, ReadOnlySpan<byte> key)
+        => ValidateLoginRequest(request, user, key, null);
+
+    /// <summary>Also accept OpenSSH host-bound authentication when its server key matches
+    /// the Base64 public host key already verified by the caller.</summary>
+    public static void ValidateLoginRequest(ReadOnlySpan<byte> request, string user, ReadOnlySpan<byte> key,
+        string? serverHostKeyBase64)
     {
         if (request is not [13, ..]) throw new InvalidDataException("Expected a login signature.");
         request = request[1..];
@@ -163,9 +169,12 @@ public sealed partial class SshShell
             throw new InvalidDataException("Invalid login signature request.");
         data = data[1..];
         if (!Field(ref data).SequenceEqual(Encoding.UTF8.GetBytes(user)) ||
-            !Field(ref data).SequenceEqual("ssh-connection"u8) ||
-            !Field(ref data).SequenceEqual("publickey"u8) || data is not [1, ..])
+            !Field(ref data).SequenceEqual("ssh-connection"u8))
             throw new InvalidDataException("Login request does not match the approved account.");
+        var method = Field(ref data);
+        bool hostbound = method.SequenceEqual("publickey-hostbound-v00@openssh.com"u8);
+        if ((!hostbound && !method.SequenceEqual("publickey"u8)) || data is not [1, ..])
+            throw new InvalidDataException("Invalid login authentication method.");
         data = data[1..];
         var algorithm = Field(ref data);
         var keyFields = key;
@@ -177,8 +186,12 @@ public sealed partial class SshShell
             0 => !keyType.SequenceEqual("ssh-rsa"u8) && algorithm.SequenceEqual(keyType),
             _ => false
         };
-        if (!validAlgorithm || !Field(ref data).SequenceEqual(key) || !data.IsEmpty)
+        if (!validAlgorithm || !Field(ref data).SequenceEqual(key))
             throw new InvalidDataException("Invalid login key binding.");
+        if (hostbound && (serverHostKeyBase64 == null ||
+            Convert.ToBase64String(Field(ref data)) != serverHostKeyBase64))
+            throw new InvalidDataException("Login request does not match the verified server host key.");
+        if (!data.IsEmpty) throw new InvalidDataException("Unexpected login signature fields.");
     }
 
     private static ReadOnlySpan<byte> Field(ref ReadOnlySpan<byte> bytes)

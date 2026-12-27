@@ -17,7 +17,7 @@ mode = sys.argv[1]
 auth = paramiko.AUTH_SUCCESSFUL
 deny = paramiko.AUTH_FAILED
 host_key = paramiko.RSAKey.generate(2048)
-client_key = paramiko.RSAKey.generate(2048)
+client_key = paramiko.RSAKey.generate(2047 if mode == "agent-login-2047" else 2048)
 shell_ready = threading.Event()
 resized = threading.Event()
 files = {"/seed.txt": b"initial"}
@@ -116,7 +116,8 @@ class Peer(paramiko.ServerInterface):
     def get_allowed_auths(self, username):
         if mode in ("repeat", "too-many"):
             return "keyboard-interactive"
-        return {"challenge": "keyboard-interactive", "key": "publickey", "agent-login": "publickey",
+        return {"challenge": "keyboard-interactive", "key": "publickey", "agent-login": "publickey", "agent-login-2047": "publickey",
+                "agent-login-hostbound": "publickey",
                 "key-challenge": "publickey,keyboard-interactive",
                 "two": "publickey,password"}.get(mode, "password")
 
@@ -236,6 +237,62 @@ def agent_test(server, data):
         raise
 
 
+class HostboundAuth(paramiko.auth_handler.AuthHandler):
+    def _parse_userauth_request(self, message):
+        fields = paramiko.Message(message.asbytes())
+        username, service, method = fields.get_text(), fields.get_text(), fields.get_text()
+        if method != "publickey-hostbound-v00@openssh.com":
+            return super()._parse_userauth_request(message)
+        signed = fields.get_boolean()
+        algorithm, key_blob = fields.get_text(), fields.get_binary()
+        server_key = fields.get_binary()
+        result = deny
+        if (username == "test" and service == "ssh-connection" and
+                key_blob == client_key.asbytes() and server_key == self.transport.get_server_key().asbytes()):
+            if not signed:
+                reply = paramiko.Message()
+                reply.add_byte(paramiko.common.cMSG_USERAUTH_PK_OK)
+                reply.add_string(algorithm)
+                reply.add_string(key_blob)
+                self.transport._send_message(reply)
+                return
+            signature = paramiko.Message(fields.get_binary())
+            payload = paramiko.Message()
+            payload.add_string(self.transport.session_id)
+            payload.add_byte(paramiko.common.cMSG_USERAUTH_REQUEST)
+            payload.add_string(username)
+            payload.add_string(service)
+            payload.add_string(method)
+            payload.add_boolean(True)
+            payload.add_string(algorithm)
+            payload.add_string(key_blob)
+            payload.add_string(server_key)
+            if not fields.get_remainder() and client_key.verify_ssh_sig(payload.asbytes(), signature):
+                result = auth
+        self.auth_username = username
+        self._send_auth_result(username, method, result)
+
+
+class HostboundTransport(paramiko.Transport):
+    def _send_message(self, message):
+        if message.asbytes()[:1] == paramiko.common.cMSG_EXT_INFO:
+            fields = paramiko.Message(message.asbytes()[1:])
+            count = fields.get_int()
+            extensions = [(fields.get_binary(), fields.get_binary()) for _ in range(count)]
+            message = paramiko.Message()
+            message.add_byte(paramiko.common.cMSG_EXT_INFO)
+            message.add_int(count + 1)
+            for key, value in [*extensions, (b"publickey-hostbound@openssh.com", b"0")]:
+                message.add_string(key)
+                message.add_string(value)
+        return super()._send_message(message)
+
+    def _parse_newkeys(self, message):
+        super()._parse_newkeys(message)
+        if not isinstance(self.auth_handler, HostboundAuth):
+            self.auth_handler = HostboundAuth(self)
+
+
 with socket.socket() as listener:
     listener.bind(("127.0.0.1", 0))
     listener.listen(1)
@@ -249,7 +306,8 @@ with socket.socket() as listener:
         if mode == "stall":
             time.sleep(25)
             sys.exit(0)
-        with paramiko.Transport(conn) as server:
+        transport = HostboundTransport if mode == "agent-login-hostbound" else paramiko.Transport
+        with transport(conn) as server:
             server.use_compression(True)
             server.set_subsystem_handler("sftp", paramiko.SFTPServer, MemoryFiles)
             server.add_server_key(host_key)

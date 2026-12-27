@@ -771,6 +771,37 @@ public sealed class BrokerTests
         }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HostboundLoginSignsOnlyForTheApprovedServerAndRemainsSingleUse(bool matchingHost)
+    {
+        using var f = new Fixture();
+        var identity = Identity();
+        var target = f.Save(identity);
+        var login = new CredentialBroker.BrokerLogin(f.Broker, new(Guid.NewGuid(), target, f.Account.Revision));
+        Assert.True(login.Prepare().LoginAgent);
+        byte[] server = "approved server public key"u8.ToArray();
+        var host = Challenge(Guid.NewGuid(), target, key: Convert.ToBase64String(server));
+        Assert.True(login.ObserveHost(host));
+        Assert.True(login.Approve(Approve(host)));
+        Assert.Equal(12, (await login.Reply(new(Op.AgentLogin, Data: [11])))[0]);
+        byte[] key = AgentCodec.Create([identity], _ => identity).Keys.Single().Blob;
+        static byte[] Field(ReadOnlySpan<byte> value)
+        {
+            byte[] bytes = new byte[value.Length + 4];
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(bytes, value.Length);
+            value.CopyTo(bytes.AsSpan(4));
+            return bytes;
+        }
+        byte[] payload = [..Field(new byte[32]), 50, ..Field("test"u8), ..Field("ssh-connection"u8),
+            ..Field("publickey-hostbound-v00@openssh.com"u8), 1, ..Field("rsa-sha2-512"u8), ..Field(key),
+            ..Field(matchingHost ? server : "another server public key"u8)];
+        var request = new Packet(Op.AgentLogin, Data: AgentCodecTests.Request(key, 4, payload));
+        Assert.Equal(matchingHost ? 14 : 5, (await login.Reply(request))[0]);
+        Assert.Equal(5, (await login.Reply(request))[0]);
+    }
+
     [Fact]
     public async Task WslApprovalsRemainOneTimeAndIndependentFromWindows()
     {

@@ -355,6 +355,40 @@ public sealed partial class SshShellTests
     }
 
     [Fact]
+    public void HostboundLoginRequiresTheVerifiedServerKeyAndAnExactBoundRequest()
+    {
+        byte[] key = [..Field("ssh-ed25519"u8), ..Field(new byte[32])];
+        byte[] server = [..Field("ssh-ed25519"u8), ..Field(Enumerable.Repeat((byte)1, 32).ToArray())];
+        string verified = Convert.ToBase64String(server);
+        byte[] Request(ReadOnlySpan<byte> method, ReadOnlySpan<byte> host, string user = "test")
+        {
+            byte[] data = [..Field(new byte[32]), 50, ..Field(System.Text.Encoding.UTF8.GetBytes(user)),
+                ..Field("ssh-connection"u8), ..Field(method), 1, ..Field("ssh-ed25519"u8), ..Field(key), ..host];
+            return [13, ..Field(key), ..Field(data), 0, 0, 0, 0];
+        }
+        byte[] valid = Request("publickey-hostbound-v00@openssh.com"u8, Field(server));
+        SshShell.ValidateLoginRequest(valid, "test", key, verified);
+        Assert.Throws<InvalidDataException>(() => SshShell.ValidateLoginRequest(valid, "test", key));
+        Assert.Throws<InvalidDataException>(() => SshShell.ValidateLoginRequest(valid, "test", key, ""));
+        Assert.Throws<InvalidDataException>(() => SshShell.ValidateLoginRequest(valid, "other", key, verified));
+        Assert.Throws<InvalidDataException>(() => SshShell.ValidateLoginRequest(valid, "test", [0], verified));
+        Assert.Throws<InvalidDataException>(() => SshShell.ValidateLoginRequest(valid, "test", key, Convert.ToBase64String(key)));
+        foreach (byte[] invalid in new byte[][]
+        {
+            Request("publickey-hostbound-v00@openssh.com"u8, []),
+            Request("publickey-hostbound-v00@openssh.com"u8, Field([])),
+            Request("publickey-hostbound-v00@openssh.com"u8, Field(key)),
+            Request("publickey-hostbound-v00@openssh.com"u8, [..Field(server), 0]),
+            Request("publickey-hostbound-v00@openssh.com"u8, Field(server)[..^1]),
+            Request("publickey-hostbound-v99@openssh.com"u8, Field(server)),
+            Request("publickey"u8, Field(server)),
+            [..valid, 0], valid[..^1]
+        })
+            Assert.Throws<InvalidDataException>(() => SshShell.ValidateLoginRequest(invalid, "test", key, verified));
+        SshShell.ValidateLoginRequest(Request("publickey"u8, []), "test", key, verified);
+    }
+
+    [Fact]
     public void LoginAgentRejectsDowngradedAndMismatchedRsaSignatures()
     {
         byte[] key = [..Field("ssh-rsa"u8), ..Field([1, 0, 1]), ..Field(new byte[257])];
