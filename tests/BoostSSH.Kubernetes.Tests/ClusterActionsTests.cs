@@ -34,12 +34,19 @@ public sealed class ClusterActionsTests
         Assert.Contains("Server version: Unavailable", failed);
         Assert.Contains("kubectl client version: 1.35", failed);
         Assert.DoesNotContain("SECRET", failed);
+        var unresolved = await VersionProbe.InformationCore(context, Release.Auto, ct,
+            (_, _) => throw new HttpRequestException("synthetic-token"));
+        Assert.Contains("kubectl client version: Auto (not resolved)", unresolved);
+        Assert.Contains("Helm client version: Auto (not resolved)", unresolved);
+        Assert.Contains("Version request latency: Unavailable", unresolved);
+        Assert.DoesNotContain("synthetic-token", unresolved);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => VersionProbe.InformationCore(context, Release.Auto, ct,
             (_, _) => throw new OperationCanceledException()));
     }
 
     [Theory]
     [InlineData("v1.37.4+k3s1", "v1.37.4+k3s1")]
+    [InlineData("", "1.37")]
     [InlineData("private-token\nforged", "1.37")]
     public async Task InformationKeepsExactSafeServerVersionsAndRejectsFreeFormServerText(string version, string expected)
     {
@@ -51,6 +58,21 @@ public sealed class ClusterActionsTests
             TestContext.Current.CancellationToken);
         Assert.Equal(expected, result.Version);
         Assert.Equal("1.37.4", result.Release.Kubectl);
+    }
+
+    [Fact]
+    public async Task ConnectionInfoChecksNamespaceAndCancellationBeforeProbing()
+    {
+        using var folder = new TestFolder();
+        var profile = KubeConfigTests.Profile();
+        var progress = new QueryProgress(_ => throw new InvalidOperationException(),
+            (_, _) => throw new InvalidOperationException());
+        var cancelled = new CancellationToken(true);
+        await Assert.ThrowsAsync<InvalidDataException>(() => ClusterActions.RunAsync(folder.Root, profile,
+            new Query(Operation.ConnectionInfo, "bad namespace"), progress, cancelled));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ClusterActions.RunAsync(folder.Root, profile,
+            new Query(Operation.ConnectionInfo, profile.Namespace), progress, cancelled));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(folder.Root));
     }
 
     [Fact]
@@ -214,6 +236,8 @@ public sealed class ClusterActionsTests
     }
 
     [Theory]
+    [InlineData("null")]
+    [InlineData("""{"minor":"37"}""")]
     [InlineData("{}")]
     [InlineData("not JSON")]
     [InlineData("""{"major":"1","minor":null}""")]
@@ -251,6 +275,19 @@ public sealed class ClusterActionsTests
         Assert.EndsWith("[Output truncated]", output);
         Assert.True(output.Length < 270000);
         Assert.Equal(-1, text.Read());
+    }
+
+    [Fact]
+    public async Task SuccessfulClientWithNoOutputReturnsAnExplicitEmptyResult()
+    {
+        using var folder = new TestFolder();
+        using var run = new OperationFolder(folder.Root);
+        var program = OperatingSystem.IsLinux() ? "/bin/true" : Path.Combine(Environment.SystemDirectory, "cmd.exe");
+        var info = ClusterActions.StartInfo(program, run, []);
+        info.ArgumentList.Clear();
+        if (OperatingSystem.IsWindows())
+            foreach (var argument in new[] { "/d", "/c", "exit", "0" }) info.ArgumentList.Add(argument);
+        Assert.Equal("No results.", await ClusterActions.Execute(info, TestContext.Current.CancellationToken));
     }
 
     [Fact]

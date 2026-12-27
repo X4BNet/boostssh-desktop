@@ -46,6 +46,52 @@ public sealed class SharedGroupLauncherTests
     }
 
     [AvaloniaFact]
+    public void CollapsingAClusterGroupMovesSelectionAndDeletingTheClusterPreservesItsSshNeighbour()
+    {
+        using var desktop = new WindowTests.Desktop();
+        var group = new SyncedGroup(Guid.NewGuid().ToString(), "Staging");
+        var ssh = new SyncedConnection(Guid.NewGuid().ToString(), "Gateway", "gw.example.invalid");
+        desktop.Account.Edit(state => { state.Upsert(group); state.Upsert(ssh); });
+        var profile = new KubeProfileView(Guid.NewGuid(), "Staging cluster",
+            [new("context", "default", "https://cluster.example.invalid")], "context", "default", Release.Auto)
+            { GroupIds = [group.Id] };
+        var clusters = new Clusters([profile], []);
+        var launcher = new Launcher(desktop.App, clusters);
+        launcher.Show();
+        Pump();
+        try
+        {
+            var rows = Find<ListBox>(launcher, "Connections");
+            string key = $"Profile-kube:{profile.Id}:{group.Id}";
+            rows.SelectedItem = Find<ListBoxItem>(launcher, key);
+            Click(launcher, "Group-" + group.Id);
+            Assert.Equal(group.Id, Assert.IsType<ListBoxItem>(rows.SelectedItem).Tag);
+            Assert.False(Find<Button>(launcher, "More").IsEnabled);
+            Click(launcher, "Group-" + group.Id);
+            rows.SelectedItem = Find<ListBoxItem>(launcher, key);
+            Click(launcher, "Group-ungrouped");
+            Assert.Same(Find<ListBoxItem>(launcher, key), rows.SelectedItem);
+            Click(launcher, "Group-ungrouped");
+
+            LauncherMenuTests.Choose(launcher, "More", "Delete");
+            Click(Assert.Single(launcher.OwnedWindows), "Cancel");
+            Assert.Equal(profile, Assert.Single(clusters.List()));
+            LauncherMenuTests.Choose(launcher, "More", "Delete");
+            Click(Assert.Single(launcher.OwnedWindows), "Delete");
+            Assert.Empty(clusters.List());
+            Assert.Equal(ssh.Id, Assert.Single(desktop.Account.State.Connections).Id);
+            Assert.Equal("Profile-" + ssh.Id, AutomationProperties.GetAutomationId(
+                Assert.Single(rows.Items.OfType<ListBoxItem>())));
+        }
+        finally
+        {
+            foreach (var child in launcher.OwnedWindows.ToArray()) child.Close();
+            launcher.Close();
+            Pump();
+        }
+    }
+
+    [AvaloniaFact]
     public void ContractGroupsCombineSearchCountsFoldingAndLocalClusterEditing()
     {
         using var fixture = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "ConnectionGroups.json")));

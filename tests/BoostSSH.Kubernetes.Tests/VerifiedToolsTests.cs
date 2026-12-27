@@ -142,6 +142,7 @@ public sealed class VerifiedToolsTests
         using (var archive = new ZipArchive(bytes, ZipArchiveMode.Create, true))
         {
             archive.CreateEntry("../unwanted");
+            archive.CreateEntry("windows-arm64/helm.exe");
             using var entry = archive.CreateEntry("windows-amd64/helm.exe").Open();
             entry.Write("placeholder"u8);
         }
@@ -158,8 +159,10 @@ public sealed class VerifiedToolsTests
         File.WriteAllText(name, "invalid");
         await using (var file = await cache.OpenAsync(package, TestContext.Current.CancellationToken))
             Assert.Equal("placeholder", File.ReadAllText(file.Name));
-        await Assert.ThrowsAsync<InvalidDataException>(() =>
-            cache.OpenAsync(package with { Entry = "missing" }, TestContext.Current.CancellationToken));
+        foreach (var entry in new[] { "missing", "windows-arm64/helm.exe" })
+            await Assert.ThrowsAsync<InvalidDataException>(() =>
+                cache.OpenAsync(package with { Entry = entry }, TestContext.Current.CancellationToken));
+        Assert.Equal("placeholder", File.ReadAllText(name));
         Assert.Equal(1, simulated.Calls);
     }
 

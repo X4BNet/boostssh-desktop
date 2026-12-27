@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 import time
+import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 TESTS = ROOT / "tests" / "BoostSSH.Tests"
@@ -29,6 +30,12 @@ def check_inventory():
         diff = {key: (expected.get(key), actual.get(key)) for key in set(expected) | set(actual)
                 if expected.get(key) != actual.get(key)}
         raise RuntimeError(f"Update localized screen fixtures for changed UI factories: {diff}")
+
+
+class LocaleInventoryTests(unittest.TestCase):
+    def test_screen_factories_have_reviewed_fixtures(self):
+        # Catch merge mismatches in the baseline job before the native builds complete.
+        check_inventory()
 
 
 def run():

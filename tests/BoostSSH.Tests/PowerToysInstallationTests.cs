@@ -79,6 +79,9 @@ public sealed class PowerToysInstallationTests
     [InlineData("other-extension")]
     [InlineData("desktop-package")]
     [InlineData("wrong-server")]
+    [InlineData("wrong-server-arguments")]
+    [InlineData("missing-provider-class")]
+    [InlineData("missing-identity")]
     [InlineData("multiple-servers")]
     [InlineData("missing-manifest")]
     [InlineData("oversize-manifest")]
@@ -97,6 +100,9 @@ public sealed class PowerToysInstallationTests
                     case "other-extension": Node("AppExtension").SetAttributeValue("Name", "another.extension"); break;
                     case "desktop-package": Node("CreateInstance").SetAttributeValue("ClassId", "911EA305-5741-4C9B-BC74-608992C84866"); break;
                     case "wrong-server": Node("ExeServer").SetAttributeValue("Executable", "Other.exe"); break;
+                    case "wrong-server-arguments": Node("ExeServer").SetAttributeValue("Arguments", "-Help"); break;
+                    case "missing-provider-class": Node("Class").Remove(); break;
+                    case "missing-identity": Node("Identity").Remove(); break;
                     case "multiple-servers": Node("ComServer").Add(new XElement(Node("ExeServer"))); break;
                 }
                 return doc;
