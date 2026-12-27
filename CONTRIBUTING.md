@@ -71,6 +71,7 @@ The [desktop workflow](.github/workflows/windows.yml) packages the tested artifa
 For official `X4BNet/boostssh-desktop` previews and supported version tags, Windows and Linux CI use the [`store-build` environment](docs/Store.md) secret `BOOSTSSH_GOOGLE_CLIENT_JSON`. The desktop client ID and client secret are recoverable from each launcher. Never supply user tokens, service accounts or recovery keys. Forks, pull requests and ordinary local builds omit the official client.
 
 - A push to `main` creates a `git-<full commit SHA>` prerelease unless the commit already has a version tag. Previews leave the latest stable release in place.
+- Each successful push to `main` also submits the dedicated Windows x64 MSIX to the [internal Store flight](docs/Store.md#automatic-internal-updates-from-main). Only members of the configured tester group receive the update after certification.
 - Push a version tag such as `v1.2.3` or `1.2.3` to release that commit. A suffix such as `-rc.1` creates a prerelease. Complete the checklist below before tagging.
 - Publishing a versioned release in GitHub also triggers the workflow. It fills in missing downloads and preserves the title, notes, existing files and publication state of a manually prepared release.
 

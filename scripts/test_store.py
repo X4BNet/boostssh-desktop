@@ -1,5 +1,8 @@
 import hashlib
+import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
@@ -19,10 +22,40 @@ class StoreTests(unittest.TestCase):
             self.assertEqual((tag, False), store.plan("release", "refs/tags/" + tag, ""))
         self.assertEqual(("v2.1-rc.3", False), store.plan("push", "refs/tags/v2.1-rc.3", ""))
         self.assertEqual(("1.2.3", False), store.plan("workflow_dispatch", "refs/tags/v5", "1.2.3"))
-        for event, ref in (("push", "refs/heads/main"), ("release", "refs/tags/git-" + "a"*40),
+        for event, ref in (("push", "refs/heads/dev"), ("release", "refs/tags/git-" + "a"*40),
                            ("pull_request", "refs/tags/v1.2.3"), ("workflow_dispatch", "refs/heads/main"),
                            ("push", "refs/tags/v1.2/test")):
             self.assertEqual(("", False), store.plan(event, ref, ""))
+
+    def test_main_versions_advance_above_1_0_0_and_skip_reserved_assembly_fields(self):
+        for number, expected in ((1, "1.0.1"), (55, "1.0.55"), (65534, "1.0.65534"),
+                                 (65535, "1.1.0"), (65536, "1.1.1"), (65535**2 - 1, "1.65534.65534")):
+            with self.subTest(number=number):
+                version, submit = store.plan("push", "refs/heads/main", "9.9.9", str(number))
+                self.assertFalse(submit)
+                self.assertEqual(expected, version)
+                self.assertEqual(expected + ".0", store.package_version(version))
+
+    def test_main_requires_a_representable_run_number(self):
+        for number in (None, "", "0", "-1", "01", "1.2", "1_2", "55\n", str(65535**2), "9" * 20):
+            with self.subTest(number=number), self.assertRaisesRegex(ValueError, "GITHUB_RUN_NUMBER"):
+                store.plan("push", "refs/heads/main", "", number)
+
+    def test_workflow_outputs_keep_internal_builds_separate_from_stable_submissions(self):
+        for event, ref, version, submit, internal in (
+                ("push", "refs/heads/main", "1.0.55", "false", "true"),
+                ("push", "refs/tags/v2", "v2", "true", "false"),
+                ("release", "refs/tags/v2", "v2", "false", "false"),
+                ("workflow_dispatch", "refs/heads/main", "1.2.3", "false", "false"),
+                ("pull_request", "refs/heads/main", "", "false", "false")):
+            with self.subTest(event=event, ref=ref):
+                output = self.root / "outputs"
+                output.write_text("", encoding="utf-8")
+                env = dict(os.environ, GITHUB_EVENT_NAME=event, GITHUB_REF=ref, STORE_VERSION="1.2.3",
+                           GITHUB_RUN_NUMBER="55", GITHUB_RUN_ATTEMPT="2", GITHUB_OUTPUT=str(output))
+                subprocess.run([sys.executable, "-B", store.__file__, "plan"], env=env, check=True)
+                self.assertCountEqual([f"version={version}", f"submit={submit}", f"internal={internal}"],
+                                      output.read_text(encoding="utf-8").splitlines())
 
     def test_version_reserves_revision_and_rejects_invalid_input(self):
         for tag in ("v0.5.0", "2.65536", "1.2.3.4"):

@@ -19,6 +19,7 @@ RID = "win-x64"
 RUNTIME = "10.0.16"
 IDENTITY_KEYS = ("STORE_IDENTITY_NAME", "STORE_PUBLISHER", "STORE_PUBLISHER_DISPLAY_NAME")
 TEST_NAME = "BoostSSH.Desktop.Test"
+VERSION_RADIX = 65535  # .NET assembly version fields must be below 65535.
 NAMESPACE = "http://schemas.microsoft.com/appx/manifest/"
 ET.register_namespace("", NAMESPACE + "foundation/windows10")
 ET.register_namespace("uap", NAMESPACE + "uap/windows10")
@@ -38,7 +39,17 @@ def package_version(version):
     return ".".join(map(str, numbers))
 
 
-def plan(event, ref, manual):
+def internal_push(event, ref):
+    return event == "push" and ref == "refs/heads/main"
+
+
+def plan(event, ref, manual, run_number=None):
+    if internal_push(event, ref):
+        # The run number survives retries. Keep revision zero for the Store.
+        if not re.fullmatch(r"[1-9][0-9]{0,9}", str(run_number)) or int(run_number) >= VERSION_RADIX**2:
+            raise ValueError(f"GITHUB_RUN_NUMBER must be between 1 and {VERSION_RADIX**2 - 1}")
+        minor, build = divmod(int(run_number), VERSION_RADIX)
+        return f"1.{minor}.{build}", False
     if event == "workflow_dispatch" and manual:
         package_version(manual)
         return manual, False
@@ -232,8 +243,9 @@ if __name__ == "__main__":
     pack.add_argument("--source-commit", help="Full Git revision when building a downloaded source ZIP")
     args = cli.parse_args()
     if args.task == "plan":
-        tag, submit = plan(os.environ["GITHUB_EVENT_NAME"], os.environ["GITHUB_REF"], os.getenv("STORE_VERSION"))
-        outputs(version=tag, submit=str(submit).lower())
+        event, ref = os.environ["GITHUB_EVENT_NAME"], os.environ["GITHUB_REF"]
+        version, submit = plan(event, ref, os.getenv("STORE_VERSION"), os.getenv("GITHUB_RUN_NUMBER"))
+        outputs(version=version, submit=str(submit).lower(), internal=str(internal_push(event, ref)).lower())
     else:
         production, sha, file = build(args.version, args.require_production, args.source_commit)
         if os.getenv("GITHUB_OUTPUT"):

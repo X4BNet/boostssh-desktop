@@ -22,9 +22,10 @@ permissions:
   contents: read
 
 concurrency:
-  # Keep each main push, serialize tag and release events, cancel stale PR runs.
-  group: desktop-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # Enter the queue before building. Otherwise a faster, newer MSIX can overtake
+  # an older build, which the Store would then refuse as a downgrade.
+  group: desktop-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  queue: max
 
 jobs:
   channel:
@@ -41,6 +42,7 @@ jobs:
     outputs:
       store-version: ${{ steps.store.outputs.version }}
       submit-update: ${{ steps.store.outputs.submit }}
+      internal: ${{ steps.store.outputs.internal }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -50,7 +52,7 @@ jobs:
           python-version: '3.13'
       - run: python -B -m unittest discover -s scripts
       - run: python -B contracts/check.py --pinned
-      - name: Select versioned Store builds
+      - name: Select Store package version and delivery channel
         id: store
         if: ${{ !github.event.deleted }}
         env:
@@ -258,6 +260,52 @@ jobs:
             store/Assets/Logo300.png
             artifacts/store-listing/*.png
           if-no-files-found: error
+
+  internal:
+    name: Deliver to BoostSSH Internal Testers
+    needs: [baseline, store]
+    if: >-
+      github.repository == 'X4BNet/boostssh-desktop' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      !github.event.deleted && needs.baseline.outputs.internal == 'true'
+    environment: microsoft-store-internal
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/submit_store.py
+            /scripts/store_flight.py
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: Microsoft-Store-x64
+          path: package
+      - name: Verify the production MSIX for this run
+        env:
+          PRODUCTION: ${{ needs.store.outputs.production }}
+          FILE_NAME: ${{ needs.store.outputs.filename }}
+          VERSION: ${{ needs.baseline.outputs.store-version }}
+          EXPECTED: ${{ needs.store.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$PRODUCTION" == true && "$VERSION" =~ ^1\.[0-9]+\.[0-9]+$ ]]
+          [[ "$FILE_NAME" == "BoostSSH-$VERSION.0-x64.msix" && "$EXPECTED" =~ ^[a-f0-9]{64}$ ]]
+          printf '%s  %s\n' "$EXPECTED" "package/$FILE_NAME" | sha256sum --check --strict
+          echo "MSIX_PATH=$GITHUB_WORKSPACE/package/$FILE_NAME" >> "$GITHUB_ENV"
+      - name: Submit only the internal package flight for automatic delivery after certification
+        env:
+          PRODUCT_ID: ${{ vars.STORE_PRODUCT_ID }}
+          TENANT: ${{ secrets.AZURE_AD_TENANT_ID }}
+          CLIENT: ${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }}
+          FLIGHT_NAME: BoostSSH Internal Testers
+          GROUP_ID: ${{ secrets.STORE_GROUP_ID }}
+        run: python3 -B scripts/store_flight.py
 
   submit:
     name: Submit stable Microsoft Store update
