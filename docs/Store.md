@@ -7,7 +7,7 @@ The free Windows x64 edition uses its own self-contained folder build. The launc
 Use **Actions → Desktop builds and tests → Run workflow** on `main`. Set `store_version` to the intended release version, for example `1.0.0`. This builds a candidate without submitting it or creating a Git tag. The [workflow](../.github/workflows/windows.yml) also builds the MSIX for versioned releases after the baseline tests, x64 test suites and combined 90% branch gate.
 
 - **Microsoft-Store-x64** contains an unsigned MSIX and its SHA-256 file. Only a package built with the Partner Center identity can be submitted. A filename ending in `-TEST.msix` indicates local validation identity. CI omits the Google client from those test packages.
-- **Store-listing** contains the [English listing](../store/listing/en-US.json), [review notes](../store/listing/certification.md), logo and four generated screenshots. Check them against the candidate before upload. No reviewer credentials belong in this repository.
+- **Store-listing** contains the [English listing](../store/listing/en-US.json), [review notes](../store/listing/certification.md), logo, four generated screenshots and `supported-languages.txt` read from the unpacked MSIX. Check them against the candidate before upload. No reviewer credentials belong in this repository.
 
 The [package manifest](../store/AppxManifest.xml) requests full trust for the desktop app, broker and worker processes. It keeps the signed-in user's privileges. On a Store update the WSL relay resolves the new installation version. Moving the package to another drive requires exporting the helper again. Store profiles are independent of the portable app. See [migration and recovery](Windows.md).
 
@@ -42,6 +42,12 @@ Testers sign in to Microsoft Store with the **personal Microsoft account** regis
 | store-build | Secret | `BOOSTSSH_GOOGLE_CLIENT_JSON` | Installed desktop client JSON for the BoostSSH project, shared by production MSIX builds and official Windows and Linux GitHub downloads, including previews |
 | microsoft-store | Variable | `STORE_PRODUCT_ID` | Microsoft Store Product ID |
 | microsoft-store | Secrets | `AZURE_AD_TENANT_ID`, `SELLER_ID`, `AZURE_AD_APPLICATION_CLIENT_ID` | Tenant ID, numeric Windows seller ID from **Legal info → Developer**, and the application (client) ID |
+
+## Languages on the product page
+
+Partner Center reads the languages supported by the app from the [MSIX manifest](../store/AppxManifest.xml). English (US) comes first and is the fallback for untranslated labels. The [Store description and screenshots](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/add-and-edit-store-listing-info) are maintained separately. Keep the English listing selected when uploading the package. If Partner Center adds incomplete listings for the other package languages, remove the incomplete listings from **Add/remove languages**. This preserves the package declarations.
+
+For each [active translation](../localization/active), check its written form in [the review index](../localization/review.json) against [Microsoft's supported codes](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/app-package-requirements#supported-languages). Update the manifest and the mapping test in [test_store.py](../scripts/test_store.py) together. Exclude draft-only languages. Filipino, Norwegian Bokmål and some Traditional Chinese locales have equivalent aliases. West Frisian remains embedded and is mentioned in the English listing because Microsoft has no matching package code.
 
 ## GitHub authentication for updates
 

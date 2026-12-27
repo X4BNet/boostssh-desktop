@@ -1,4 +1,5 @@
 import hashlib
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -84,6 +85,29 @@ class StoreTests(unittest.TestCase):
         self.assertEqual("1.2.3.0", identity.get("Version"))
         self.assertEqual(["runFullTrust"], [c.get("Name") for c in doc.find("{*}Capabilities")])
         self.assertEqual("Windows.FullTrustApplication", doc.find("{*}Applications/{*}Application").get("EntryPoint"))
+
+    def test_store_languages_cover_shipped_translations_only(self):
+        catalogs = {p.stem: json.loads(p.read_text(encoding="utf-8"))
+                    for p in (store.ROOT / "localization/active").glob("*.json")}
+        # The Store has one code for each of these equivalent catalogs.
+        aliases = {"tl": "fil", "no": "nb", "zh-hant-hk": "zh-hk", "zh-hant-mo": "zh-mo",
+                   "zh-hant-tw": "zh-tw"}
+        for alias, primary in aliases.items():
+            self.assertEqual(catalogs.pop(alias), catalogs[primary], alias)
+        # West Frisian ships in the app, but has no supported MSIX Store code.
+        self.assertTrue(catalogs.pop("fy"))
+        # Use the written forms in localization/review.json. In particular Microsoft's
+        # neutral pt and sr mean Portugal and Latin, respectively.
+        forms = {"az": "az-Latn", "bs": "bs-Latn", "gd": "gd-GB", "mn": "mn-Cyrl",
+                 "pa": "pa-IN", "pt": "pt-BR", "sr": "sr-Cyrl", "sr-latn": "sr-Latn",
+                 "zh": "zh-Hans", "zh-hant": "zh-Hant", "zh-hk": "zh-HK",
+                 "zh-mo": "zh-MO", "zh-tw": "zh-TW"}
+        expected = sorted(forms.get(tag, tag) for tag in catalogs)
+        listing = json.loads((store.ROOT / "store/listing/en-US.json").read_text(encoding="utf-8"))
+        self.assertIn("West Frisian", " ".join(listing["features"]))
+        for identity in ({}, dict(zip(store.IDENTITY_KEYS, ("Example.BoostSSH", "CN=Example", "Example")))):
+            store.manifest(self.manifest, "1.0", identity)
+            self.assertEqual([listing["language"], *expected], store.package_languages(self.manifest))
 
     def test_identity_is_all_or_nothing_and_xml_is_escaped(self):
         values = dict(zip(store.IDENTITY_KEYS, ("Example.BoostSSH", "CN=Example & Co", "Example & Co")))

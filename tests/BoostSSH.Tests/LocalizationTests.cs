@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Xml.Linq;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
@@ -25,6 +26,21 @@ public sealed class LocalizationTests
     public void CaptionsRespectRegionScriptAndFallback(string locale, string key, string expected)
     {
         Assert.Equal(expected, Strings.Get(key, CultureInfo.GetCultureInfo(locale)));
+    }
+
+    [Fact]
+    public void EveryAdvertisedTranslationResolvesInTheShippedAssembly()
+    {
+        var package = XDocument.Load(Path.Combine(AppContext.BaseDirectory, "StoreAppxManifest.xml")).Root!;
+        var ns = package.Name.Namespace;
+        var languages = package.Element(ns + "Resources")!.Elements(ns + "Resource")
+            .Select(element => element.Attribute("Language")!.Value).ToArray();
+        Assert.Equal("en-US", languages[0]);
+        foreach (var tag in languages.Skip(1))
+        {
+            var culture = CultureInfo.GetCultureInfo(tag);
+            Assert.True(Strings.Get("Settings", culture) != "Settings", $"English fallback for {tag}");
+        }
     }
 
     [Fact]

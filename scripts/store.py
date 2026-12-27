@@ -106,6 +106,10 @@ def sdk_tool():
     return max(tools, key=lambda p: tuple(map(int, p.parents[1].name.split("."))))
 
 
+def package_languages(path):
+    return [resource.attrib["Language"] for resource in ET.parse(path).findall("{*}Resources/{*}Resource")]
+
+
 def digest(file):
     with file.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
@@ -218,6 +222,13 @@ def build(version, require_production, archive_commit=None):
                     raise ValueError("MSIX round trip changed " + str(relative))
         if ET.parse(unpacked / manifest_file.name).find("{*}Identity").attrib != ET.parse(manifest_file).find("{*}Identity").attrib:
             raise ValueError("Unexpected packed identity")
+        languages = package_languages(unpacked / manifest_file.name)
+        if not languages or languages != package_languages(ROOT / "store/AppxManifest.xml"):
+            raise ValueError("MSIX changed the declared languages or their default")
+        listing = ROOT / "artifacts/store-listing"
+        listing.mkdir(exist_ok=True)
+        (listing / "supported-languages.txt").write_text("\n".join(languages) + "\n", encoding="ascii")
+        print(f"Verified {len(languages)} Store language tags, default {languages[0]}")
         # Output only the validated package and its digest. Never archive the work folder.
         shutil.copyfile(pkg, output / pkg.name)
         checksum = digest(pkg)

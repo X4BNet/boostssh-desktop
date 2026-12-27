@@ -258,6 +258,7 @@ jobs:
           path: |
             store/listing/
             store/Assets/Logo300.png
+            artifacts/store-listing/supported-languages.txt
             artifacts/store-listing/*.png
           if-no-files-found: error
 
