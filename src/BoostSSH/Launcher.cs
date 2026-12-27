@@ -499,6 +499,7 @@ internal sealed partial class Launcher : Window
         searchConnections.IsVisible = OperatingSystem.IsWindows();
         ToolTip.SetTip(searchConnections, "Publishes connection names, destinations, usernames and groups on this PC. Credentials stay in BoostSSH. Hidden while PIN-locked.");
         general.Children.Add(searchConnections);
+        PowerToysSettings(dialog, general, searchConnections);
         general.Children.Add(UiDivider());
 
         var backup = new StackPanel { Spacing = 8, Margin = new Thickness(0, 10, 0, 0) };

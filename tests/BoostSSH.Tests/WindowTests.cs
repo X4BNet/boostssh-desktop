@@ -634,6 +634,7 @@ public sealed class WindowTests
         Pump();
         Assert.True(Find<Button>(settings, "Logs").IsEnabled);
         Assert.True(Find<Button>(settings, "Security").IsEnabled);
+        Assert.Equal(OperatingSystem.IsWindows(), Find<Button>(settings, "InstallPowerToys").IsVisible);
         Find<CheckBox>(settings, "Tabs").IsChecked = true;
         Click(settings, "Cancel");
         Assert.Equal(defaults, d.App.Options);

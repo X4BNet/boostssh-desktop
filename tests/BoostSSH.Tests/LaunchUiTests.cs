@@ -88,4 +88,84 @@ public sealed class LaunchUiTests
         Assert.True(d.Store.Get<Preferences>("options")!.SearchConnections);
         Assert.DoesNotContain("SearchConnections", System.Text.Encoding.UTF8.GetString(d.Account.State.Export()));
     }
+
+    [AvaloniaTheory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public void SettingsOffersPowerToysSetupAndOnlySavesSearchAfterSave(bool included, bool dark)
+    {
+        var result = included ? PowerToysInstallResult.Included : PowerToysInstallResult.InstallerOpened;
+        using var d = new WindowTests.Desktop();
+        d.App.Configure(d.App.Options with { Dark = dark });
+        int installs = 0;
+        d.Main.InstallPowerToys = (_, _) => { installs++; return Task.FromResult(result); };
+        Click(d.Main, "Settings");
+        var settings = Assert.Single(d.Main.OwnedWindows);
+        settings.Width = 360;
+        Pump();
+        var button = Find<Button>(settings, "InstallPowerToys");
+        Assert.Contains(button, Assert.IsType<StackPanel>(Find<TabItem>(settings, "SettingsGeneral").Content).Children);
+        Assert.Equal(OperatingSystem.IsWindows(), button.IsEffectivelyVisible);
+        if (OperatingSystem.IsWindows())
+            Assert.InRange(button.Bounds.Right, 1, Assert.IsAssignableFrom<Control>(button.Parent).Bounds.Width);
+        Click(settings, "InstallPowerToys");
+        Assert.Equal(1, installs);
+        Assert.True(button.IsEnabled);
+        Assert.True(Find<CheckBox>(settings, "SearchConnections").IsChecked);
+        Assert.False(d.App.Options.SearchConnections);
+        var text = Find<TextBlock>(settings, "PowerToysInstallStatus").Text;
+        Assert.Contains(result == PowerToysInstallResult.Included ? "Included" : "Finish installation", text);
+        Click(settings, "SaveSettings");
+        Assert.True(d.App.Options.SearchConnections);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PowerToysCancellationAndErrorsPreserveSearchPreference(bool fail)
+    {
+        using var d = new WindowTests.Desktop();
+        d.Main.InstallPowerToys = (_, _) => fail
+            ? Task.FromException<PowerToysInstallResult>(new InvalidDataException("Choose the companion package."))
+            : Task.FromResult(PowerToysInstallResult.Cancelled);
+        Click(d.Main, "Settings");
+        var settings = Assert.Single(d.Main.OwnedWindows);
+        Click(settings, "InstallPowerToys");
+        Assert.True(Find<Button>(settings, "InstallPowerToys").IsEnabled);
+        Assert.False(Find<CheckBox>(settings, "SearchConnections").IsChecked);
+        var status = Find<TextBlock>(settings, "PowerToysInstallStatus");
+        if (fail)
+        {
+            Assert.True(status.IsVisible);
+            Assert.Contains("Choose the companion package", status.Text);
+            Assert.Contains("danger", status.Classes);
+        }
+        else Assert.False(status.IsVisible);
+        Click(settings, "Cancel");
+        Assert.False(d.App.Options.SearchConnections);
+    }
+
+    [AvaloniaFact]
+    public void ClosingSettingsCancelsPendingPowerToysSetupAndPreventsDuplicateRequests()
+    {
+        using var d = new WindowTests.Desktop();
+        var pending = new TaskCompletionSource<PowerToysInstallResult>();
+        CancellationToken token = default;
+        int requests = 0;
+        d.Main.InstallPowerToys = (_, cancellation) =>
+        { token = cancellation; requests++; return pending.Task; };
+        Click(d.Main, "Settings");
+        var settings = Assert.Single(d.Main.OwnedWindows);
+        Click(settings, "InstallPowerToys");
+        Assert.False(Find<Button>(settings, "InstallPowerToys").IsEnabled);
+        Click(settings, "InstallPowerToys");
+        Assert.Equal(1, requests);
+        settings.Close();
+        Assert.True(token.IsCancellationRequested);
+        pending.SetResult(PowerToysInstallResult.Included);
+        Pump();
+        Assert.False(d.App.Options.SearchConnections);
+    }
 }
