@@ -7,6 +7,30 @@ internal sealed record ChangeReview(JsonObject Request, string Summary, string N
 
 internal static class ClusterChanges
 {
+    // Android KubeDebugSetup order. Only identifiers supported by the pinned
+    // kubectl profile applier are sent to the engine.
+    internal static string DebugImage(int index) => index switch
+    {
+        0 => "nicolaka/netshoot:latest",
+        1 => "debian:trixie",
+        2 => "busybox:1.37.0",
+        _ => ""
+    };
+
+    internal static (string Id, string Help, bool Elevated) DebugProfile(int index, bool node) => index switch
+    {
+        0 => ("sysadmin", "Warning — runs privileged with all capabilities." +
+            (node ? " Shares host namespaces and mounts the host filesystem at /host." : ""), true),
+        1 => ("general", node
+            ? "Warning — shares host namespaces and mounts the host filesystem at /host."
+            : "Warning — grants process tracing capabilities.", true),
+        2 => ("netadmin", "Warning — grants network administration capabilities." +
+            (node ? " Shares host namespaces." : ""), true),
+        3 => ("baseline", "No added capabilities.", false),
+        4 => ("restricted", "Runs as a non-root user without added capabilities. Choose a compatible image.", false),
+        _ => throw new InvalidDataException("Select a debug profile.")
+    };
+
     // Admission controllers may add sidecars or init containers to the result.
     // Attach only to the named diagnostic container created by the shared engine.
     internal static PodContainer? DebugContainer(JsonObject request, JsonObject before, JsonObject result)

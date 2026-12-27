@@ -73,6 +73,8 @@ internal sealed partial class KubeWorkspaceWindow
 
         RemoteEntry Selected(bool file = false) => list.SelectedItem is RemoteEntry entry && (!file || !entry.Directory)
             ? entry : throw new InvalidDataException(file ? "Select a file." : "Select an entry.");
+        string Target(string remote) => $"{container.Namespace}/{container} · " +
+            new string(remote.TakeLast(256).Where(c => !char.IsControl(c)).ToArray());
         async Task<JsonNode?> Call(string action, string remote, CancellationToken token, string? destination = null, string? data = null)
         {
             await container.Check(client, token);
@@ -81,7 +83,19 @@ internal sealed partial class KubeWorkspaceWindow
             args["path"] = remote;
             if (destination != null) args["destination"] = destination;
             if (data != null) args["data"] = data;
-            return await client.Call("files", args, token);
+            var label = action switch
+            {
+                "write" => "Edit file", "mkdir" => "Create folder", "rename" => "Rename",
+                "rmdir" => "Delete folder", "delete" => "Delete file", _ => "Browse files"
+            };
+            using var operation = TrackSession(tool, label, Target(remote), active!.Cancel);
+            if (action is "read" or "list") return await client.Call("files", args, token);
+            await TrackOperation(operation, container, token, async () =>
+            {
+                await client.Call("files", args, token);
+                return "Complete";
+            });
+            return null;
         }
         async Task Load(string remote, CancellationToken token)
         {
@@ -93,7 +107,6 @@ internal sealed partial class KubeWorkspaceWindow
             directory = path.Text = remote;
             tool.Report($"{entries.Length:N0} entries");
         }
-        void Progress(long bytes) => tool.Report($"{bytes:N0} bytes transferred");
         void CloseEditor()
         {
             editing = original = originalText = "";
@@ -149,9 +162,12 @@ internal sealed partial class KubeWorkspaceWindow
             args["path"] = target;
             await using var local = await file.Read();
             await using var stream = client.Start("upload", args);
-            await Record("Upload", container.ToString(), "Started");
-            await ContainerTransfer.Send(stream, local, Progress, ct);
-            await Record("Upload", container.ToString(), "Complete");
+            using (var transfer = TrackSession(tool, "Upload", Target(target), active!.Cancel))
+                await TrackOperation(transfer, container, ct, async () =>
+                {
+                    await ContainerTransfer.Send(stream, local, transfer.Progress, ct);
+                    return "Complete";
+                });
             await Load(directory, ct);
             tool.Report("Upload complete");
         });
@@ -166,9 +182,12 @@ internal sealed partial class KubeWorkspaceWindow
             var args = container.Args();
             args["path"] = entry.Path;
             await using var stream = client.Start("download", args);
-            await Record("Download", container.ToString(), "Started");
-            await ContainerTransfer.Receive(stream, local, overwrite, Progress, ct);
-            await Record("Download", container.ToString(), "Complete");
+            using var transfer = TrackSession(tool, "Download", Target(entry.Path), active!.Cancel);
+            await TrackOperation(transfer, container, ct, async () =>
+            {
+                await ContainerTransfer.Receive(stream, local, overwrite, transfer.Progress, ct);
+                return "Complete";
+            });
             tool.Report("Download complete");
         });
         var create = OperationButton("New folder", async ct =>

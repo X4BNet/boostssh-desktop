@@ -55,8 +55,12 @@ internal sealed partial class KubeWorkspaceWindow : Window
         var console = Action("kubectl…", KubectlConsole);
         console.VerticalAlignment = VerticalAlignment.Bottom;
         Identify(console, "Kubectl", "Local kubectl console");
-        Grid.SetColumn(console, 2);
-        header.Children.Add(console);
+        var sessions = Action("Sessions…", ShowSessions);
+        Identify(sessions, "Sessions", "Active sessions and file transfers");
+        var actions = Horizontal(sessions, console);
+        actions.VerticalAlignment = VerticalAlignment.Bottom;
+        Grid.SetColumn(actions, 2);
+        header.Children.Add(actions);
         Identify(scope, "Scope", "Namespace");
         scope.ItemsSource = new[] { AllNamespaces, profile.Namespace };
         scope.SelectedIndex = 1;
@@ -112,6 +116,7 @@ internal sealed partial class KubeWorkspaceWindow : Window
         }
         var tool = new PodTool(this, "Port forward · " + state.Name);
         tool.Display(new TextBlock { Text = $"127.0.0.1:{state.Port} · Close to stop forwarding." });
+        using var active = TrackSession(tool, "Port forward", $"{state.Namespace}/{state.Name} · 127.0.0.1:{state.Port}", tool.Close);
         await using var forward = client.Resume(state.Id);
         while (!(await forward.Next(tool.Stop)).Complete) { }
         tool.Report("Forward ended");
@@ -225,6 +230,7 @@ internal sealed partial class KubeWorkspaceWindow : Window
             ["action"] = action, ["target"] = target, ["outcome"] = outcome });
         while (events.Count > 150) events.RemoveAt(events.Count - 1);
         await SavePreferences();
+        SessionsChanged?.Invoke();
     }
 
     private async Task Navigate(int index)

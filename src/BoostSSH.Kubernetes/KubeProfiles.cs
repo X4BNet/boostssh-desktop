@@ -44,6 +44,7 @@ internal sealed class QueryProgress(Action<string> report)
 
 internal partial interface IKubeProfiles
 {
+    bool SupportsRoutedQueries => false;
     KubeGroupView[] Groups() => [];
     KubeProfileView[] List();
     KubeProfileView Import(byte[] data);
@@ -61,6 +62,8 @@ internal sealed partial class KubeProfiles : IKubeProfiles
 {
     private readonly LocalProfiles store;
     private readonly RunQuery execute;
+    internal RunQuery? RoutedQuery { get; set; }
+    public bool SupportsRoutedQueries => RoutedQuery != null;
     private LocalProfile? draft;
     internal IKubeGroups? SharedGroups { get; set; }
 
@@ -160,14 +163,14 @@ internal sealed partial class KubeProfiles : IKubeProfiles
     public async Task<string> RunAsync(KubeEdit edit, Query query, QueryProgress progress, CancellationToken token)
     {
         var profile = Resolve(edit, store.Load());
-        if (profile.SshConnectionId != null)
-            throw new InvalidDataException("Open the workspace to use an SSH route.");
+        var run = profile.SshConnectionId == null ? execute :
+            RoutedQuery ?? throw new InvalidDataException("Open the workspace to use an SSH route.");
         if (query.Namespace != profile.Namespace) throw new InvalidDataException("Review the selected namespace.");
         _ = query.Arguments(); // Validate the allowlisted action before any network or process work.
         token.ThrowIfCancellationRequested();
         if (execute == ClusterActions.RunAsync) InstalledTools.RequireKubectl();
         profile = await ResolveCredentialsAsync(profile, token);
-        string output = await execute(store.Folder, profile, query, progress, token);
+        string output = await run(store.Folder, profile, query, progress, token);
         token.ThrowIfCancellationRequested();
         // A tool or server can echo authentication material in its output.
         var context = profile.Selected;

@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 
 namespace BoostSSH.Kubernetes;
 
-internal sealed record KubeRoute(string Id, string Name)
+internal sealed record KubeRoute(string Id, string Name, bool Available = true)
 {
     public override string ToString() => Name;
 }
@@ -22,6 +22,8 @@ internal sealed record WorkspaceFrame(string Event, JsonNode? Result = null, byt
 
 internal partial interface IKubeProfiles
 {
+    bool SupportsBash => false;
+    IWorkspaceTerminal OpenBash(Func<string, CancellationToken, Task<string>> query) => throw new NotSupportedException();
     KubeRoute[] Routes() => [];
     Task<Guid> ConnectAsync(KubeEdit edit, CancellationToken token) => throw new NotSupportedException();
     Task<WorkspaceFrame> ExchangeAsync(WorkspaceMessage message, CancellationToken token) => throw new NotSupportedException();
@@ -61,6 +63,8 @@ internal sealed partial class KubeProfiles
 // Never expose the process handle or engine bootstrap messages to the window.
 internal sealed class WorkspaceClient(IKubeProfiles profiles, Guid session) : IAsyncDisposable
 {
+    internal bool SupportsBash => profiles.SupportsBash;
+    internal IWorkspaceTerminal OpenBash(Func<string, CancellationToken, Task<string>> query) => profiles.OpenBash(query);
     internal WorkspaceStream Resume(Guid stream) =>
         new(profiles, new(session, stream, "next", new()), true);
     private string revision = "";
@@ -101,11 +105,18 @@ internal sealed class WorkspaceClient(IKubeProfiles profiles, Guid session) : IA
     }
 }
 
-internal sealed class WorkspaceStream(IKubeProfiles profiles, WorkspaceMessage request, bool resumed = false) : IAsyncDisposable
+internal interface IWorkspaceTerminal : IAsyncDisposable
+{
+    Task<WorkspaceFrame> Next(CancellationToken token);
+    Task Write(byte[] data, CancellationToken token);
+    Task Resize(int columns, int rows, CancellationToken token);
+}
+
+internal sealed class WorkspaceStream(IKubeProfiles profiles, WorkspaceMessage request, bool resumed = false) : IWorkspaceTerminal
 {
     private bool started = resumed, done;
     private WorkspaceMessage Control(string op) => new(request.Session, request.Request, op, new());
-    internal async Task<WorkspaceFrame> Next(CancellationToken token)
+    public async Task<WorkspaceFrame> Next(CancellationToken token)
     {
         if (done) throw new InvalidOperationException("This session has ended.");
         token.ThrowIfCancellationRequested();
@@ -118,13 +129,13 @@ internal sealed class WorkspaceStream(IKubeProfiles profiles, WorkspaceMessage r
         return frame.Checked();
     }
 
-    internal async Task Write(byte[] data, CancellationToken token)
+    public async Task Write(byte[] data, CancellationToken token)
     {
         foreach (var chunk in data.Chunk(64 * 1024))
             (await profiles.ExchangeAsync(Control("write") with { Data = chunk }, token)).Checked();
     }
 
-    internal async Task Resize(int columns, int rows, CancellationToken token) =>
+    public async Task Resize(int columns, int rows, CancellationToken token) =>
         (await profiles.ExchangeAsync(Control("resize") with { Columns = columns, Rows = rows }, token)).Checked();
 
     internal async Task Finish(CancellationToken token) =>

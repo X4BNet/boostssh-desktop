@@ -228,10 +228,13 @@ internal static class ClusterActions
     internal static async Task<string> RunCore(string root, LocalProfile profile, Query query, IProgress<string> progress,
                                               CancellationToken token,
                                               Func<bool, FileStream> open,
-                                              Func<ProcessStartInfo, CancellationToken, Task<string>> execute)
+                                              Func<ProcessStartInfo, CancellationToken, Task<string>> execute,
+                                              int? tunnelPort = null)
     {
         string[] args = query.Arguments();
         token.ThrowIfCancellationRequested();
+        if ((profile.SshConnectionId != null) != tunnelPort.HasValue)
+            throw new InvalidDataException("The selected SSH route is unavailable.");
         var context = profile.Selected;
         progress.Report("Checking kubectl on PATH…");
         using var kubectl = open(false);
@@ -251,14 +254,18 @@ internal static class ClusterActions
                 {
                     optional = "Unavailable (optional)";
                 }
-                return await VersionProbe.InformationAsync(context, profile.Pin, token, version, optional);
+                var transport = tunnelPort.HasValue ? "HTTPS over SSH" : "HTTPS";
+                return $"Transport: {transport}\n" + await VersionProbe.InformationCore(context, profile.Pin, token,
+                    (selected, stop) => VersionProbe.ProbeAsync(selected, stop, tunnelPort), version, optional);
             }
             if (context.Token == null && context.Certificate == null)
                 throw new ToolUnavailableException("This context has no credentials. Choose a context with a token or client certificate.");
             using var helm = query.IsHelm ? open(true) : null;
             if (helm != null) version = await InstalledTools.VersionAsync(helm, true, run, execute, token);
             token.ThrowIfCancellationRequested();
-            run.Write(context, query.Namespace);
+            await using var proxy = tunnelPort.HasValue
+                ? new KubectlRoute(new Uri(context.Server), $"127.0.0.1:{tunnelPort.Value}", token) : null;
+            run.Write(context, query.Namespace, proxy?.Url);
             progress.Report($"Querying {context.Name} with {(query.IsHelm ? "Helm" : "kubectl")} {version}…");
             return await execute(StartInfo(VerifiedExecutable.LaunchPath(helm ?? kubectl), run, args), token);
         }

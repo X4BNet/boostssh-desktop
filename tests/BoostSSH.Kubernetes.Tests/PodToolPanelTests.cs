@@ -29,6 +29,11 @@ public sealed partial class PodToolPanelTests
             """)!.AsObject();
         internal JsonObject Target => new() { ["resource"] = "pods", ["name"] = "server", ["namespace"] = "demo", ["uid"] = "p-a" };
         internal Func<WorkspaceMessage, WorkspaceFrame?>? Reply;
+        internal Func<WorkspaceMessage, CancellationToken, Task<WorkspaceFrame>?>? DelayReply;
+        internal Func<Func<string, CancellationToken, Task<string>>, IWorkspaceTerminal>? Bash;
+        public bool SupportsBash => Bash != null;
+        public IWorkspaceTerminal OpenBash(Func<string, CancellationToken, Task<string>> query) =>
+            Bash?.Invoke(query) ?? throw new NotSupportedException();
         internal JsonObject Saved = new();
 
         internal Host(Files? storage = null, LiveClusterStream[]? resumed = null, JsonObject? preferences = null)
@@ -56,6 +61,7 @@ public sealed partial class PodToolPanelTests
         {
             token.ThrowIfCancellationRequested();
             Traffic.Add(message);
+            if (DelayReply?.Invoke(message, token) is { } delayed) return delayed;
             if (Reply?.Invoke(message) is { } reply) return Task.FromResult(reply);
             switch (message.Operation)
             {

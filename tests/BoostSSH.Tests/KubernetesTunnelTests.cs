@@ -74,12 +74,13 @@ public sealed class KubernetesTunnelTests
         internal bool UnexpectedPrompt;
         internal readonly List<string> HostPrompts = [];
 
-        internal Session(TestEndpoint server, bool jump, bool key, string? changed, string? engine)
+        internal Session(TestEndpoint server, bool jump, bool key, string? changed, string? engine,
+            RunQuery? direct = null)
         {
             broker = new(directory.Store)
             {
                 Confirm = prompt => { HostPrompts.Add(prompt); return false; },
-                OpenKubernetes = () => new KubeProfiles(directory.Folder),
+                OpenKubernetes = () => new KubeProfiles(directory.Folder, direct),
                 // Isolate tests from a developer's PATH. This fixture exercises
                 // the real libssh connection and the actual packaged Go host.
                 CheckWorkspaceClient = (_, _) => Task.CompletedTask,
@@ -171,6 +172,95 @@ public sealed class KubernetesTunnelTests
             Assert.False(session.UnexpectedPrompt);
             Assert.Empty(session.HostPrompts);
         }
+        await peer.Expect("closed", token);
+    }
+
+    // The test assembly runs serially. Only the current test process uses
+    // this PATH, after starting the Python peer and before restoring it.
+    private sealed class QueryTools : IDisposable
+    {
+        private readonly string? original = Environment.GetEnvironmentVariable("PATH");
+        private readonly DirectoryInfo bin = Directory.CreateTempSubdirectory("boostssh-query-");
+
+        internal QueryTools()
+        {
+            var fixture = Path.Combine(AppContext.BaseDirectory, "EngineFixture");
+            if (OperatingSystem.IsLinux())
+                File.CreateSymbolicLink(Path.Combine(bin.FullName, "kubectl"), fixture);
+            else
+            {
+                File.Copy(fixture + ".exe", Path.Combine(bin.FullName, "kubectl.exe"));
+                foreach (var suffix in new[] { ".dll", ".deps.json", ".runtimeconfig.json" })
+                    File.Copy(fixture + suffix, Path.Combine(bin.FullName, "EngineFixture" + suffix));
+            }
+            Environment.SetEnvironmentVariable("PATH", bin.FullName, EnvironmentVariableTarget.Process);
+        }
+
+        public void Dispose()
+        {
+            Environment.SetEnvironmentVariable("PATH", original, EnvironmentVariableTarget.Process);
+            bin.Delete(true);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task QuickQueryAndConnectionInfoUseOnlyTheSavedRoute(bool pods)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(45));
+        var token = deadline.Token;
+        using var peer = await Peer.Start(pods, pods, token);
+        using var session = new Session(peer.Endpoint, pods, pods, null, null);
+        using var tools = new QueryTools();
+        var query = new Query(pods ? Operation.Pods : Operation.ConnectionInfo, "dev");
+        var result = await session.Client.RunAsync(session.Edit, query, new(_ => { }), token);
+        Assert.DoesNotContain("synthetic-api-token", result);
+        Assert.False(session.UnexpectedPrompt);
+        Assert.Empty(session.HostPrompts);
+        if (pods)
+        {
+            Assert.Equal("via-ssh [redacted]", result.Trim());
+            await peer.Expect("gateway-user authenticated", token);
+        }
+        else
+        {
+            Assert.Contains("Transport: HTTPS over SSH", result);
+            Assert.Contains("Connected (version endpoint)", result);
+            Assert.Contains("Server version: v1.37.4", result);
+        }
+        await peer.Expect("target-user authenticated", token);
+        await peer.Expect(pods ? "/api/v1/namespaces/dev/pods" : "/version", token);
+        await peer.Expect("closed", token);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MissingRouteOrChangedHostCannotFallBackToDirectQueries(bool pods)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(25));
+        var token = deadline.Token;
+        using var peer = await Peer.Start(false, false, token);
+        int direct = 0;
+        using var session = new Session(peer.Endpoint, false, false, "target", null, (_, _, _, _, _) =>
+        {
+            direct++;
+            return Task.FromResult("unexpected direct query");
+        });
+        var query = new Query(pods ? Operation.Pods : Operation.ConnectionInfo, "dev");
+        var missing = session.Edit with { SshConnectionId = NewId() };
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            session.Client.RunAsync(missing, query, new(_ => { }), token));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            session.Client.RunAsync(session.Edit, query, new(_ => { }), token));
+        Assert.DoesNotContain("target-test", error.Message);
+        Assert.DoesNotContain("synthetic-api-token", error.Message);
+        Assert.Equal(0, direct);
+        Assert.Empty(session.HostPrompts);
+        Assert.False(session.UnexpectedPrompt);
         await peer.Expect("closed", token);
     }
 

@@ -150,28 +150,17 @@ internal sealed partial class KubeWorkspaceWindow
 
     private async Task Related(JsonObject target, JsonObject resource, CancellationToken token)
     {
-        var related = await client.Call("relations", target, token);
-        var panel = new StackPanel { Spacing = 8 };
-        if (catalog.Length == 0) catalog = WorkspaceResources.Discover(await client.Call("discover", new(), token));
-        foreach (var owner in resource["metadata"]?["ownerReferences"].Items() ?? [])
-        {
-            string api = owner.Str("apiVersion");
-            var type = catalog.FirstOrDefault(k => k.Kind == owner.Str("kind") && api ==
-                (k.Group.Length == 0 ? k.Version : k.Group + "/" + k.Version));
-            if (type == null) continue;
-            var parent = type.Request(target.Str("namespace"));
-            parent["name"] = owner.Str("name");
-            parent["uid"] = owner.Str("uid");
-            panel.Children.Add(Action("Owner · " + TargetName(parent), () => Inspect(parent, lifetime.Token)));
-        }
-        foreach (var row in related.Items().OfType<JsonObject>())
-            panel.Children.Add(Action(TargetName(row), () => Inspect(row.Copy(), lifetime.Token)));
-        if (panel.Children.Count == 0)
-            panel.Children.Add(new TextBlock { Text = "No visible owner or dependent resources." });
-        if (related?["warnings"].Items().Any() == true)
-            panel.Children.Add(new TextBlock { Text = "Some resource types were unavailable." });
-        new Window { Title = "Related resources · " + target.Str("name"), Width = 590, Height = 420,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Content = new ScrollViewer { Content = panel, Padding = new Thickness(14) } }.Show(this);
+        var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var ownership = new OwnershipTree(this, stop.Token);
+        var hint = new TextBlock { Text = "Expand a branch to follow owners and dependents. Select a resource name to open its details.",
+            Margin = new Thickness(0, 0, 0, 8), TextWrapping = TextWrapping.Wrap };
+        DockPanel.SetDock(hint, Dock.Top);
+        var dialog = new Window { Title = "Related resources · " + target.Str("name"), Width = 680, Height = 500,
+            MinWidth = 450, MinHeight = 280, WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Content = new DockPanel { Margin = new Thickness(14), Children = { hint, ownership.View } } };
+        dialog.Closed += (_, _) => { stop.Cancel(); stop.Dispose(); };
+        var load = ownership.Start(target.Copy(), resource);
+        dialog.Show(this);
+        await load;
     }
 }

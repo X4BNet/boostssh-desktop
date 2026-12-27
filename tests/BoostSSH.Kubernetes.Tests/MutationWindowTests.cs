@@ -20,7 +20,7 @@ public sealed class MutationWindowTests
         internal Window? Details;
         internal JsonObject Settings = new();
         internal bool Conflict, Denied, Unavailable, BrokenWrite, RejectPreview, Replace, BlockPersistence;
-        internal bool Empty, Paged, Stalled;
+        internal bool Empty, Paged, Stalled, DenyAttach;
         internal Window Dialog => Assert.Single(Main.OwnedWindows, w => w != Details);
         internal string State => Find<TextBlock>(Main, "Workspace.State").Text!;
         internal IEnumerable<WorkspaceMessage> Writes => Calls.Where(m => m.Operation is "operation" or "delete" or "apply" or "edit" or "debug"
@@ -126,7 +126,8 @@ public sealed class MutationWindowTests
                 "validate" => new JsonArray(item),
                 "delete" when Unavailable => new JsonObject { ["dryRunUnavailable"] = true },
                 "delete" => new JsonObject { ["result"] = "Deletion check passed" },
-                "access" => new JsonObject { ["status"] = new JsonObject { ["allowed"] = !Denied } },
+                "access" => new JsonObject { ["status"] = new JsonObject
+                    { ["allowed"] = !Denied && !(DenyAttach && args.Str("subresource") == "attach") } },
                 "debug" => DebugPod(),
                 _ => new JsonObject()
             };
@@ -221,6 +222,84 @@ public sealed class MutationWindowTests
         Assert.Single(s.Writes);
         Assert.Contains("Unconfirmed", s.Settings["history"]![0].Str("outcome"));
         Assert.DoesNotContain("private diagnostic", s.Settings.ToJsonString());
+    }
+
+    [AvaloniaFact]
+    public async Task OutlineNavigatesAcrossDocumentsWithoutModifyingOrSubmittingDrafts()
+    {
+        using var s = new Scenario();
+        Click(s.Main, "Apply YAML…");
+        var editor = s.Dialog;
+        var source = Find<TextBox>(editor, "Kube.Manifest");
+        const string yaml = """
+            apiVersion: v1
+            kind: Secret
+            metadata:
+              name: first
+            stringData:
+              hidden: private-value
+            --- # second resource
+            apiVersion: v1
+            kind: ConfigMap
+            metadata: {name: second}
+            data:
+              content: |
+                ---
+                inline text
+            """;
+        source.Text = yaml;
+        Click(editor, "Outline");
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        while (!editor.GetVisualDescendants().OfType<ComboBox>().Any(c => c.IsEffectivelyVisible))
+            await Task.Delay(10, timeout.Token);
+        var picker = Find<ComboBox>(editor, "Kube.ManifestOutline");
+        var entries = picker.Items.Cast<ManifestPosition>().ToList();
+        Assert.Equal(6, entries.Count);
+        Assert.DoesNotContain(entries, x => x.Label.Contains("private-value"));
+        Assert.Contains("Secret/first", entries[0].Label);
+        Assert.Contains("ConfigMap/second", entries[3].Label);
+        picker.SelectedIndex = 5;
+        Click(editor, "Go to");
+        Assert.Equal(yaml.LastIndexOf("data:", StringComparison.Ordinal), source.CaretIndex);
+        picker.SelectedIndex = 0;
+        Click(editor, "Go to");
+        Assert.Equal(0, source.CaretIndex);
+        Assert.Equal(yaml, source.Text);
+        source.Text = "kind: Pod";
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(picker.IsEffectivelyVisible);
+        Assert.Empty(picker.Items);
+        Click(editor, "Cancel");
+        Assert.DoesNotContain(s.Calls, m => m.Operation is "validate" or "format" or "apply" or "edit");
+    }
+
+    [AvaloniaFact]
+    public async Task AnInvalidOutlineNeverEchoesTheDraftOrRequiresAClusterRequest()
+    {
+        using var s = new Scenario();
+        Click(s.Main, "Apply YAML…");
+        var editor = s.Dialog;
+        var field = Find<TextBox>(editor, "Kube.Manifest");
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        async Task CheckStatus(string fragment)
+        {
+            Click(editor, "Outline");
+            while (!editor.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text?.Contains(fragment) == true))
+                await Task.Delay(10, timeout.Token);
+        }
+        await CheckStatus("Enter a manifest");
+        field.Text = "data: [private-value";
+        await CheckStatus("Check the YAML syntax");
+        Assert.Equal("data: [private-value", field.Text);
+        Assert.DoesNotContain(editor.GetVisualDescendants().OfType<TextBlock>(), t => t.Text?.Contains("private-value") == true);
+        field.Text = "kind: Pod";
+        await CheckStatus("Select a document or section");
+        Click(editor, "Close outline");
+        Assert.False(Find<ComboBox>(editor, "Kube.ManifestOutline").IsEffectivelyVisible);
+        Click(editor, "Cancel");
+        Assert.DoesNotContain(s.Calls, m => m.Operation is "validate" or "format" or "apply" or "edit");
     }
 
     [AvaloniaFact]
@@ -420,6 +499,89 @@ public sealed class MutationWindowTests
     }
 
     [AvaloniaFact]
+    public void DebugDefaultsMatchAndroidAndPrivilegedReviewCanBeDeclinedWithoutSendingRequests()
+    {
+        using var s = new Scenario("Pod");
+        var details = s.Inspect();
+        Click(details, "Debug…");
+        var picker = Find<ComboBox>(s.Dialog, "Kube.DebugPreset");
+        var image = Find<TextBox>(s.Dialog, "Kube.DebugImage");
+        Assert.Equal("nicolaka/netshoot:latest", image.Text);
+        var mode = Find<ComboBox>(s.Dialog, "Kube.DebugProfile");
+        Assert.Equal(0, mode.SelectedIndex);
+        Assert.Equal(5, mode.ItemCount);
+        picker.SelectedIndex = 1;
+        Assert.Equal("debian:trixie", image.Text);
+        picker.SelectedIndex = 2;
+        Assert.Equal("busybox:1.37.0", image.Text);
+        picker.SelectedIndex = 3;
+        Assert.Equal("", image.Text);
+        image.Text = "local/approved:stable";
+        Click(s.Dialog, "Review");
+        Assert.Contains("elevated", s.Dialog.Title);
+        var message = string.Join(" ", s.Dialog.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text));
+        Assert.Contains("local/approved:stable", message);
+        Assert.Contains("privileged with all capabilities", message);
+        Click(s.Dialog, "Cancel");
+        Assert.Empty(s.Writes);
+        Assert.DoesNotContain(s.Calls, m => m.Operation == "access");
+    }
+
+    [AvaloniaFact]
+    public void DebugCreationAndAttachRequirePermissionForTheExactNamespaceAndSubresource()
+    {
+        using var s = new Scenario("Pod") { DenyAttach = true };
+        var details = s.Inspect();
+        Click(details, "Debug…");
+        Find<ComboBox>(s.Dialog, "Kube.DebugProfile").SelectedIndex = 2;
+        Click(s.Dialog, "Review");
+        Click(s.Dialog, "Start with elevated access");
+        Assert.Empty(s.Writes);
+        var permissions = s.Calls.Where(m => m.Operation == "access").Select(m => m.Args).ToArray();
+        Assert.Equal(2, permissions.Length);
+        Assert.Equal("update", permissions[0].Str("action"));
+        Assert.Equal("ephemeralcontainers", permissions[0].Str("subresource"));
+        Assert.Equal("create", permissions[1].Str("action"));
+        Assert.Equal("attach", permissions[1].Str("subresource"));
+        Assert.All(permissions, p =>
+        {
+            Assert.Equal("web", p.Str("name"));
+            Assert.Equal("pods", p.Str("resource"));
+            Assert.Equal("testing", p.Str("namespace"));
+        });
+        Assert.Single(details.OwnedWindows).Close();
+        s.DenyAttach = false;
+        Click(details, "Debug…");
+        Find<ComboBox>(s.Dialog, "Kube.DebugProfile").SelectedIndex = 4;
+        Click(s.Dialog, "Review");
+        Click(s.Dialog, "Start");
+        Click(s.Dialog, "Cancel");
+        Assert.Equal("restricted", Assert.Single(s.Writes).Args.Str("profile"));
+    }
+
+    [AvaloniaFact]
+    public void NodeDebugUsesTheRequestedNamespaceAndNeverFallsBackAfterDenial()
+    {
+        using var s = new Scenario("Node") { Denied = true };
+        var details = s.Inspect();
+        Click(details, "Debug…");
+        Assert.Equal("busybox:1.37.0", Find<TextBox>(s.Dialog, "Kube.DebugImage").Text);
+        Assert.Equal(1, Find<ComboBox>(s.Dialog, "Kube.DebugProfile").SelectedIndex);
+        Find<TextBox>(s.Dialog, "Kube.DebugNamespace").Text = "other";
+        Click(s.Dialog, "Review");
+        Assert.Contains(s.Dialog.GetVisualDescendants().OfType<TextBlock>(), t => t.Text?.Contains("/host") == true);
+        Click(s.Dialog, "Start with elevated access");
+        var review = Assert.Single(s.Calls, m => m.Operation == "access");
+        Assert.Equal("other", review.Args.Str("namespace"));
+        Assert.Equal("create", review.Args.Str("action"));
+        Assert.Equal("pods", review.Args.Str("resource"));
+        Assert.Empty(review.Args.Str("name"));
+        Assert.Empty(review.Args.Str("subresource"));
+        Assert.Empty(s.Writes);
+        Assert.Single(details.OwnedWindows).Close();
+    }
+
+    [AvaloniaFact]
     public void PodDeletionAndDebugRequireExplicitApprovalAndPermission()
     {
         using var s = new Scenario("Pod");
@@ -438,7 +600,8 @@ public sealed class MutationWindowTests
         Assert.True(Assert.Single(s.Writes).Args["forceDelete"]!.GetValue<bool>());
         Click(details, "Debug…");
         s.Dialog.GetVisualDescendants().OfType<TextBox>().First(t => AutomationProperties.GetName(t) == "Debug image").Text = "local/debug";
-        Click(s.Dialog, "Start");
+        Click(s.Dialog, "Review");
+        Click(s.Dialog, "Start with elevated access");
         Click(s.Dialog, "Cancel");
         Assert.Equal("debug", s.Writes.Last().Operation);
         Assert.Equal("web", s.Writes.Last().Args.Str("container"));
@@ -453,12 +616,14 @@ public sealed class MutationWindowTests
         Click(details, "Debug…");
         Click(s.Dialog, "Cancel");
         Click(details, "Debug…");
-        Click(s.Dialog, "Start");
+        Find<ComboBox>(s.Dialog, "Kube.DebugPreset").SelectedIndex = 3;
+        Click(s.Dialog, "Review");
         Assert.Single(details.OwnedWindows).Close();
         Assert.Empty(s.Writes);
         Click(details, "Debug…");
-        s.Dialog.GetVisualDescendants().OfType<TextBox>().First().Text = "local/debug";
-        Click(s.Dialog, "Start");
+        Find<TextBox>(s.Dialog, "Kube.DebugImage").Text = "local/debug";
+        Click(s.Dialog, "Review");
+        Click(s.Dialog, "Start with elevated access");
         s.Replace = true;
         Click(s.Dialog, "Confirm");
         Assert.Contains("debug container changed", s.State);
@@ -479,8 +644,9 @@ public sealed class MutationWindowTests
         Click(details, "Clean up debug pods…");
         Assert.Contains("No temporary", s.State);
         Click(details, "Debug…");
-        s.Dialog.GetVisualDescendants().OfType<TextBox>().First().Text = "local/debug";
-        Click(s.Dialog, "Start");
+        Find<TextBox>(s.Dialog, "Kube.DebugImage").Text = "local/debug";
+        Click(s.Dialog, "Review");
+        Click(s.Dialog, "Start with elevated access");
         Click(s.Dialog, "Cancel");
         Assert.Single(s.Settings["debugPods"].Items());
         s.Replace = true;

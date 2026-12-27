@@ -140,7 +140,8 @@ internal sealed partial class KubeWorkspaceWindow
             terminal.ResizeRequested -= Resize;
             engine.Dispose();
         };
-        tool.Display(terminal);
+        if (client.SupportsBash) tool.Display(terminal, PodTool.Row(tool.Button("Open local Bash…", () => OpenBash(ns))));
+        else tool.Display(terminal);
         tool.Report($"{profile.Context} · {ns} · Tab to complete · Ctrl+C to cancel");
         Display("Local kubectl console · selected cluster only\r\n" +
             "Try get pods, describe pod NAME, logs NAME, or help. Local shell commands are disabled.\r\n");

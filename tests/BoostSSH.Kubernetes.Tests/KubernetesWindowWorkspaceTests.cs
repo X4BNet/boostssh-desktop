@@ -25,6 +25,8 @@ public sealed class KubernetesWindowWorkspaceTests
         internal readonly List<KubeEdit> Attempts = [];
         internal readonly List<WorkspaceMessage> Calls = [];
         internal QueryProgress? Progress;
+        public bool SupportsRoutedQueries { get; init; }
+        internal KubeEdit? QueryProfile;
 
         private static KubeProfileView Profile(string name) => new(Guid.NewGuid(), name,
             [new("Dev", "development", "https://dev.example.invalid"),
@@ -58,6 +60,7 @@ public sealed class KubernetesWindowWorkspaceTests
         public Task<string> RunAsync(KubeEdit edit, Query query, QueryProgress progress, CancellationToken token)
         {
             Progress = progress;
+            QueryProfile = edit;
             return Task.FromResult("fixture output");
         }
     }
@@ -99,6 +102,26 @@ public sealed class KubernetesWindowWorkspaceTests
             Editor.Close();
             Pump();
         }
+    }
+
+    [AvaloniaFact]
+    public void QuickQueriesAndInfoPreserveTheSelectedSshRoute()
+    {
+        var profiles = new Profiles { SupportsRoutedQueries = true };
+        using var f = new Fixture(profiles, profiles.Second.Id);
+        Assert.True(f.Find<Button>("Run").IsEnabled);
+        Assert.True(f.Find<Button>("Info").IsEnabled);
+        f.Click("Run");
+        Assert.Equal("jump", profiles.QueryProfile?.SshConnectionId);
+        f.Find<ComboBox>("Route").SelectedIndex = 2;
+        f.Click("Info");
+        Assert.Equal("alternate", profiles.QueryProfile?.SshConnectionId);
+        f.Click("CloseInfo", Assert.Single(f.Editor.OwnedWindows));
+        Assert.True(f.Find<Button>("Run").IsEnabled);
+        profiles.Second = profiles.Second with { SshConnectionId = "missing" };
+        using var blocked = new Fixture(profiles, profiles.Second.Id);
+        Assert.False(blocked.Find<Button>("Run").IsEnabled);
+        Assert.False(blocked.Find<Button>("Info").IsEnabled);
     }
 
     [AvaloniaFact]

@@ -81,14 +81,20 @@ internal sealed partial class KubeWorkspaceWindow
         {
             var args = container.Execution(executable.Text ?? "", arguments.Text ?? "", false, false);
             text.Text = "";
-            await container.Check(client, tool.Stop);
-            var result = await client.Call("command", args, tool.Stop);
-            var state = result.Str("state") == "completed" ? "Exit code " + result.Str("exitCode")
-                : "Connection ended. Check the result before retrying.";
-            tool.Report(state + " · " + result.Str("durationMillis") + " ms");
-            text.Text = "Standard output\n" + result.Str("stdout") + "\n\nStandard error\n" +
-                result.Str("stderr") + (result?["truncated"]?.GetValue<bool>() == true ? "\n[Output truncated]" : "");
-            await Record("Run command", container.ToString(), state);
+            using var running = CancellationTokenSource.CreateLinkedTokenSource(tool.Stop);
+            using var session = TrackSession(tool, "Run command", $"{container.Namespace}/{container}", running.Cancel);
+            tool.Report("Running command…");
+            await container.Check(client, running.Token);
+            await TrackOperation(session, container, running.Token, async () =>
+            {
+                var result = await client.Call("command", args, running.Token);
+                var state = result.Str("state") == "completed" && int.TryParse(result.Str("exitCode"), out int exit)
+                    ? "Exit code " + exit : "Connection ended. Check the result before retrying.";
+                tool.Report(state + " · " + result.Str("durationMillis") + " ms");
+                text.Text = "Standard output\n" + result.Str("stdout") + "\n\nStandard error\n" +
+                    result.Str("stderr") + (result?["truncated"]?.GetValue<bool>() == true ? "\n[Output truncated]" : "");
+                return state;
+            });
         });
         run.Classes.Add("accent");
         var tty = tool.Button("Run in terminal…", () => OpenTerminal(container, false, executable.Text ?? "", arguments.Text ?? ""));
@@ -108,74 +114,83 @@ internal sealed partial class KubeWorkspaceWindow
         terminal.ResizeRequested += RememberSize;
         tool.Display(terminal);
         tool.Report("Opening terminal…");
+        using var session = TrackSession(tool, attach ? "Attach" : "Terminal", $"{container.Namespace}/{container}", tool.Close);
         var stop = tool.Stop;
         try
         {
             if (resume == null) await container.Check(client, stop);
             await using var stream = resume is { } id ? client.Resume(id) : client.Start("exec", args);
             if (resume == null) await ContainerTransfer.AwaitOpen(stream, stop);
-            using var engine = new TerminalEngine();
-            var input = Channel.CreateBounded<(byte[]? Data, int Columns, int Rows)>(64);
-            using var end = CancellationTokenSource.CreateLinkedTokenSource(stop);
-            void Queue(byte[]? data, int columns = 0, int rows = 0)
-            {
-                if (!input.Writer.TryWrite((data, columns, rows))) end.Cancel();
-            }
-            void Keys(byte[] bytes) => Queue(bytes);
-            void Refresh(int offset) => terminal.Snapshot = engine.Snapshot(offset);
-            void Resize(int columns, int rows)
-            {
-                columns = Math.Clamp(columns, 2, TerminalEngine.MaxColumns);
-                rows = Math.Clamp(rows, 2, TerminalEngine.MaxRows);
-                engine.Resize(columns, rows);
-                Refresh(0);
-                Queue(null, columns, rows);
-            }
-            async Task Send()
-            {
-                try
-                {
-                    await foreach (var item in input.Reader.ReadAllAsync(end.Token))
-                    {
-                        if (item.Data != null) await stream.Write(item.Data, end.Token);
-                        else await stream.Resize(item.Columns, item.Rows, end.Token);
-                    }
-                }
-                catch { await end.CancelAsync(); throw; }
-            }
-            var sender = Send();
-            terminal.Input += Keys;
-            terminal.ScrollRequested += Refresh;
             terminal.ResizeRequested -= RememberSize;
-            terminal.ResizeRequested += Resize;
-            engine.ResponseRequested += Keys;
-            try
-            {
-                tool.Report(attach ? "Attached · Close to detach" : "Connected · Close to disconnect");
-                Resize(initialColumns, initialRows);
-                terminal.Focus();
-                while (true)
-                {
-                    var frame = await stream.Next(end.Token);
-                    if (frame.Complete) break;
-                    if (frame.Data == null) continue;
-                    engine.Feed(frame.Data);
-                    Refresh(terminal.Snapshot?.ScrollOffset ?? 0);
-                }
-                tool.Report("Session ended");
-            }
-            finally
-            {
-                terminal.Input -= Keys;
-                terminal.ScrollRequested -= Refresh;
-                terminal.ResizeRequested -= Resize;
-                engine.ResponseRequested -= Keys;
-                input.Writer.TryComplete();
-                await end.CancelAsync();
-                try { await sender; } catch (OperationCanceledException) { }
-            }
+            await PumpTerminal(tool, terminal, stream, initialColumns, initialRows,
+                attach ? "Attached · Close to detach" : "Connected · Close to disconnect");
         }
         catch (Exception error) { tool.Failure(error); }
+    }
+
+    private static async Task PumpTerminal(PodTool tool, TerminalControl terminal, IWorkspaceTerminal stream,
+        int initialColumns, int initialRows, string label)
+    {
+        var stop = tool.Stop;
+        using var engine = new TerminalEngine();
+        var input = Channel.CreateBounded<(byte[]? Data, int Columns, int Rows)>(64);
+        using var end = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        void Queue(byte[]? data, int columns = 0, int rows = 0)
+        {
+            if (!input.Writer.TryWrite((data, columns, rows))) end.Cancel();
+        }
+        void Keys(byte[] bytes) => Queue(bytes);
+        void Refresh(int offset) => terminal.Snapshot = engine.Snapshot(offset);
+        void Resize(int columns, int rows)
+        {
+            columns = Math.Clamp(columns, 2, TerminalEngine.MaxColumns);
+            rows = Math.Clamp(rows, 2, TerminalEngine.MaxRows);
+            engine.Resize(columns, rows);
+            Refresh(0);
+            Queue(null, columns, rows);
+        }
+        async Task Send()
+        {
+            try
+            {
+                await foreach (var item in input.Reader.ReadAllAsync(end.Token))
+                {
+                    if (item.Data != null) await stream.Write(item.Data, end.Token);
+                    else await stream.Resize(item.Columns, item.Rows, end.Token);
+                }
+            }
+            catch { await end.CancelAsync(); throw; }
+        }
+        var sender = Send();
+        terminal.Input += Keys;
+        terminal.ScrollRequested += Refresh;
+        terminal.ResizeRequested += Resize;
+        engine.ResponseRequested += Keys;
+        try
+        {
+            tool.Report(label);
+            Resize(initialColumns, initialRows);
+            terminal.Focus();
+            while (true)
+            {
+                var frame = await stream.Next(end.Token);
+                if (frame.Complete) break;
+                if (frame.Data == null) continue;
+                engine.Feed(frame.Data);
+                Refresh(terminal.Snapshot?.ScrollOffset ?? 0);
+            }
+            tool.Report("Session ended");
+        }
+        finally
+        {
+            terminal.Input -= Keys;
+            terminal.ScrollRequested -= Refresh;
+            terminal.ResizeRequested -= Resize;
+            engine.ResponseRequested -= Keys;
+            input.Writer.TryComplete();
+            await end.CancelAsync();
+            try { await sender; } catch (OperationCanceledException) { }
+        }
     }
 
     private Task ForwardWindow(JsonObject target, JsonObject resource)
@@ -218,6 +233,7 @@ internal sealed partial class KubeWorkspaceWindow
                 forwards[key] = new JsonObject { ["remote"] = (int)r, ["local"] = (int)l };
                 await SavePreferences();
                 tool.Report("Listening locally · Close this window to stop");
+                using var activity = TrackSession(tool, "Port forward", $"{key} · {address.Text}", session.Cancel);
                 while (!(await stream.Next(session.Token)).Complete) { }
                 tool.Report("Forward ended");
             }
@@ -247,6 +263,7 @@ internal sealed partial class KubeWorkspaceWindow
         private readonly KubeWorkspaceWindow workspace;
         private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
         internal CancellationToken Stop { get; }
+        internal string SessionStatus => status.Text ?? "Active";
 
         internal PodTool(KubeWorkspaceWindow owner, string title)
         {
@@ -263,7 +280,11 @@ internal sealed partial class KubeWorkspaceWindow
             Closed += (_, _) => { end.Cancel(); end.Dispose(); };
         }
 
-        internal void Report(string message) => status.Text = message;
+        internal void Report(string message)
+        {
+            status.Text = message;
+            workspace.SessionProgress?.Invoke();
+        }
         internal void Failure(Exception error) => Report(error switch
         {
             OperationCanceledException => "Stopped",

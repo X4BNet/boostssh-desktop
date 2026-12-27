@@ -13,6 +13,7 @@ internal sealed record KubeReply(KubeOutcome Outcome, string? Output = null);
 // sent once on import. It is never requested again for an edit or query.
 internal sealed partial class BrokerKubernetes(BrokerChannel broker, Action? changed = null) : IKubeProfiles
 {
+    public bool SupportsRoutedQueries => true;
     public KubeGroupView[] Groups() => broker.Call<KubeGroupView[]>("kube.groups");
     public KubeProfileView[] List() => broker.Call<KubeProfileView[]>("kube.list");
     public KubeProfileView Import(byte[] data)
@@ -171,6 +172,7 @@ internal sealed partial class CredentialBroker
             {
                 var profiles = kubeProfiles = OpenKubernetes();
                 profiles.SharedGroups = new SharedKubeGroups(Account);
+                profiles.RoutedQuery = RunRoutedQuery;
                 closed.Register(() =>
                 {
                     lock (kubeGate)
@@ -205,8 +207,8 @@ internal sealed partial class CredentialBroker
                     return kubeProfiles.Remove(value.GetGuid());
                 case "kube.run":
                     var command = value.Deserialize<KubeRun>()!;
-                    if (command.Profile.SshConnectionId != null)
-                        throw new InvalidDataException("Open the workspace to use an SSH route. Quick queries require direct access.");
+                    if (command.Profile.SshConnectionId is { } routeId && !KubernetesRoutes().Any(r => r.Id == routeId))
+                        throw new InvalidDataException("This SSH route is unavailable. Select a new route.");
                     progress = kubeRun = new(command.Id, closed);
                     progress.Stop.CancelAfter(TimeSpan.FromMinutes(4));
                     result = kubeProfiles.RunAsync(command.Profile, command.Action, progress.Callbacks, progress.Stop.Token);

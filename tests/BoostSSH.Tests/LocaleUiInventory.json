@@ -30,5 +30,6 @@
   "KubeWorkspaceWindow.Mutations.cs": 1,
   "KubeWorkspaceWindow.Bulk.cs": 1,
   "KubeWorkspaceWindow.Streams.cs": 1,
+  "KubeWorkspaceWindow.Sessions.cs": 1,
   "TranscriptWindow.cs": 1
 }

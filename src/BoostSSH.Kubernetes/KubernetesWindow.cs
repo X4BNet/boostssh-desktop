@@ -47,9 +47,13 @@ public sealed partial class KubernetesWindow : Window
     private CancellationTokenSource? request;
     private bool closing;
 
+    private Func<Guid, WindowIcon?>? WorkspaceIcon { get; init; }
+
     internal static Task OpenAsync(Window owner, IKubeProfiles store, Func<Guid, Control>? icon = null,
-        Func<Window, Guid, string, string, Task>? editIcon = null, Guid? selected = null) =>
-        new KubernetesWindow(store, icon: icon, editIcon: editIcon, selected: selected).ShowDialog(owner);
+        Func<Window, Guid, string, string, Task>? editIcon = null, Guid? selected = null,
+        Func<Guid, WindowIcon?>? workspaceIcon = null) =>
+        new KubernetesWindow(store, icon: icon, editIcon: editIcon, selected: selected)
+            { WorkspaceIcon = workspaceIcon }.ShowDialog(owner);
 
     internal KubernetesWindow(IKubeProfiles store, Func<Task<Stream?>>? picker = null,
         Func<Guid, Control>? icon = null, Func<Window, Guid, string, string, Task>? editIcon = null,
@@ -176,9 +180,10 @@ public sealed partial class KubernetesWindow : Window
         route.SelectionChanged += (_, _) =>
         {
             bool direct = route.SelectedItem is KubeRoute { Id.Length: 0 };
-            infoButton.IsEnabled = runButton.IsEnabled = current != null && direct && request == null;
+            infoButton.IsEnabled = runButton.IsEnabled = CanQuery && request == null;
             ClearResults();
-            if (!direct && current != null) ShowStatus("Open the workspace to use your SSH route.");
+            if (!direct && current != null) ShowStatus(CanQuery ? "Queries will use the selected SSH route."
+                : "Select an available SSH route or open the workspace.");
         };
         var groupEditor = new StackPanel { Spacing = 8 };
         groupEditor.Children.Add(Label("Use the same groups for SSH and Kubernetes. Cluster credentials stay on this device."));
@@ -299,7 +304,7 @@ public sealed partial class KubernetesWindow : Window
         var routes = new List<KubeRoute> { new("", "Direct / VPN") };
         if (profile != null) routes.AddRange(store.Routes());
         if (profile?.SshConnectionId is { } idRoute && !routes.Any(r => r.Id == idRoute))
-            routes.Add(new(idRoute, "Missing SSH connection — select a route"));
+            routes.Add(new(idRoute, "Missing SSH connection — select a route", false));
         route.ItemsSource = routes;
         route.SelectedItem = routes.Single(r => r.Id == (profile?.SshConnectionId ?? ""));
         groupChecks.Clear();
@@ -340,7 +345,7 @@ public sealed partial class KubernetesWindow : Window
         infoButton.IsEnabled = !empty;
         import.Classes.Set("accent", empty);
         workspace.IsEnabled = !empty;
-        runButton.IsEnabled = infoButton.IsEnabled = !empty && profile?.SshConnectionId == null;
+        runButton.IsEnabled = infoButton.IsEnabled = !empty && CanQuery;
         ShowStatus(empty ? "Import a trusted kubeconfig to get started."
             : "Using kubectl on PATH. Check the cluster and namespace before connecting.");
     }
@@ -372,6 +377,9 @@ public sealed partial class KubernetesWindow : Window
         return files.Count == 0 ? null : await files[0].OpenReadAsync();
     }
 
+    private bool CanQuery => current != null && route.SelectedItem is KubeRoute { Available: true } selected &&
+        (selected.Id.Length == 0 || store.SupportsRoutedQueries);
+
     private void BeginRequest(CancellationTokenSource stop)
     {
         request = stop;
@@ -386,7 +394,7 @@ public sealed partial class KubernetesWindow : Window
         if (request != stop) return;
         editor.IsEnabled = true;
         workspace.IsEnabled = current != null;
-        runButton.IsEnabled = infoButton.IsEnabled = current != null && route.SelectedItem is KubeRoute { Id.Length: 0 };
+        runButton.IsEnabled = infoButton.IsEnabled = CanQuery;
         cancel.IsEnabled = cancel.IsVisible = false;
         request = null;
         if (closing) Close();
@@ -542,7 +550,8 @@ public sealed partial class KubernetesWindow : Window
             ShowStatus("Opening the Kubernetes workspace…");
             client = new(store, await store.ConnectAsync(edit, stop.Token));
             stop.Token.ThrowIfCancellationRequested();
-            window = new(client, edit, server.Text ?? "", route.SelectedItem?.ToString() ?? "");
+            window = new(client, edit, server.Text ?? "", route.SelectedItem?.ToString() ?? "")
+                { Icon = WorkspaceIcon?.Invoke(edit.Id) };
             window.Show();
             client = null;
         }

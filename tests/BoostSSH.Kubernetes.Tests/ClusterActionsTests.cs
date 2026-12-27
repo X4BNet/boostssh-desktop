@@ -195,6 +195,34 @@ public sealed class ClusterActionsTests
     }
 
     [Fact]
+    public async Task SshQuickQueryOnlyUsesTheChosenTunnelAndKeepsTheApiAuthority()
+    {
+        using var folder = new TestFolder();
+        var token = TestContext.Current.CancellationToken;
+        var profile = KubeConfigTests.Profile() with { SshConnectionId = "via-bastion" };
+        var query = new Query(Operation.Pods, profile.Namespace);
+        await Assert.ThrowsAsync<InvalidDataException>(() => ClusterActions.RunAsync(folder.Root, profile,
+            query, new(_ => { }), token));
+        Task<string> Run(LocalProfile item, int port) => ClusterActions.RunCore(folder.Root, item, query,
+            new Progress<string>(), token, _ => File.Open(Path.Combine(folder.Root, "client"), FileMode.OpenOrCreate),
+            (start, _) =>
+            {
+                if (start.ArgumentList[0] == "version") return Task.FromResult(VersionResponse);
+                using var config = System.Text.Json.JsonDocument.Parse(File.ReadAllText(start.ArgumentList[^1]));
+                var cluster = config.RootElement.GetProperty("clusters")[0].GetProperty("cluster");
+                Assert.Equal(profile.Selected.Server, cluster.GetProperty("server").GetString());
+                var proxy = new Uri(cluster.GetProperty("proxy-url").GetString()!);
+                Assert.True(proxy.IsLoopback);
+                Assert.NotEmpty(proxy.UserInfo);
+                Assert.DoesNotContain(proxy.UserInfo, string.Join(' ', start.ArgumentList));
+                return Task.FromResult("routed");
+            }, port);
+        Assert.Equal("routed", await Run(profile, 12345));
+        await Assert.ThrowsAsync<InvalidDataException>(() => Run(profile with { SshConnectionId = null }, 12345));
+        Assert.Empty(Directory.GetDirectories(folder.Root));
+    }
+
+    [Fact]
     public async Task FailureAlwaysRemovesStagedCredentials()
     {
         using var folder = new TestFolder();

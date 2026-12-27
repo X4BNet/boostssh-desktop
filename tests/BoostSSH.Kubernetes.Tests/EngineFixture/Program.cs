@@ -1,4 +1,4 @@
-// A test-only protocol peer. No network, shell, plugins or user profiles.
+// A test-only protocol peer. No external network, shell, plugins or user profiles.
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -15,6 +15,8 @@ if (args.Length != 0)
         Console.WriteLine("""{"clientVersion":{"gitVersion":"v1.37.4"}}""");
         return 0;
     }
+    if (args is ["get", "pods", "-o", "wide", "--namespace", "dev", "--kubeconfig", var quickPath] &&
+        quickPath == Path.GetFullPath("config")) return await RoutedPods.Run(quickPath);
     if (args is not ["get", var name, "--namespace", "atlas", "--request-timeout=30s", "--kubeconfig", var path] ||
         path != Path.GetFullPath("config")) return 1;
     if (name == "waiting")

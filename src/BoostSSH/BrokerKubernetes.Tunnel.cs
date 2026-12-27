@@ -6,6 +6,17 @@ namespace BoostSSH;
 
 internal sealed partial class CredentialBroker
 {
+    private async Task<string> RunRoutedQuery(string root, LocalProfile profile, Query query, QueryProgress progress,
+        CancellationToken token)
+    {
+        await Task.Yield();
+        token.ThrowIfCancellationRequested();
+        progress.Report("Connecting through the selected SSH route…");
+        using var tunnel = await KubeTunnel.Start(this, profile, token);
+        return await ClusterActions.RunCore(root, profile, query, progress, token, InstalledTools.Open,
+            ClusterActions.Execute, tunnel.Port);
+    }
+
     // No interactive shell, remote kubeconfig, startup snippet or agent forwarding.
     private sealed class KubeTunnel(BrokerLogin login, SshShell ssh, LocalForward forward) : IDisposable
     {

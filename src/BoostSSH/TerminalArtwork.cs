@@ -31,7 +31,19 @@ internal sealed partial class SessionWindow
             ClearValue(IconProperty);
             return;
         }
-        var key = (artwork, app.Options.Dark);
+        Icon = CachedIcon(artwork, app.Options.Dark);
+    }
+
+    internal static WindowIcon? ClusterIcon(App app, Guid id)
+    {
+        var icon = ConnectionIcon.Read(app.Account.State, id.ToString(), true);
+        if (icon is { Symbol: "none", Emoji.Length: 0 }) return null;
+        return CachedIcon(icon.Symbol == "" ? icon with { Symbol = "kubernetes" } : icon, app.Options.Dark);
+    }
+
+    private static WindowIcon CachedIcon(ConnectionIcon artwork, bool dark)
+    {
+        var key = (artwork, Dark: dark);
         if (!icons.TryGetValue(key, out var icon))
         {
             using var bitmap = RenderArtwork(artwork, key.Dark);
@@ -39,7 +51,7 @@ internal sealed partial class SessionWindow
             if (icons.Count >= 32) icons.Clear();
             icons.Add(key, icon);
         }
-        Icon = icon;
+        return icon;
     }
 
     internal static RenderTargetBitmap RenderArtwork(ConnectionIcon artwork, bool dark)

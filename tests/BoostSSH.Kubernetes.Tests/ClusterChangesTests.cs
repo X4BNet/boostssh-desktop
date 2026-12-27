@@ -44,6 +44,47 @@ public sealed class ClusterChangesTests
     }
 
     [Fact]
+    public void DebugProfilesDescribeTheEngineAccessAndRequireExplicitElevatedReview()
+    {
+        string[] expected = ["sysadmin", "general", "netadmin", "baseline", "restricted"];
+        for (var index = 0; index < expected.Length; index++)
+        {
+            var node = ClusterChanges.DebugProfile(index, true);
+            var pod = ClusterChanges.DebugProfile(index, false);
+            Assert.Equal(expected[index], node.Id);
+            Assert.Equal(node.Id, pod.Id);
+            Assert.Equal(index < 3, node.Elevated);
+            Assert.Equal(node.Elevated, pod.Elevated);
+            if (node.Elevated)
+            {
+                Assert.Contains("Warning", node.Help);
+                Assert.Contains("Warning", pod.Help);
+                Assert.Contains("host namespaces", node.Help);
+            }
+        }
+        Assert.Throws<InvalidDataException>(() => ClusterChanges.DebugProfile(-1, false));
+    }
+
+    [Fact]
+    public void OutlineUsesOriginalLineOffsetsAndOmitsValuesAndNestedKeys()
+    {
+        const string yaml = "# 🟡\r\nkind: ConfigMap\r\nmetadata: {name: one}\r\ndata:\r\n  password: never-display\r\n---\r\n" +
+            "kind: Pod\r\nspec:\r\n  containers: []\r\n";
+        var entries = ManifestOutline.Read(yaml);
+        Assert.Equal(5, entries.Count);
+        Assert.Equal(2, entries[0].Line);
+        Assert.Equal(7, entries[3].Line);
+        Assert.Equal(yaml.IndexOf("kind: Pod", StringComparison.Ordinal), entries[3].Offset);
+        Assert.Equal(yaml.IndexOf("spec:", StringComparison.Ordinal), entries[4].Offset);
+        Assert.DoesNotContain(entries, e => e.Label.Contains("password") || e.Label.Contains("never-display"));
+        Assert.Empty(ManifestOutline.Read(""));
+        Assert.Single(ManifestOutline.Read("- item\n- another"));
+        Assert.Single(ManifestOutline.Read("kind: \"invalid label\"\n"));
+        Assert.Throws<InvalidDataException>(() => ManifestOutline.Read(new string('x', 2 * 1024 * 1024 + 1)));
+        Assert.Throws<InvalidDataException>(() => ManifestOutline.Read(string.Concat(Enumerable.Repeat("---\nkind: Pod\n", 4097))));
+    }
+
+    [Fact]
     public void DebugSelectionAvoidsInjectedSidecarsAndRefusesAmbiguousOrReplacedContainers()
     {
         var request = new JsonObject { ["namespace"] = "default", ["node"] = "worker" };

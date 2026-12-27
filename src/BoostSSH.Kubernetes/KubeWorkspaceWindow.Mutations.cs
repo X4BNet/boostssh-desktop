@@ -243,6 +243,7 @@ internal sealed partial class KubeWorkspaceWindow
         DockPanel.SetDock(note, Dock.Bottom);
         pane.Children.Add(tools);
         pane.Children.Add(note);
+        pane.Children.Add(OutlineTools(source, tools, note));
         pane.Children.Add(source);
         tools.Children.Add(Action("Save draft", () => SaveDraft(source.Text ?? "")));
         tools.Children.Add(restore);
@@ -331,35 +332,86 @@ internal sealed partial class KubeWorkspaceWindow
         }
     }
 
+    private async Task RequireDebugAccess(bool node, string ns, string pod)
+    {
+        // Match the engine's Create/UpdateEphemeralContainers and attach verbs.
+        // The server still checks each call, including admission policies.
+        async Task Check(string verb, string subresource)
+        {
+            var access = new JsonObject
+            {
+                ["group"] = "", ["version"] = "v1", ["namespace"] = ns, ["resource"] = "pods",
+                ["name"] = node ? "" : pod, ["action"] = verb, ["subresource"] = subresource
+            };
+            var answer = await client.Call("access", access, lifetime.Token);
+            if (answer?["status"]?["allowed"]?.GetValue<bool>() != true)
+                throw new InvalidDataException($"Cannot confirm permission to {verb} pods{(subresource == "" ? "" : "/" + subresource)} in {ns}.");
+        }
+
+        if (node) await Check("create", "");
+        else await Check("update", "ephemeralcontainers");
+        await Check("create", "attach");
+    }
+
     private async Task StartDebug(JsonObject target, JsonObject resource)
     {
         var bound = ClusterChanges.Target(target, resource);
         bool node = target.Str("resource") == "nodes";
-        var image = ChangeField("Debug image");
+        var preset = new ComboBox
+        {
+            ItemsSource = new[] { "Netshoot", "Debian Trixie", "BusyBox", "Custom" }, SelectedIndex = node ? 2 : 0
+        };
+        AutomationProperties.SetAutomationId(preset, "Kube.DebugPreset");
+        AutomationProperties.SetName(preset, "Troubleshooting image");
+        var image = ChangeField("Debug image", ClusterChanges.DebugImage(preset.SelectedIndex));
+        AutomationProperties.SetAutomationId(image, "Kube.DebugImage");
+        preset.SelectionChanged += (_, _) => image.Text = ClusterChanges.DebugImage(preset.SelectedIndex);
         var nsBox = ChangeField("Debug pod namespace", Namespace);
+        AutomationProperties.SetAutomationId(nsBox, "Kube.DebugNamespace");
         var container = new ComboBox { ItemsSource = resource["spec"]?["containers"].Items().Select(c => c.Str("name")).ToArray() ?? [] };
         if (container.ItemCount > 0) container.SelectedIndex = 0;
-        var profile = new ComboBox { ItemsSource = new[] { "general", "baseline", "restricted" }, SelectedIndex = 0 };
+        AutomationProperties.SetName(container, "Target container");
+        var profile = new ComboBox
+        {
+            ItemsSource = new[] { "Sysadmin (privileged)", "General", "Netadmin", "Baseline", "Restricted (non-root)" },
+            SelectedIndex = node ? 1 : 0
+        };
+        AutomationProperties.SetName(profile, "Debug profile");
+        AutomationProperties.SetAutomationId(profile, "Kube.DebugProfile");
+        var help = ChangeLabel(ClusterChanges.DebugProfile(profile.SelectedIndex, node).Help);
+        profile.SelectionChanged += (_, _) => help.Text = ClusterChanges.DebugProfile(profile.SelectedIndex, node).Help;
+        string impact = node ? "Creates a temporary diagnostic pod. Remove it when finished." :
+            "The ephemeral container stays in this pod until the pod is removed.";
         var fields = new StackPanel
         {
             Spacing = 8, Children =
             {
                 ChangeLabel(ClusterChanges.Label(bound)),
-                ChangeLabel(node ? "Create a temporary diagnostic pod. Remove it when finished." :
-                    "An ephemeral container stays in this pod until the pod is removed."),
-                ChangeLabel("Image"), image, ChangeLabel("Profile"), profile,
-                ChangeLabel(node ? "Namespace" : "Target container"), node ? nsBox : container
+                ChangeLabel("Troubleshooting image"), preset,
+                ChangeLabel("Image reference (use an approved tag or digest)"), image,
+                ChangeLabel(node ? "Namespace" : "Target container"), node ? nsBox : container,
+                ChangeLabel("Debug profile"), profile, help, ChangeLabel(impact)
             }
         };
-        if (!await ReviewDialog("Start a debug session", fields, "Start")) return;
-        if (string.IsNullOrWhiteSpace(image.Text)) throw new InvalidDataException("Choose a debug image.");
+        if (!await ReviewDialog("Set up a debug session", fields, "Review")) return;
+        string reference = image.Text?.Trim() ?? "";
+        if (reference.Length == 0 || reference.Any(c => char.IsControl(c) || char.IsWhiteSpace(c)))
+            throw new InvalidDataException("Choose an image reference without spaces.");
+        string ns = node ? Query.Identifier(nsBox.Text?.Trim() ?? "") : bound.Str("namespace");
+        var selected = ClusterChanges.DebugProfile(profile.SelectedIndex, node);
+        var chosenContainer = node ? "debugger" : container.SelectedItem as string;
+        if (string.IsNullOrEmpty(chosenContainer)) throw new InvalidDataException("Select a target container.");
+        string review = $"{ClusterChanges.Label(bound)}\nNamespace  {ns}\nContainer  {chosenContainer}\nImage  {reference}\n" +
+            $"Profile  {profile.SelectedItem}\n\n{selected.Help}\n\n{impact}\nCluster security policies still apply.";
+        if (!await ReviewDialog(selected.Elevated ? "Review elevated debug access" : "Review debug session",
+            ChangeLabel(review), selected.Elevated ? "Start with elevated access" : "Start")) return;
+        await RequireDebugAccess(node, ns, bound.Str("name"));
         var args = new JsonObject
         {
             [node ? "node" : "pod"] = bound.Str("name"),
-            ["namespace"] = node ? Query.Identifier(nsBox.Text?.Trim() ?? "") : bound.Str("namespace"),
-            ["uid"] = bound.Str("uid"), ["image"] = image.Text.Trim(), ["profile"] = (string)profile.SelectedItem!
+            ["namespace"] = ns, ["uid"] = bound.Str("uid"), ["image"] = reference, ["profile"] = selected.Id
         };
-        if (!node) args["container"] = container.SelectedItem as string;
+        if (!node) args["container"] = chosenContainer;
         var result = await SendChange("debug", args, "Debug", ClusterChanges.Label(bound));
         var chosen = result is JsonObject debug ? ClusterChanges.DebugContainer(args, resource, debug) : null;
         if (chosen == null)

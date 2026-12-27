@@ -132,6 +132,45 @@ func TestStatelessAndValidation(t *testing.T) {
 
 const pod = `{"apiVersion":"v1","kind":"Pod","metadata":{"name":"demo","uid":"fixture-uid","namespace":"atlas","resourceVersion":"7","annotations":{"private":"omit-me"}},"spec":{"containers":[{"name":"web","image":"example.invalid/demo"}]}}`
 
+func TestOwnershipUsesOnlyMetadataAndKeepsPartialResults(t *testing.T) {
+	api := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api":
+			fmt.Fprint(w, `{"kind":"APIVersions","apiVersion":"v1","versions":["v1"]}`)
+		case "/apis":
+			fmt.Fprint(w, `{"kind":"APIGroupList","apiVersion":"v1","groups":[]}`)
+		case "/api/v1":
+			fmt.Fprint(w, `{"kind":"APIResourceList","apiVersion":"v1","groupVersion":"v1","resources":[{"name":"secrets","kind":"Secret","namespaced":true,"verbs":["list"]}]}`)
+		case "/api/v1/namespaces/atlas/secrets/test":
+			if !strings.Contains(r.Header.Get("Accept"), "PartialObjectMetadata") {
+				t.Error("Ownership requested a whole Secret")
+			}
+			fmt.Fprint(w, `{"apiVersion":"meta.k8s.io/v1","kind":"PartialObjectMetadata","metadata":{"uid":"child","name":"test","namespace":"atlas","annotations":{"fixture":"omit-me"},"ownerReferences":[{"apiVersion":"v1","kind":"Pod","name":"parent","uid":"parent-id"}]}}`)
+		case "/api/v1/namespaces/atlas/secrets":
+			w.WriteHeader(http.StatusForbidden)
+			fmt.Fprint(w, `{"kind":"Status","apiVersion":"v1","status":"Failure","message":"denied","code":403}`)
+		default:
+			t.Errorf("Unexpected API route %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(api.Close)
+	p := connect(t)
+	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: api.Certificate().Raw})
+	p.call("a", "open", map[string]string{"server": api.URL, "ca": string(ca)})
+	target := map[string]string{"resource": "secrets", "namespace": "atlas", "name": "test", "uid": "child"}
+	reply := p.call("b", "relations", target)
+	if !strings.Contains(reply, "parent-id") || !strings.Contains(reply, "denied") || strings.Contains(reply, "omit-me") {
+		t.Fatalf("Expected owners and a warning, without other metadata: %s", reply)
+	}
+	target["uid"] = "replaced"
+	p.write("c", "relations", target)
+	if p.next("c").Error == "" {
+		t.Fatal("Relations accepted a replaced object")
+	}
+}
+
 func TestRoutedSessionLifecycle(t *testing.T) {
 	api := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Host != "api.example.invalid:6443" {

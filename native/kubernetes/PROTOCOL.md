@@ -1,6 +1,8 @@
 # Desktop Kubernetes engine protocol 1
 
-The C# credential broker starts one private versioned engine per connection, for example `boostssh-kube-engine-1.37.exe` on Windows or `boostssh-kube-engine-1.37` on Linux. The broker checks for the user-installed kubectl on PATH first. There is no command line configuration, control network listener or interactive local shell. Use redirected stdin and stdout, UTF-8 without BOM and one JSON object per line. Drain or discard stderr separately. Never log the channel or expose it directly to a UI process. Close stdin to shut down. Do not automatically retry writes after losing a response.
+The C# credential broker starts one private versioned engine per connection, for example `boostssh-kube-engine-1.37.exe` on Windows or `boostssh-kube-engine-1.37` on Linux. The broker checks for the user-installed kubectl on PATH first. The engine has no command line configuration, control network listener or interactive local shell. Use redirected stdin and stdout, UTF-8 without BOM and one JSON object per line. Drain or discard stderr separately. Never log the channel or expose it directly to a UI process. Close stdin to shut down. Do not automatically retry writes after losing a response.
+
+The optional local Bash window uses a separate, per-window pipe for supported kubectl queries. Each peer verifies the operating system user, process and executable. The desktop asks for approval before passing each command through the existing broker validation and returning plain text to Bash. Local tools have the permissions of the desktop user. The bridge never supplies the saved profile or an engine channel.
 
 ## Build and licensing
 
@@ -33,6 +35,12 @@ IDs are unique nonempty strings up to 128 bytes. At most 32 active operations pe
 An operation ends with `{"id":"5","result":...}` carrying the original Android JSON value, or `{"id":"5","error":"..."}`. Operations can finish out of order. Errors and results may include private server data. Apply broker redaction and access controls before display. Only a successful terminal result confirms success.
 
 The engine accepts `test`, `discover`, `list`, `findResources`, `workloadPods`, `get`, `relations`, `delete`, `patch`, `apply`, `edit`, `operation`, `access`, `overview`, `helm`, `prometheus`, `command`, `files` and `debug` with the [Android request fields](https://github.com/X4BNet/android-boostssh-kubernetes/blob/68eff8a3df7a2cea54870711f8eee4133fde110a/engine/engine.go#L301-L334). Require the same review and preconditions before writes. `info` identifies the actual client-go and Helm versions. `parse`, `validate` and `format` accept `args.text` containing kubeconfig or manifest text, and `format` accepts `args.mask` for redaction. Parsing kubeconfig can return authentication material and belongs inside the broker.
+
+### Resource relationships
+
+`relations` checks the selected object's UID against its current metadata. The desktop adapter includes its `owners` (Kubernetes owner references) alongside the engine's existing `items` (dependents) and `warnings`. This lets the tree follow either direction without requesting whole objects, including Secrets. Warnings indicate partial results, for example when a caller may read an object but cannot list one of the dependent types. The UI presents a summary and keeps the visible branches.
+
+Each expanded branch requests its own metadata once. Expansion is serial and limited to 32 scans, 240 related resources and eight levels per tree. Only selecting a name requests full details. An explicit denial from `access` blocks navigation. When self-review is unavailable, the Kubernetes API still authorizes each read.
 
 ## Streams
 

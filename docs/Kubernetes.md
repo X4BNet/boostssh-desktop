@@ -6,7 +6,7 @@
 2. In a new terminal run `kubectl version --client -o json`. Use a client compatible with the server's [version skew policy](https://kubernetes.io/releases/version-skew-policy/). A terminal alias or a command only available inside WSL does not provide a native Windows executable.
 3. For **Quick query → Helm releases** and **Helm history**, install the [Helm CLI](https://helm.sh/docs/intro/install/) on PATH too. The workspace's Applications page uses the packaged Helm library.
 4. Select **Kubernetes…** beside Saved connections or **Manage… → Kubernetes…**. Choose **Import kubeconfig…** for a trusted file, or **Set up…** for context selection, paste or manual entry. Review the server, credentials, access route and namespace. Choose **Save locally** to keep a profile.
-5. Select **Open workspace** for the cluster browser. For a direct connection you can also pick **Pods → Run query** to get a text snapshot. Open **Info…** for the installed client and server versions.
+5. Select **Open workspace** for the cluster browser. For a text snapshot over the same direct or SSH route, select **Pods → Run query**. Open **Info…** for the installed client and server versions.
 
 BoostSSH does not download or install CLI tools. It resolves fixed native executable names using absolute PATH directories. Use trusted installation directories. Only the selected cluster's settings apply to the operation. Arbitrary kubeconfig credential programs, inherited kubeconfig contexts and Helm plugins are disabled.
 
@@ -22,7 +22,7 @@ BoostSSH does not download or install CLI tools. It resolves fixed native execut
 
 **Overview** shows workload health, warning events and available metrics. Change the namespace at the top, or select all namespaces for a broader view. **Metrics** requires access to a Prometheus service and the applicable service proxy. Empty or unavailable sections can indicate restricted permissions.
 
-**Resources** uses API discovery, including custom resources. Select a kind, enter label or field selectors, and choose **Load**. The text filter and sort order apply to loaded rows. Narrow the selection if the list reaches 2,000 objects. Enable **Watch** for live updates. Open details with Enter or double-click, then inspect YAML, events, related objects and permissions. Use **History** for bookmarks, recent objects and operation outcomes.
+**Resources** uses API discovery, including custom resources. Select a kind, enter label or field selectors, and choose **Load**. The text filter and sort order apply to loaded rows. Narrow the selection if the list reaches 2,000 objects. Enable **Watch** for live updates. Open details with Enter or double-click, then inspect YAML, events, related objects and permissions. Expand the ownership tree under **Related resources** to trace owners and dependents. Permissions and scan limits may restrict the tree. Use **History** for bookmarks, recent objects and operation outcomes.
 
 Select **Save view** to keep the current kind, API version, namespace, selectors, filter and sort order together. Open it from **History → Saved views**. To look for a name across kinds, enter at least two characters and select **Find across kinds…**. The search checks metadata for up to 20 pages per kind and displays the first 200 matches. Restricted kinds can produce partial results.
 
@@ -30,13 +30,19 @@ Under **History → Local workspace**, enter a name and select **Save a copy** t
 
 **Pods** expose per-container logs, interactive exec and attach, one-shot commands, remote files and TCP forwarding. Some file actions require utilities inside the container. Workloads expose logs across matching pods. Service and pod forwards listen locally. Close a forward to stop it. Closing a workspace ends the connections it owns.
 
-If the desktop window process crashes while the broker stays alive, unlock BoostSSH to resume active container terminals and forwards. Previous terminal output is not replayed. Reopen logs and watches, check any interrupted transfer and verify the state of a pending change before retrying. Locking the app or removing the profile closes the corresponding sessions.
+Use **Sessions…** to review running tools and transfers, return to a window or stop an operation. Review past activity before starting a transfer again. For pod and node debugging, choose an image preset or enter a trusted image. Check the requested privileges and the target before confirming. Use **Clean up debug pods…** to review and remove tracked temporary pods.
 
-**kubectl…** opens a broker-managed command console. Type `help` for supported commands. Use Tab for completion and the arrow keys for history. It accepts a restricted subset of kubectl commands, including entry into interactive container sessions. General shell scripting, redirection and arbitrary plugins are unavailable. This keeps the stored kubeconfig out of the console process.
+If the desktop window process crashes while the broker stays alive, unlock BoostSSH to resume active container terminals and forwards. Previous terminal output is not replayed. Reopen logs, local shells and watches, check any interrupted transfer and verify the state of a pending change before retrying. Locking the app or removing the profile closes the corresponding sessions.
+
+**kubectl…** opens a broker-managed command console. Type `help` for supported commands. Use Tab for completion and the arrow keys for history. It accepts a restricted subset of kubectl commands, including entry into interactive container sessions. The broker runs the installed client. The console never receives the stored kubeconfig.
+
+For local pipelines, choose **kubectl… → Open local Bash…**. This needs Git Bash from Git for Windows in its standard installation directory or `/bin/bash` on Linux. Try `kubectl get pods | head`. BoostSSH asks before sharing the result of each supported query with the shell. Check the command, cluster and namespace. Use the main console for interactive exec and attach. Arbitrary kubectl flags, plugins and changes through this bridge are disabled.
+
+Bash runs locally with your operating system permissions. It starts in your user folder with a temporary home directory, a minimal environment and no saved Bash history. It can read local files and write output wherever your account has access. Only run trusted commands. Save files you want to keep outside the temporary home.
 
 **Applications** exposes Helm releases and GitOps resources when authorized. Review the exact chart, release and namespace before installing, upgrading, rolling back or uninstalling. Argo CD and Flux require their respective controllers.
 
-**Changes** can affect running services. Inspect the current target and review the preview before confirming a change. If an operation is interrupted, refresh server state and check history before trying again. Never infer success or failure from a lost connection. An interactive command can change the cluster immediately.
+**Changes** can affect running services. In the manifest editor, use **Outline** to jump to a particular document in a multi-document YAML file. Inspect the current target and review the preview before confirming a change. If an operation is interrupted, refresh server state and check history before trying again. Never infer success or failure from a lost connection. An interactive command can change the cluster immediately.
 
 ## Build and test
 

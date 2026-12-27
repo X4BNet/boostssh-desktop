@@ -112,6 +112,8 @@ internal sealed partial class KubeWorkspaceWindow
             last = -1;
             stop.IsEnabled = true;
             tool.Report($"Reading {sources.Length} stream(s)");
+            using var session = TrackSession(tool, "Logs", sources.Length == 1
+                ? $"{sources[0].Namespace}/{sources[0]}" : $"{selected.Namespace} · {sources.Length} containers", running.Cancel);
             timer.Start();
             async Task Read(PodContainer source)
             {

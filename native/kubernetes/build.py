@@ -46,6 +46,15 @@ def extract(work, local, minor):
     engine = work / "engine"
     for name in ("go.mod", "go.sum"):
         shutil.copyfile(work / "versions" / minor / name, engine / name)
+    # Reuse the checked PartialObjectMetadata already fetched by relations.
+    # Tree expansion must never fetch whole objects just to read owner IDs.
+    relations = engine / "relations.go"
+    source = relations.read_text("utf-8")
+    fields = '{"items": items, "warnings": warnings}'
+    if source.count(fields) != 1:
+        raise ValueError("Review the pinned relations response before rebuilding.")
+    relations.write_text(source.replace(fields, '{"owners": owner.OwnerReferences, "items": items, "warnings": warnings}'),
+                         encoding="utf-8")
     shutil.copytree(ROOT / "host", engine / "cmd" / "boostssh-kube-engine")
     return engine, version
 
