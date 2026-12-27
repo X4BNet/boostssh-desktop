@@ -64,18 +64,22 @@ internal sealed partial class Account
         }
     }
 
-    internal async Task Backup(string file, string password, bool export)
+    internal Task Backup(string file, string password, bool export) => Backup(file, password, export, null, default);
+
+    internal async Task Backup(string file, string password, bool export,
+        Action<SyncState, SyncState, Action>? commitImport, CancellationToken cancellationToken)
     {
         if (Broker != null)
         {
-            Update(await Broker.Request<AccountView>("backup", new BackupRequest(file, password, export)));
+            Update(await Broker.Request<AccountView>("backup", new BackupRequest(file, password, export), cancellationToken));
             if (!export && State.IsLinked) Schedule();
         }
-        else if (export) await AtomicFile.Write(file, stream => LocalBackup.ExportAsync(State, stream, password), true);
+        else if (export) await AtomicFile.Write(file,
+            stream => LocalBackup.ExportAsync(State, stream, password, cancellationToken), true);
         else
         {
             await using var input = File.OpenRead(file);
-            await Import(input, password);
+            await Import(input, password, commitImport, cancellationToken);
         }
     }
 
