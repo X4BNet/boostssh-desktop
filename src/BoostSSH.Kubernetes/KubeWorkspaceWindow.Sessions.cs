@@ -189,7 +189,7 @@ internal sealed partial class KubeWorkspaceWindow
         }
         focus.Click += (_, _) =>
         {
-            if (live.SelectedItem is ToolSession s) BringForward(s.Tool);
+            if (live.SelectedItem is ToolSession s) s.Tool.Activate();
         };
         stop.Click += async (_, _) =>
         {

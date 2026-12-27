@@ -72,6 +72,75 @@ public sealed class EngineSessionTests
     }
 
     [Fact]
+    public async Task LatestPlacementSurvivesDesktopRestartOnlyForTheMatchingOpenTerminal()
+    {
+        using var folder = new TestFolder();
+        using var session = await Open(folder);
+        var exec = Pod("exec");
+        var attach = Pod("exec");
+        attach.Args["attach"] = true;
+        await session.Exchange(exec, Stop);
+        await session.Exchange(attach, Stop);
+        var original = new KubePlacement(Guid.NewGuid(), 0, -1920, 0, 864, 540, true);
+        var moved = original with { Group = Guid.NewGuid(), Index = 2, X = 800, Y = -240, Width = 928.5, Active = false };
+        var layout = Request("layout", exec.Request) with { Placement = original };
+        var read = session.Exchange(Request("next", exec.Request), Stop);
+        Assert.Equal("ok", (await session.Exchange(layout, Stop)).Event);
+        Assert.Equal("ok", (await session.Exchange(layout with { Placement = moved }, Stop)).Event);
+        // The fixture rejects unknown operations. The waiting reader must receive
+        // only the echo, even if the host moved twice while the PTY was idle.
+        await session.Exchange(Request("write", exec.Request) with { Data = [42] }, Stop);
+        Assert.Equal(new byte[] { 42 }, (await read).Data);
+        session.DisconnectWindow();
+        var active = session.ActiveStreams;
+        Assert.Equal(moved, active.Single(s => s.Id == exec.Request).Placement);
+        Assert.Null(active.Single(s => s.Id == attach.Request).Placement);
+        await session.Exchange(layout with { Request = attach.Request }, Stop);
+        Assert.Equal(original, session.ActiveStreams.Single(s => s.Attach).Placement);
+        await session.Exchange(Request("cancel", exec.Request), Stop);
+        await Assert.ThrowsAsync<InvalidDataException>(() => session.Exchange(layout, Stop));
+        await session.Exchange(exec, Stop);
+        Assert.Null(session.ActiveStreams.Single(s => s.Id == exec.Request).Placement);
+    }
+
+    [Fact]
+    public async Task LayoutRejectsNonTerminalsAndInvalidGeometryWithoutLosingThePreviousPlacement()
+    {
+        using var folder = new TestFolder();
+        using var session = await Open(folder);
+        var exec = Pod("exec");
+        var place = new KubePlacement(Guid.NewGuid(), 1, -200, -100, 880, 520, true);
+        var layout = Request("layout", exec.Request) with { Placement = place };
+        foreach (string operation in new[] { "forward", "watch", "logs", "upload" })
+        {
+            var stream = Pod(operation);
+            await session.Exchange(stream, Stop);
+            await Assert.ThrowsAsync<InvalidDataException>(() =>
+                session.Exchange(layout with { Request = stream.Request }, Stop));
+        }
+        await session.Exchange(exec, Stop);
+        await session.Exchange(layout, Stop);
+        foreach (var invalid in new KubePlacement?[]
+        {
+            null, place with { Group = Guid.Empty }, place with { Index = -1 }, place with { Index = 4096 },
+            place with { X = int.MinValue }, place with { X = int.MaxValue },
+            place with { Y = int.MinValue }, place with { Y = int.MaxValue },
+            place with { Width = double.NaN }, place with { Width = 0 }, place with { Width = 32769 },
+            place with { Height = double.PositiveInfinity }, place with { Height = -1 }
+        })
+            await Assert.ThrowsAsync<InvalidDataException>(() =>
+                session.Exchange(layout with { Placement = invalid }, Stop));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            session.Exchange(layout with { Placement = place with { Index = 3 } }, new(true)));
+        Assert.Equal(place, session.ActiveStreams.Single(s => s.Id == exec.Request).Placement);
+        await session.Exchange(Request("eof", exec.Request), Stop);
+        await session.Exchange(Request("info"), Stop);
+        // The exit was received, even though the desktop hasn't drained its last frame.
+        await Assert.ThrowsAsync<InvalidDataException>(() => session.Exchange(layout, Stop));
+        Assert.Null(Assert.Single(session.ActiveStreams).Placement);
+    }
+
+    [Fact]
     public async Task StreamValidatesInputAndRejectsConcurrentReadersWithoutLosingData()
     {
         using var folder = new TestFolder();

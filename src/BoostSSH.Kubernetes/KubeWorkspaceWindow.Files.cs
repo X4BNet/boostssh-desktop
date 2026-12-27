@@ -43,7 +43,7 @@ internal sealed partial class KubeWorkspaceWindow
         cancel.IsEnabled = false;
         var actions = new List<Button>();
         Task<bool> Review(string title, string details) =>
-            Alert(tool, title, $"{profile.Name}  ·  {profile.Context}\n\n{details}", true);
+            Alert(tool.OwnerWindow, title, $"{profile.Name}  ·  {profile.Context}\n\n{details}", true);
         Button OperationButton(string label, Func<CancellationToken, Task> operation)
         {
             var button = tool.Button(label, async () =>
@@ -153,7 +153,7 @@ internal sealed partial class KubeWorkspaceWindow
         save.Classes.Add("accent");
         var upload = OperationButton("Upload…", async ct =>
         {
-            using var file = await PickWorkspaceFile(tool, "Upload a file", null);
+            using var file = await PickWorkspaceFile(tool.OwnerWindow, "Upload a file", null);
             if (file == null) return;
             string target = ContainerPath(directory, file.Name);
             if (!await Review("Upload file?", $"{container}\n{target}\nAn existing file at this path will be replaced.")) return;
@@ -174,7 +174,7 @@ internal sealed partial class KubeWorkspaceWindow
         var download = OperationButton("Download…", async ct =>
         {
             var entry = Selected(true);
-            using var file = await PickWorkspaceFile(tool, "Download a file", Path.GetFileName(entry.Name));
+            using var file = await PickWorkspaceFile(tool.OwnerWindow, "Download a file", Path.GetFileName(entry.Name));
             if (file == null) return;
             if (file.Path is not { } local) throw new InvalidDataException("Select a local destination.");
             bool overwrite = File.Exists(local);

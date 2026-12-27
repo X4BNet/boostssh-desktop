@@ -42,6 +42,7 @@ public sealed partial class TerminalControl
 
     public async Task PasteAsync()
     {
+        if (IsReadOnly) return;
         if (TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard &&
             await clipboard.TryGetTextAsync() is { } text)
             Send(TerminalInput.Paste(text, snapshot?.BracketedPaste == true));
@@ -49,10 +50,17 @@ public sealed partial class TerminalControl
 
     private void Send(string? text)
     {
-        if (string.IsNullOrEmpty(text)) return;
+        if (IsReadOnly || string.IsNullOrEmpty(text)) return;
+        SendUserInput((UseUtf8 ? Encoding.UTF8 : Encoding.Latin1).GetBytes(text));
+    }
+
+    /// <summary>Send already encoded user input through the same path as typing.</summary>
+    public void SendUserInput(byte[] input)
+    {
+        if (IsReadOnly || input.Length == 0) return;
         ClearSelection();
         if (snapshot?.ScrollOffset > 0) ScrollRequested?.Invoke(0);
-        Input?.Invoke((UseUtf8 ? Encoding.UTF8 : Encoding.Latin1).GetBytes(text));
+        Input?.Invoke(input);
     }
 
     private void Scroll(int lines)
@@ -71,14 +79,14 @@ public sealed partial class TerminalControl
     protected override void OnGotFocus(FocusChangedEventArgs e)
     {
         base.OnGotFocus(e);
-        if (snapshot?.ReportFocus == true) Input?.Invoke("\e[I"u8.ToArray());
+        if (!IsReadOnly && snapshot?.ReportFocus == true) Input?.Invoke("\e[I"u8.ToArray());
         InvalidateVisual();
     }
 
     protected override void OnLostFocus(FocusChangedEventArgs e)
     {
         base.OnLostFocus(e);
-        if (snapshot?.ReportFocus == true) Input?.Invoke("\e[O"u8.ToArray());
+        if (!IsReadOnly && snapshot?.ReportFocus == true) Input?.Invoke("\e[O"u8.ToArray());
         InvalidateVisual();
     }
 
@@ -93,9 +101,21 @@ public sealed partial class TerminalControl
         if (ctrl && ((shift && key == Key.C) || key == Key.Insert)) { _ = CopyAsync(); return; }
         if (shift && ((ctrl && key == Key.V) || key == Key.Insert)) { _ = PasteAsync(); return; }
         if (ctrl && shift && key == Key.A) { SelectAll(); return; }
-        if (shift && key is Key.PageUp or Key.PageDown)
+        if ((shift || IsReadOnly) && key is Key.PageUp or Key.PageDown)
         {
             Scroll((snapshot?.Rows ?? 1) * (key == Key.PageUp ? 1 : -1));
+            return;
+        }
+        if (IsReadOnly)
+        {
+            switch (key)
+            {
+                case Key.Up: Scroll(1); break;
+                case Key.Down: Scroll(-1); break;
+                case Key.Home: Scroll(snapshot?.HistoryCount ?? 0); break;
+                case Key.End: Scroll(-(snapshot?.ScrollOffset ?? 0)); break;
+                default: e.Handled = false; break;
+            }
             return;
         }
 
@@ -151,7 +171,7 @@ public sealed partial class TerminalControl
     {
         // A press already sent to the remote program still needs its release,
         // even if Shift was pressed or the viewport scrolled in the meantime.
-        if (snapshot is not { MouseMode: > 0 } ||
+        if (IsReadOnly || snapshot is not { MouseMode: > 0 } ||
             (!release && (snapshot.ScrollOffset != 0 || e.KeyModifiers.HasFlag(KeyModifiers.Shift))))
             return false;
         var p = e.GetPosition(this);

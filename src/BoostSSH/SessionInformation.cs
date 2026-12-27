@@ -67,14 +67,31 @@ internal static class SessionInformation
         content.Height = 400;
         body.Children.Add(content);
         bool refreshing = false;
-        void Render() => content.Text = Format(session.Destination, session.Details, session.Alive, culture);
+        void Render()
+        {
+            if (session.Cluster is not { } cluster)
+            {
+                content.Text = Format(session.Destination, session.Details, session.Alive, culture);
+                return;
+            }
+            var details = new StringBuilder();
+            void Row(string key, string value) =>
+                details.Append(Strings.Get(key, culture)).Append(": ").AppendLine(AgentPrompt.Display(value));
+            Row("Destination", session.Name);
+            Row("Protocol", "Kubernetes");
+            Row("Context", cluster.Context);
+            Row("Server", cluster.Server);
+            Row("Route", cluster.Route);
+            Row("Connection status", session.Message);
+            content.Text = details.ToString();
+        }
         async Task Refresh()
         {
             if (refreshing || lifetime.IsCancellationRequested) return;
             refreshing = true;
             try
             {
-                if (session.Alive && !session.Closing)
+                if (session.Cluster == null && session.Alive && !session.Closing)
                 {
                     using var timeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
                     timeout.CancelAfter(TimeSpan.FromSeconds(3));

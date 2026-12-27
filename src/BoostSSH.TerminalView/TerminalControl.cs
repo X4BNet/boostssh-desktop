@@ -16,6 +16,7 @@ public sealed partial class TerminalControl : Control
 {
     private double Inset => 5 + terminalMargin;
     private int terminalMargin;
+    private bool readOnly;
     private bool bellFlash;
     private IDisposable? bellReset;
     private TerminalSnapshot? snapshot;
@@ -29,6 +30,19 @@ public sealed partial class TerminalControl : Control
     public event Action<int, int>? ResizeRequested;
     public event Action<int>? ScrollRequested;
     public event Action? SoundBellRequested;
+    /// <summary>Display a stream with local selection and navigation only.</summary>
+    public bool IsReadOnly
+    {
+        get => readOnly;
+        set
+        {
+            if (readOnly == value) return;
+            readOnly = value;
+            InputMethod.SetIsInputMethodEnabled(this, !value);
+            InvalidateVisual();
+        }
+    }
+
     public bool UseUtf8 { get; set; } = true;
     public int BellMode { get; set; }
     public int BackgroundColor { get; set; } = 0x10141c;
@@ -46,7 +60,7 @@ public sealed partial class TerminalControl : Control
         AutomationProperties.SetAutomationId(this, "Terminal");
         AutomationProperties.SetName(this, "Terminal");
         ime = new TerminalIme(this);
-        TextInputMethodClientRequested += (_, args) => args.Client = ime;
+        TextInputMethodClientRequested += (_, args) => { if (!IsReadOnly) args.Client = ime; };
         DetachedFromVisualTree += (_, _) => { bellReset?.Dispose(); bellReset = null; bellFlash = false; };
     }
 
@@ -172,7 +186,7 @@ public sealed partial class TerminalControl : Control
                 context.FillRectangle(highlight, CellRect(left, row, right - left + 1));
             }
         }
-        if (frame.CursorVisible)
+        if (!IsReadOnly && frame.CursorVisible)
         {
             var cursor = CursorRect;
             if (IsFocused) context.FillRectangle(Brush(CursorColor, 140), cursor);

@@ -6,7 +6,6 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using BoostSSH.TerminalView;
@@ -36,14 +35,16 @@ public sealed partial class PodToolPanelTests
             Bash?.Invoke(query) ?? throw new NotSupportedException();
         internal JsonObject Saved = new();
 
-        internal Host(Files? storage = null, LiveClusterStream[]? resumed = null, JsonObject? preferences = null)
+        internal Host(Files? storage = null, LiveClusterStream[]? resumed = null, JsonObject? preferences = null,
+            Func<KubeTerminal, IKubeTerminalHost>? terminalHost = null)
         {
             if (preferences != null) Saved = preferences;
             foreach (var stream in resumed ?? []) streams.Add(stream.Id, Channel.CreateUnbounded<WorkspaceFrame>());
             Window = new KubeWorkspaceWindow(new(this, Guid.NewGuid()),
                 new(Guid.NewGuid(), "sample", "local", "demo", "Auto"), "https://example.invalid", "Direct", resumed)
             {
-                PickWorkspaceFile = storage == null ? KubeWorkspaceWindow.PickLocalFile : storage.Select
+                PickWorkspaceFile = storage == null ? KubeWorkspaceWindow.PickLocalFile : storage.Select,
+                TerminalHost = terminalHost
             };
             Window.Show();
             Pump();
@@ -173,9 +174,10 @@ public sealed partial class PodToolPanelTests
             ? new("error", Error: "private upstream diagnostic")
             : null;
         var window = host.Open("Logs…");
-        var output = Find<TextBox>(window).Single(t => t.IsReadOnly);
-        Assert.Contains("Log stream failed", output.Text);
-        Assert.DoesNotContain("private upstream diagnostic", output.Text);
+        var output = Assert.Single(Find<TerminalControl>(window));
+        Assert.True(output.IsReadOnly);
+        Assert.Contains("Log stream failed", output.Snapshot!.VisibleText());
+        Assert.DoesNotContain("private upstream diagnostic", output.Snapshot.VisibleText());
         var boxes = Find<CheckBox>(window).ToArray();
         var previous = boxes.Single(c => c.Content?.ToString() == "Previous");
         var follow = boxes.Single(c => c.Content?.ToString() == "Follow");
@@ -195,7 +197,7 @@ public sealed partial class PodToolPanelTests
         Assert.False(next.Args["follow"]!.GetValue<bool>());
         host.Send(next.Request, new("data", Data: "partial line"u8.ToArray()));
         host.Send(next.Request, new("result"));
-        await Until(() => output.Text == "partial line");
+        await Until(() => output.Snapshot.VisibleText() == "partial line");
         Assert.Empty(host.Sent("cancel"));
     }
 
@@ -287,14 +289,14 @@ public sealed partial class PodToolPanelTests
         var first = Assert.Single(host.Sent("logs"));
         Assert.True(HasText(window, "Partial results"));
         Assert.True(first.Args["follow"]!.GetValue<bool>());
-        var output = Find<TextBox>(window).Single(t => t.IsReadOnly);
+        var output = Assert.Single(Find<TerminalControl>(window));
         var pause = Find<CheckBox>(window).Single(x => x.Content?.ToString() == "Pause display");
         pause.IsChecked = true;
         host.Send(first.Request, new("data", Data: "hello\n"u8.ToArray()));
         await Until(() => host.Sent("next").Count() > 1);
         Click(window, "Latest");
         Assert.False(pause.IsChecked);
-        Assert.Contains("hello", output.Text);
+        Assert.Contains("hello", output.Snapshot!.VisibleText());
         Click(window, "Stop");
         await Until(() => host.Sent("cancel").Any(r => r.Request == first.Request));
         var picker = Find<ListBox>(window).Single();
@@ -306,7 +308,6 @@ public sealed partial class PodToolPanelTests
         picker.SelectedItems.Add(picker.Items[1]);
         Find<CheckBox>(window).Single(x => x.Content?.ToString() == "Previous").IsChecked = true;
         Find<CheckBox>(window).Single(x => x.Content?.ToString() == "Wrap").IsChecked = true;
-        Assert.Equal(TextWrapping.Wrap, output.TextWrapping);
         Find<NumericUpDown>(window).Single().Value = 25;
         Click(window, "Show logs");
         var requests = host.Sent("logs").Skip(1).ToArray();
@@ -321,11 +322,11 @@ public sealed partial class PodToolPanelTests
         host.Send(requests[0].Request, new("result"));
         host.Send(requests[1].Request, new("error", Error: "Forbidden"));
         await Until(() => picker.IsEnabled);
-        Assert.Contains("Log stream failed", output.Text);
-        Assert.Contains("[server / web] INFO: first", output.Text);
+        Assert.Contains("Log stream failed", output.Snapshot.VisibleText());
+        Assert.Contains("[server / web] INFO: first", output.Snapshot.VisibleText());
         Edit(window, "Filter lines").Text = "error";
-        await Until(() => output.Text?.Contains("INFO:") == false);
-        Assert.Contains("ERROR: second", output.Text);
+        await Until(() => !output.Snapshot.VisibleText().Contains("INFO:"));
+        Assert.Contains("ERROR: second", output.Snapshot.VisibleText());
     }
 
     [AvaloniaFact]

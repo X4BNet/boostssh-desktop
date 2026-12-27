@@ -429,10 +429,11 @@ internal sealed partial class Launcher : Window
         try
         {
             var store = clusterStore ?? throw new InvalidOperationException("Reconnect to the credential broker.");
-            await KubernetesWindow.OpenAsync(owner ?? this, store,
+            if (await KubernetesWindow.OpenAsync(owner ?? this, store,
                 id => ConnectionIconPicker.Preview(ConnectionIcon.Read(Account.State, id.ToString(), true), true),
                 (owner, id, title, server) => EditIcon(owner, id.ToString(), title, server, true), selected,
-                id => SessionWindow.ClusterIcon(app, id));
+                id => SessionWindow.ClusterIcon(app, id), app.CreateKubeHost(targetGroup)))
+                TargetGroup = null;
         }
         catch (Exception e) { await Warn(this, e.Message); }
         finally { ReloadAddressBook(); }

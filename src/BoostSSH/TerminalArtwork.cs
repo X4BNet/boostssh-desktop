@@ -20,6 +20,7 @@ internal sealed partial class SessionWindow
         if (session.Address?.ProfileId is not Guid profile)
             return string.Equals(session.Address?.Protocol, "Local", StringComparison.OrdinalIgnoreCase)
                 ? QuickTerminal : QuickServer;
+        if (session.Cluster != null) return ClusterArtwork(app, profile);
         var icon = ConnectionIcon.Read(app.Account.State, profile.ToString());
         return icon is { Symbol: "none", Emoji.Length: 0 } ? null : icon;
     }
@@ -34,11 +35,14 @@ internal sealed partial class SessionWindow
         Icon = CachedIcon(artwork, app.Options.Dark);
     }
 
-    internal static WindowIcon? ClusterIcon(App app, Guid id)
+    internal static WindowIcon? ClusterIcon(App app, Guid id) =>
+        ClusterArtwork(app, id) is { } icon ? CachedIcon(icon, app.Options.Dark) : null;
+
+    private static ConnectionIcon? ClusterArtwork(App app, Guid id)
     {
         var icon = ConnectionIcon.Read(app.Account.State, id.ToString(), true);
         if (icon is { Symbol: "none", Emoji.Length: 0 }) return null;
-        return CachedIcon(icon.Symbol == "" ? icon with { Symbol = "kubernetes" } : icon, app.Options.Dark);
+        return icon.Symbol == "" ? icon with { Symbol = "kubernetes" } : icon;
     }
 
     private static WindowIcon CachedIcon(ConnectionIcon artwork, bool dark)

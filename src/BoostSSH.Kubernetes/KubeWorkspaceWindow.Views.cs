@@ -20,7 +20,7 @@ internal sealed partial class KubeWorkspaceWindow
         Identify(copy, "Copy", "New workspace name");
         async Task Switch(string name, bool fork = false, bool remove = false)
         {
-            if (OwnedWindows.Any()) throw new InvalidDataException("Close the workspace tools before switching copies.");
+            if (OwnedWindows.Any() || hosted.Count > 0) throw new InvalidDataException("Close the workspace tools before switching copies.");
             if (remove && !await Confirm("Remove " + name + "?", "This deletes this local copy, including its saved drafts.")) return;
             await preferenceWrite.WaitAsync(lifetime.Token);
             try

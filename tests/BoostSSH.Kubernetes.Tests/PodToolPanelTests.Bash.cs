@@ -57,6 +57,34 @@ public sealed partial class PodToolPanelTests
     }
 
     [AvaloniaFact]
+    public async Task HostedBashOpensFromTheSessionMenuAndKeepsItsOwnQueryApproval()
+    {
+        using var tabs = new FakeTabs();
+        var fake = new FakeBash();
+        using var host = new Host(terminalHost: tabs.Open) { Bash = fake.Open };
+        Click(host.Window, "kubectl…");
+        var console = Assert.Single(tabs.Opened);
+        Assert.Same(console.Session.View, console.Session.Content);
+        var action = Assert.Single(console.Session.Commands, command => command.Id == "Kube.OpenBash");
+        var running = action.Run();
+        await Until(() => tabs.Opened.Count == 2);
+        var bash = tabs.Opened[1];
+        Assert.Same(bash.Session.View, bash.Session.Content);
+        Assert.Contains("approval", bash.Status);
+        var query = fake.Query("get pods", TestContext.Current.CancellationToken);
+        await Until(() => bash.Owner.OwnedWindows.Any());
+        Assert.Empty(console.Owner.OwnedWindows);
+        Answer(bash.Owner, false);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => query);
+        Assert.Empty(host.Sent("kubectl"));
+        fake.Frames.Writer.TryWrite(new("result"));
+        await running.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Assert.True(fake.Disposed);
+        Assert.True(bash.Ended);
+        Assert.False(console.Ended);
+    }
+
+    [AvaloniaFact]
     public async Task LocalBashTerminalResizesShowsOutputAndReleasesItsSessionOnExit()
     {
         var fake = new FakeBash();
@@ -77,9 +105,11 @@ public sealed partial class PodToolPanelTests
         await Until(() => fake.Writes.Count > 0);
         Assert.Equal("shell input", string.Concat(fake.Writes));
         var sessions = Sessions(host);
-        Assert.Contains("Local Bash", Assert.Single(Active(sessions).Items)!.ToString());
+        Assert.Equal(2, Active(sessions).ItemCount);
+        Assert.Contains(Active(sessions).Items, item => item!.ToString()!.StartsWith("Local Bash", StringComparison.Ordinal));
         fake.Frames.Writer.TryWrite(new("result"));
-        await Until(() => fake.Disposed && Active(sessions).ItemCount == 0);
+        await Until(() => fake.Disposed && Active(sessions).ItemCount == 1);
+        Assert.StartsWith("kubectl", Assert.Single(Active(sessions).Items)!.ToString());
         Assert.True(HasText(window, "Session ended"));
         Assert.Empty(host.Sent("kubectl"));
         Assert.Empty(host.Sent("exec"));
@@ -182,7 +212,7 @@ public sealed partial class PodToolPanelTests
             Assert.True(HasText(window, "Git Bash"));
             Assert.True(HasText(window, "/bin/bash"));
             Assert.False(HasText(window, "internal path"));
-            Assert.Empty(Active(Sessions(missing)).Items);
+            Assert.StartsWith("kubectl", Assert.Single(Active(Sessions(missing)).Items)!.ToString());
         }
         using var failed = new Host { Bash = _ => throw new IOException("private error detail") };
         var failure = LaunchBash(failed);

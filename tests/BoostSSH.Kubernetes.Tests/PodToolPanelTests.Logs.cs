@@ -1,10 +1,9 @@
 using Avalonia.Controls;
-using Avalonia.Controls.Documents;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless.XUnit;
-using Avalonia.Media;
-using Avalonia.Styling;
+using BoostSSH.Terminal;
+using BoostSSH.TerminalView;
 using System.Text;
-using System.Text.Json.Nodes;
 using Xunit;
 
 namespace BoostSSH.Kubernetes.Tests;
@@ -57,45 +56,79 @@ public sealed partial class PodToolPanelTests
     }
 
     [AvaloniaFact]
-    public async Task StyledLogsWrapFilterAndExportPlainTextWithoutTerminalActions()
+    public async Task HostedLogsUseTerminalColorsFilterAndExportPlainTextWithoutTerminalActions()
     {
         using var folder = new TestFolder();
         var file = Path.Combine(folder.Root, "color.log");
-        using var host = new Host(new Files { Save = file });
-        var window = host.Open("Logs…");
-        var request = Assert.Single(host.Sent("logs"));
-        window.RequestedThemeVariant = ThemeVariant.Light;
-        var plain = Find<TextBox>(window).Single(t => t.IsReadOnly);
+        using var tabs = new FakeTabs();
+        using var host = new Host(new Files { Save = file }, terminalHost: tabs.Open);
+        host.Launch("Logs…");
+        var tab = Assert.Single(tabs.Opened);
+        Assert.Empty(host.Window.OwnedWindows);
+        Assert.Contains("demo/server / web", tab.Session.Title);
+        var window = tab.Owner;
+        var terminal = Assert.Single(Find<TerminalControl>(window));
+        Assert.Same(tab.Session.View, terminal);
+        Assert.True(terminal.IsReadOnly);
+        Assert.Null(tab.Session.RunSnippet);
+        var options = Find<ToggleButton>(window).Single(t => t.Content?.ToString() == "Log options");
+        Assert.False(options.IsChecked);
+        options.IsChecked = true;
         var colors = Find<CheckBox>(window).Single(t => t.Content?.ToString() == "ANSI colors");
-        var wrap = Find<CheckBox>(window).Single(t => t.Content?.ToString() == "Wrap");
+        var request = Assert.Single(host.Sent("logs"));
+        tab.Session.SetTheme(0);
         host.Send(request.Request, new("data", Data: "start \e[1;31mred\nnext\e[39m!\e[22m done\n"u8.ToArray()));
-        await Until(() => !plain.IsVisible && Find<SelectableTextBlock>(window).Any());
-        var view = Find<SelectableTextBlock>(window).Single();
-        Run[] Runs() => view.Inlines!.OfType<Run>().ToArray();
+        TerminalRun[] Runs() => terminal.Snapshot!.Lines[0].Runs;
+        await Until(() => Runs().Length > 0);
         var hot = Runs().First(r => r.Text == "red");
-        Assert.Equal(FontWeight.Bold, hot.FontWeight);
-        Assert.Equal(Brushes.Firebrick, hot.Foreground);
-        window.RequestedThemeVariant = ThemeVariant.Dark;
-        await Until(() => Runs().Any(r => r.Foreground == Brushes.Salmon));
+        Assert.Equal(TerminalStyle.Bold, hot.Style);
+        Assert.Equal(0xb22222, hot.Foreground);
+        tab.Session.SetTheme(2);
+        Assert.Contains(Runs(), r => r.Foreground == 0xfa8072);
+        Assert.Equal(TerminalCatalog.Scheme(2).Background, terminal.Snapshot!.Background);
         Edit(window, "Filter lines").Text = "NEXT";
         await Until(() => Runs().First().Text == "next");
-        var runs = Runs();
-        Assert.Equal(FontWeight.Bold, runs[0].FontWeight);
-        Assert.Equal(FontWeight.Bold, runs[1].FontWeight);
-        wrap.IsChecked = true;
-        Assert.Equal(TextWrapping.Wrap, view.TextWrapping);
-        wrap.IsChecked = false;
-        Assert.Equal(TextWrapping.NoWrap, view.TextWrapping);
-        Click(window, "Export visible lines…");
-        await Until(() => HasText(window, "Log saved"));
+        Assert.Equal(TerminalStyle.Bold, Runs()[0].Style);
+        Assert.Equal(TerminalStyle.Bold, Runs()[1].Style);
+        await tab.Session.Commands.Single(c => c.Id == "Kube.Logs.Export").Run();
+        Assert.Equal("Log saved", tab.Status);
         Assert.Equal("next! done", File.ReadAllText(file));
         colors.IsChecked = false;
-        Assert.True(plain.IsVisible);
-        Assert.Equal("next! done", plain.Text);
+        Assert.Equal("next! done", terminal.Snapshot.VisibleText());
+        Assert.All(Runs(), run => Assert.Equal(TerminalStyle.None, run.Style));
         colors.IsChecked = true;
-        Assert.False(plain.IsVisible);
+        Assert.Equal(TerminalStyle.Bold, Runs()[0].Style);
         host.Send(request.Request, new("result"));
-        await Until(() => HasText(window, "Stopped"));
+        await Until(() => tab.Status == "Stopped");
+    }
+
+    [AvaloniaFact]
+    public async Task HostedLogsFlushFinishedSourcesAndCancelOnlyRemainingStreamsOnClose()
+    {
+        using var tabs = new FakeTabs();
+        using var host = new Host(terminalHost: tabs.Open);
+        host.Launch("Logs…");
+        var tab = Assert.Single(tabs.Opened);
+        var first = Assert.Single(host.Sent("logs"));
+        host.Send(first.Request, new("result"));
+        await Until(() => tab.Status == "Stopped");
+        var options = Find<ToggleButton>(tab.Owner).Single(t => t.Content?.ToString() == "Log options");
+        options.IsChecked = true;
+        var picker = Assert.Single(Find<ListBox>(tab.Owner));
+        picker.SelectedItems!.Add(picker.Items[1]);
+        Click(tab.Owner, "Show logs");
+        var requests = host.Sent("logs").Skip(1).ToArray();
+        Assert.Equal(2, requests.Length);
+        host.Send(requests[0].Request, new("error", Error: "private detail"));
+        var terminal = tab.Session.View;
+        await Until(() => terminal.Snapshot!.VisibleText().Contains("Log stream failed"));
+        Assert.DoesNotContain("private detail", terminal.Snapshot!.VisibleText());
+        Assert.Equal("Reading 2 streams", tab.Status);
+        terminal.SendUserInput("ignored"u8.ToArray());
+        Assert.Empty(host.Sent("write"));
+        tab.Close();
+        await Until(() => host.Sent("cancel").Any());
+        Assert.Equal(requests[1].Request, Assert.Single(host.Sent("cancel")).Request);
     }
 
     [AvaloniaFact]
@@ -112,7 +145,7 @@ public sealed partial class PodToolPanelTests
         host.Send(request.Request, new("data", Data: Encoding.ASCII.GetBytes(new string('\n', 10001) + "last\n")));
         await Until(() => host.Sent("next").Count() > 1);
         await Task.Delay(320, TestContext.Current.CancellationToken);
-        Assert.DoesNotContain("last", Find<TextBox>(window).Single(t => t.IsReadOnly).Text ?? "");
+        Assert.DoesNotContain("last", Assert.Single(Find<TerminalControl>(window)).Snapshot!.VisibleText());
         pause.IsChecked = false;
         await Until(() => HasText(window, "older lines dropped"));
         host.Send(request.Request, new("result"));
@@ -122,6 +155,7 @@ public sealed partial class PodToolPanelTests
 
     private sealed class DelayedClose : MemoryStream
     {
+        public override bool CanSeek => false;
         internal readonly TaskCompletionSource Closing = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -164,12 +198,12 @@ public sealed partial class PodToolPanelTests
         var request = Assert.Single(host.Sent("logs"));
         host.Send(request.Request, new("data", Data: "\e[96mready\n"u8.ToArray()));
         host.Send(request.Request, new("result"));
-        await Until(() => Find<SelectableTextBlock>(window).Any());
-        var view = Find<SelectableTextBlock>(window).Single();
-        Assert.Equal("ready", Assert.Single(view.Inlines!.OfType<Run>()).Text);
+        var view = Assert.Single(Find<TerminalControl>(window));
+        await Until(() => view.Snapshot!.VisibleText() == "ready");
+        Assert.Equal("ready", Assert.Single(view.Snapshot!.Lines[0].Runs).Text);
         Click(window, "Export visible lines…");
         await Until(() => HasText(window, "operation ended unexpectedly"));
-        Assert.Equal("ready", Assert.Single(view.Inlines!.OfType<Run>()).Text);
+        Assert.Equal("ready", Assert.Single(view.Snapshot!.Lines[0].Runs).Text);
         Assert.False(HasText(window, "Log saved"));
     }
 }

@@ -48,12 +48,13 @@ public sealed partial class KubernetesWindow : Window
     private bool closing;
 
     private Func<Guid, WindowIcon?>? WorkspaceIcon { get; init; }
+    private Func<KubeTerminal, IKubeTerminalHost>? TerminalHost { get; init; }
 
-    internal static Task OpenAsync(Window owner, IKubeProfiles store, Func<Guid, Control>? icon = null,
+    internal static Task<bool> OpenAsync(Window owner, IKubeProfiles store, Func<Guid, Control>? icon = null,
         Func<Window, Guid, string, string, Task>? editIcon = null, Guid? selected = null,
-        Func<Guid, WindowIcon?>? workspaceIcon = null) =>
+        Func<Guid, WindowIcon?>? workspaceIcon = null, Func<KubeTerminal, IKubeTerminalHost>? terminalHost = null) =>
         new KubernetesWindow(store, icon: icon, editIcon: editIcon, selected: selected)
-            { WorkspaceIcon = workspaceIcon }.ShowDialog(owner);
+            { WorkspaceIcon = workspaceIcon, TerminalHost = terminalHost }.ShowDialog<bool>(owner);
 
     internal KubernetesWindow(IKubeProfiles store, Func<Task<Stream?>>? picker = null,
         Func<Guid, Control>? icon = null, Func<Window, Guid, string, string, Task>? editIcon = null,
@@ -551,7 +552,7 @@ public sealed partial class KubernetesWindow : Window
             client = new(store, await store.ConnectAsync(edit, stop.Token));
             stop.Token.ThrowIfCancellationRequested();
             window = new(client, edit, server.Text ?? "", route.SelectedItem?.ToString() ?? "")
-                { Icon = WorkspaceIcon?.Invoke(edit.Id) };
+                { Icon = WorkspaceIcon?.Invoke(edit.Id), TerminalHost = TerminalHost };
             window.Show();
             client = null;
         }
@@ -564,7 +565,7 @@ public sealed partial class KubernetesWindow : Window
             if (client != null) await client.DisposeAsync();
             EndRequest(stop);
         }
-        if (window?.IsVisible == true && !closing) Close();
+        if (window?.IsVisible == true && !closing) Close(true);
     }
 
     private async Task ShowInformation()

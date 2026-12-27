@@ -205,7 +205,8 @@ public sealed partial class PodToolPanelTests
         host.Send(request.Request, new("result"));
         await Until(() => Find<ListBox>(window).Single().IsEnabled);
         Edit(window, "Filter lines").Text = "Visible";
-        await Until(() => Find<TextBox>(window).Single(t => t.IsReadOnly).Text == "visible 🙂");
+        var terminal = Assert.Single(Find<TerminalView.TerminalControl>(window));
+        await Until(() => terminal.Snapshot!.VisibleText() == "visible 🙂");
         Click(window, "Export visible lines…");
         Assert.Equal("container.log", files.SuggestedName);
         var local = Path.Combine(folder.Root, "out.log");

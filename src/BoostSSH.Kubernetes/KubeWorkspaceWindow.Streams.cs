@@ -103,36 +103,72 @@ internal sealed partial class KubeWorkspaceWindow
     }
 
     private async Task OpenTerminal(PodContainer container, bool attach, string command = "sh", string arguments = "",
-        Guid? resume = null)
+        LiveClusterStream? resume = null)
     {
         var args = container.Execution(command, arguments, attach, true);
-        var tool = new PodTool(this, $"{(attach ? "Attach" : "Terminal")} · {container}");
+        var tool = new PodTool(this, $"{(attach ? "Attach" : "Terminal")} · {container.Namespace}/{container}")
+            { Recoverable = true, Placement = resume?.Placement };
         var terminal = new TerminalControl { FlowDirection = FlowDirection.LeftToRight };
         AutomationProperties.SetName(terminal, "Container terminal");
         int initialColumns = 80, initialRows = 24;
         void RememberSize(int columns, int rows) => (initialColumns, initialRows) = (columns, rows);
         terminal.ResizeRequested += RememberSize;
-        tool.Display(terminal);
+        tool.AddCommand("Files", "Files", async () =>
+        {
+            var (current, _) = await CurrentPod();
+            Reveal();
+            await ContainerFiles(current);
+        });
+        tool.AddCommand("Ports…", "Ports", async () =>
+        {
+            var (current, pod) = await CurrentPod();
+            Reveal();
+            await ForwardWindow(current.Target(), pod);
+        });
+        tool.AddCommand("Logs…", "Kube.Logs", async () =>
+        {
+            var (current, _) = await CurrentPod();
+            await ShowLogs([current], current);
+        });
+        async Task<(PodContainer, JsonObject)> CurrentPod()
+        {
+            var pod = await client.Call("get", container.Target(), tool.Stop);
+            tool.Stop.ThrowIfCancellationRequested();
+            // Restored exec streams have a pod UID but no recorded restart count.
+            var current = pod == null ? null : PodContainer.From(pod).FirstOrDefault(c =>
+                c.Uid == container.Uid && c.Name == container.Name && (container.Instance == "" || c == container));
+            if (current == null) throw new InvalidDataException("The pod or container changed. Reopen the pod before continuing.");
+            return (current, pod!.AsObject());
+        }
+        tool.DisplayTerminal(terminal, false);
         tool.Report("Opening terminal…");
         using var session = TrackSession(tool, attach ? "Attach" : "Terminal", $"{container.Namespace}/{container}", tool.Close);
         var stop = tool.Stop;
         try
         {
             if (resume == null) await container.Check(client, stop);
-            await using var stream = resume is { } id ? client.Resume(id) : client.Start("exec", args);
+            await using var stream = resume != null ? client.Resume(resume.Id) : client.Start("exec", args);
             if (resume == null) await ContainerTransfer.AwaitOpen(stream, stop);
+            tool.StreamOpened(stream);
             terminal.ResizeRequested -= RememberSize;
             await PumpTerminal(tool, terminal, stream, initialColumns, initialRows,
                 attach ? "Attached · Close to detach" : "Connected · Close to disconnect");
         }
         catch (Exception error) { tool.Failure(error); }
+        finally
+        {
+            terminal.ResizeRequested -= RememberSize;
+            tool.EndTerminal();
+        }
     }
 
     private static async Task PumpTerminal(PodTool tool, TerminalControl terminal, IWorkspaceTerminal stream,
         int initialColumns, int initialRows, string label)
     {
         var stop = tool.Stop;
-        using var engine = new TerminalEngine();
+        stop.ThrowIfCancellationRequested();
+        var engine = new TerminalEngine(terminalType: terminal.TerminalType);
+        engine.SetTheme(tool.Theme);
         var input = Channel.CreateBounded<(byte[]? Data, int Columns, int Rows)>(64);
         using var end = CancellationTokenSource.CreateLinkedTokenSource(stop);
         void Queue(byte[]? data, int columns = 0, int rows = 0)
@@ -141,12 +177,17 @@ internal sealed partial class KubeWorkspaceWindow
         }
         void Keys(byte[] bytes) => Queue(bytes);
         void Refresh(int offset) => terminal.Snapshot = engine.Snapshot(offset);
+        void ApplyTheme(int theme)
+        {
+            engine.SetTheme(theme);
+            Refresh(terminal.Snapshot?.ScrollOffset ?? 0);
+        }
         void Resize(int columns, int rows)
         {
             columns = Math.Clamp(columns, 2, TerminalEngine.MaxColumns);
             rows = Math.Clamp(rows, 2, TerminalEngine.MaxRows);
             engine.Resize(columns, rows);
-            Refresh(0);
+            Refresh(terminal.Snapshot?.ScrollOffset ?? 0);
             Queue(null, columns, rows);
         }
         async Task Send()
@@ -166,6 +207,14 @@ internal sealed partial class KubeWorkspaceWindow
         terminal.ScrollRequested += Refresh;
         terminal.ResizeRequested += Resize;
         engine.ResponseRequested += Keys;
+        tool.ThemeChanged += ApplyTheme;
+        // Keep scrollback available after EOF until the user closes the tab.
+        tool.Closed += (_, _) =>
+        {
+            terminal.ScrollRequested -= Refresh;
+            tool.ThemeChanged -= ApplyTheme;
+            engine.Dispose();
+        };
         try
         {
             tool.Report(label);
@@ -174,6 +223,7 @@ internal sealed partial class KubeWorkspaceWindow
             while (true)
             {
                 var frame = await stream.Next(end.Token);
+                end.Token.ThrowIfCancellationRequested();
                 if (frame.Complete) break;
                 if (frame.Data == null) continue;
                 engine.Feed(frame.Data);
@@ -184,7 +234,6 @@ internal sealed partial class KubeWorkspaceWindow
         finally
         {
             terminal.Input -= Keys;
-            terminal.ScrollRequested -= Refresh;
             terminal.ResizeRequested -= Resize;
             engine.ResponseRequested -= Keys;
             input.Writer.TryComplete();
@@ -258,8 +307,12 @@ internal sealed partial class KubeWorkspaceWindow
         return Task.CompletedTask;
     }
 
-    private sealed class PodTool : Window
+    private sealed partial class PodTool
     {
+        internal double Width { get; init; } = 920;
+        internal double Height { get; init; } = 620;
+        internal double MinWidth { get; init; } = 600;
+        internal double MinHeight { get; init; } = 380;
         private readonly KubeWorkspaceWindow workspace;
         private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
         internal CancellationToken Stop { get; }
@@ -268,21 +321,15 @@ internal sealed partial class KubeWorkspaceWindow
         internal PodTool(KubeWorkspaceWindow owner, string title)
         {
             workspace = owner;
-            Title = title;
-            Icon = owner.Icon;
-            WindowStartupLocation = WindowStartupLocation.CenterOwner;
-            Width = 920;
-            Height = 620;
-            MinWidth = 600;
-            MinHeight = 380;
-            var end = CancellationTokenSource.CreateLinkedTokenSource(owner.lifetime.Token);
+            this.title = title;
+            end = CancellationTokenSource.CreateLinkedTokenSource(owner.lifetime.Token);
             Stop = end.Token;
-            Closed += (_, _) => { end.Cancel(); end.Dispose(); };
         }
 
         internal void Report(string message)
         {
             status.Text = message;
+            host?.Report(message);
             workspace.SessionProgress?.Invoke();
         }
         internal void Failure(Exception error) => Report(error switch
@@ -333,8 +380,13 @@ internal sealed partial class KubeWorkspaceWindow
             DockPanel.SetDock(status, Dock.Bottom);
             panel.Children.Add(status);
             panel.Children.Add(body);
-            Content = panel;
-            Show(workspace);
+            window = new Window
+            {
+                Title = title, Icon = workspace.Icon, WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Width = Width, Height = Height, MinWidth = MinWidth, MinHeight = MinHeight, Content = panel
+            };
+            window.Closed += (_, _) => Finish();
+            window.Show(workspace);
         }
     }
 }

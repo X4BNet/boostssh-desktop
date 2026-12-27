@@ -41,6 +41,9 @@
     <Setter Property="FontFamily" Value="Segoe UI, Noto Sans, DejaVu Sans"/>
     <Setter Property="FontSize" Value="14"/>
   </Style>
+  <Style Selector="ScrollViewer.terminalTools">
+    <Setter Property="Background" Value="{DynamicResource Paper}"/>
+  </Style>
   <Style Selector="TextBlock.header">
     <Setter Property="FontWeight" Value="SemiBold"/>
     <Setter Property="FontSize" Value="15"/>

@@ -35,6 +35,8 @@ internal sealed partial class KubeWorkspaceWindow : Window
         LiveClusterStream[]? resumed = null)
     {
         this.client = client;
+        this.server = server;
+        this.route = route;
         FlowDirection = System.Globalization.CultureInfo.CurrentUICulture.TextInfo.IsRightToLeft
             ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
         this.profile = profile;
@@ -94,14 +96,27 @@ internal sealed partial class KubeWorkspaceWindow : Window
         panel.Children.Add(foot);
         panel.Children.Add(page);
         Content = panel;
+        bool opened = false;
         Opened += async (_, _) =>
         {
+            if (opened) return;
+            opened = true;
             foreach (var stream in resumed ?? []) _ = Safe(() => RestoreStream(stream));
             await Safe(LoadWorkspace);
+        };
+        Closing += (_, e) =>
+        {
+            if (hosted.Count == 0 || e.CloseReason != WindowCloseReason.WindowClosing) return;
+            // The workspace client also serves independent terminal tabs.
+            e.Cancel = true;
+            foreach (var child in OwnedWindows.ToArray()) child.Close();
+            view.Cancel();
+            Hide();
         };
         Closed += async (_, _) =>
         {
             lifetime.Cancel();
+            foreach (var tool in hosted.ToArray()) tool.Close();
             view.Cancel();
             await client.DisposeAsync();
         };
@@ -111,7 +126,7 @@ internal sealed partial class KubeWorkspaceWindow : Window
     {
         if (state.Kind == "exec")
         {
-            await OpenTerminal(new(state.Namespace, state.Name, state.Uid, state.Container, ""), state.Attach, resume: state.Id);
+            await OpenTerminal(new(state.Namespace, state.Name, state.Uid, state.Container, ""), state.Attach, resume: state);
             return;
         }
         var tool = new PodTool(this, "Port forward · " + state.Name);

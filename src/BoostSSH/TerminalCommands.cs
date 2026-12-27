@@ -75,7 +75,7 @@ internal sealed partial class SessionWindow
         {
             if (active == null) return;
             bool pointer = e.TryGetPosition(surface, out var point);
-            if (pointer && new Rect(surface.Bounds.Size).Contains(point) &&
+            if (pointer && !active.View.IsReadOnly && new Rect(surface.Bounds.Size).Contains(point) &&
                 active.View.Snapshot is { MouseMode: > 0, ScrollOffset: 0 }) return;
             e.Handled = true;
             ShowTerminalMenu(active, !pointer);
@@ -142,9 +142,18 @@ internal sealed partial class SessionWindow
             menu.Items.Add(share);
         }
         menu.Items.Add(Command(Strings.Get("Select all"), "SelectAll", session.View.SelectAll, "Ctrl+Shift+A"));
-        menu.Items.Add(new Separator());
-        menu.Items.Add(Command(Strings.Get("Paste"), "Paste", Paste, "Ctrl+Shift+V", needsShell: true));
-        menu.Items.Add(Command(Strings.Get("Run snippet…"), "RunSnippet", ChooseSnippet, needsShell: true));
+        if (!session.View.IsReadOnly)
+        {
+            menu.Items.Add(new Separator());
+            menu.Items.Add(Command(Strings.Get("Paste"), "Paste", Paste, "Ctrl+Shift+V", needsShell: true));
+            menu.Items.Add(Command(Strings.Get("Run snippet…"), "RunSnippet", ChooseSnippet, needsShell: true));
+        }
+        if (session.Cluster is { } cluster)
+        {
+            menu.Items.Add(new Separator());
+            foreach (var action in cluster.Commands)
+                menu.Items.Add(Command(Strings.Get(action.Title), action.Id, async () => await action.Run()));
+        }
         if (session.Address is null or { Protocol: "SSH" })
         {
             menu.Items.Add(new Separator());
@@ -225,6 +234,8 @@ internal sealed partial class SessionWindow
         bool accepted = await dialog.ShowDialog<bool>(this);
         if (active != session || !session.Alive || session.Closing) return;
         session.View.Focus();
-        if (accepted) session.SendInput((session.View.UseUtf8 ? Encoding.UTF8 : Encoding.Latin1).GetBytes(preview.Text + "\r"));
+        if (!accepted) return;
+        if (session.Cluster?.RunSnippet is { } run) run(preview.Text ?? "");
+        else session.SendInput((session.View.UseUtf8 ? Encoding.UTF8 : Encoding.Latin1).GetBytes(preview.Text + "\r"));
     }
 }

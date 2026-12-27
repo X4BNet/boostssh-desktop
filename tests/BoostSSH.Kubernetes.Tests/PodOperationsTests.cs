@@ -194,7 +194,9 @@ public sealed class PodOperationsTests
             Assert.Contains(fixture.Requests, r => r.Operation == "files" && r.Args.Str("path") == "/sample");
             dialog.Close();
             dialog = Open("Logs…");
-            Assert.Contains(dialog.GetVisualDescendants().OfType<TextBox>(), c => c.Text?.Contains("sample output") == true);
+            var logs = Assert.Single(dialog.GetVisualDescendants().OfType<TerminalView.TerminalControl>());
+            Assert.True(logs.IsReadOnly);
+            Assert.Contains("sample output", logs.Snapshot!.VisibleText());
             dialog.Close();
             dialog = Open("Port forward…");
             dialog.GetVisualDescendants().OfType<NumericUpDown>().Single(c => c.Minimum == 1).Value = 8080;

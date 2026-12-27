@@ -28,17 +28,29 @@ Select **Save view** to keep the current kind, API version, namespace, selectors
 
 Under **History → Local workspace**, enter a name and select **Save a copy** to keep a separate set of views, drafts and bookmarks for this context and server. If a second window changes the original, use **Load / reload** to read its changes, or save your local state as another copy. Close open tools before switching copies.
 
-**Pods** expose per-container logs, interactive exec and attach, one-shot commands, remote files and TCP forwarding. Some file actions require utilities inside the container. Workloads expose logs across matching pods. Service and pod forwards listen locally. Close a forward to stop it. Closing a workspace ends the connections it owns.
+**Pods** expose per-container logs, interactive exec and attach, one-shot commands, remote files and TCP forwarding. Some file actions require utilities inside the container. Workloads expose logs across matching pods. Service and pod forwards listen locally. Close a forward to stop it.
+
+### Terminal windows and tabs
+
+**kubectl…**, **Terminal…**, **Attach…**, **Run in terminal…**, **Logs…** and **Workload logs…** open in the same terminal windows as SSH on Windows and Linux. Each opens separately by default. Turn on **Open connections as tabs** in Settings to group sessions automatically. To put the first tool from a new workspace in a particular window, choose **+** in that window, then open the cluster from the launcher.
+
+Drag a tab to reorder it or drop it into another window. **Ctrl+Tab** switches tabs, **Ctrl+Shift+D** detaches the current tab and **Ctrl+Shift+W** closes it. Right-click or press **Shift+F10** for the session menu. **Info…** shows the cluster context, server and route. In a container shell, **Files**, **Ports…** and **Logs…** use that pod. Review a snippet before sending it. The kubectl console accepts one supported command at a time.
+
+Log tabs are read-only. Use **Ctrl+Shift+C** to copy selected output, **Page Up** to read earlier lines and **Latest** to return to the live stream. **Pause display** holds the view while collection continues. **Log options** includes the container selection, timestamps, previous logs, line wrapping, ANSI colors and export. Stop the stream before changing sources.
+
+Closing the workspace leaves its terminal tabs running. Use **Show Kubernetes workspace** in a tab's menu to return. If the workspace is closed, closing its last tab releases the cluster connection. Closing a terminal stops that session. Moving it keeps the stream connected.
 
 Use **Sessions…** to review running tools and transfers, return to a window or stop an operation. Review past activity before starting a transfer again. For pod and node debugging, choose an image preset or enter a trusted image. Check the requested privileges and the target before confirming. Use **Clean up debug pods…** to review and remove tracked temporary pods.
 
-If the desktop window process crashes while the broker stays alive, unlock BoostSSH to resume active container terminals and forwards. Previous terminal output is not replayed. Reopen logs, local shells and watches, check any interrupted transfer and verify the state of a pending change before retrying. Locking the app or removing the profile closes the corresponding sessions.
+If the desktop window process crashes while the broker stays alive, unlock BoostSSH to resume active container terminals and forwards. BoostSSH restores the most recent window and tab placement received for each running container terminal. Previous terminal output is not replayed. Reopen logs, kubectl consoles, local shells and watches, check any interrupted transfer and verify the state of a pending change before retrying. Locking the app or removing the profile closes the corresponding sessions.
 
 **kubectl…** opens a broker-managed command console. Type `help` for supported commands. Use Tab for completion and the arrow keys for history. It accepts a restricted subset of kubectl commands, including entry into interactive container sessions. The broker runs the installed client. The console never receives the stored kubeconfig.
 
-For local pipelines, choose **kubectl… → Open local Bash…**. This needs Git Bash from Git for Windows in its standard installation directory or `/bin/bash` on Linux. Try `kubectl get pods | head`. BoostSSH asks before sharing the result of each supported query with the shell. Check the command, cluster and namespace. Use the main console for interactive exec and attach. Arbitrary kubectl flags, plugins and changes through this bridge are disabled.
+For local pipelines, right-click in the kubectl console and choose **Open local Bash…**. This needs Git Bash from Git for Windows in its standard installation directory or `/bin/bash` on Linux. Try `kubectl get pods | head`. BoostSSH asks before sharing the result of each supported query with the shell. Check the command, cluster and namespace. Use the main console for interactive exec and attach. Arbitrary kubectl flags, plugins and changes through this bridge are disabled.
 
 Bash runs locally with your operating system permissions. It starts in your user folder with a temporary home directory, a minimal environment and no saved Bash history. It can read local files and write output wherever your account has access. Only run trusted commands. Save files you want to keep outside the temporary home.
+
+### Applications
 
 **Applications** exposes Helm releases and GitOps resources when authorized. Review the exact chart, release and namespace before installing, upgrading, rolling back or uninstalling. Argo CD and Flux require their respective controllers.
 

@@ -73,6 +73,7 @@ internal sealed class LogHistory(int maxChars = 2 * 1024 * 1024, int maxLines = 
     private int length, styleCount;
     internal int Dropped { get; private set; }
     internal int Revision { get; private set; }
+    internal IEnumerable<(string Text, LogSpan[] Spans)> Lines => lines;
     internal void Append(string line, LogSpan[]? spans = null)
     {
         if (line.Length > maxChars)

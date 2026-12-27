@@ -73,7 +73,7 @@ internal sealed partial class App : Application
         {
             var workspace = new BoostSSH.Kubernetes.KubeWorkspaceWindow(
                 new(clusterStore, saved.Session), saved.Profile, saved.Server, saved.Route, saved.Streams)
-                { Icon = SessionWindow.ClusterIcon(this, saved.Profile.Id) };
+                { Icon = SessionWindow.ClusterIcon(this, saved.Profile.Id), TerminalHost = CreateKubeHost() };
             workspace.Show();
         }
         Assistant.Start();
@@ -111,10 +111,12 @@ internal sealed partial class App : Application
         var previous = TerminalOptions;
         TerminalOptions = TerminalPreferences.Read(Account.State, Options.Font);
         BackspaceCharacter = TerminalOptions.Backspace;
-        foreach (var session in live.Values)
+        foreach (var session in Terminals)
         {
             ApplyTerminalAppearance(session.View);
-            if (previous.Theme != TerminalOptions.Theme && session.Alive && !session.Closing)
+            if (previous.Theme == TerminalOptions.Theme || session.Closing) continue;
+            if (session.Cluster != null) session.Cluster.SetTheme(TerminalOptions.Theme);
+            else if (session.Alive)
                 Send(new(Op.Theme, session.Id, A: TerminalOptions.Theme));
         }
         var theme = Account.State.GetPreference("theme:dark");
@@ -148,7 +150,7 @@ internal sealed partial class App : Application
         Store.Set("options", options);
         Options = options;
         ApplySyncedPreferences();
-        foreach (var s in live.Values) s.View.FontSize = Options.Font;
+        foreach (var s in Terminals) s.View.FontSize = Options.Font;
         foreach (var window in Windows.Values) window.FitTabs();
     }
 
@@ -237,7 +239,7 @@ internal sealed partial class App : Application
                 live.Add(msg.Id, s);
                 var placement = msg.Place ?? new Placement(Guid.NewGuid());
                 var destination = GetWindow(placement);
-                destination.Add(s, placement.Active);
+                destination.Add(s, placement.Active, requested ? null : placement.Index);
                 // The worker may have changed theme since its original recovery header.
                 Send(new(Op.Theme, s.Id, A: TerminalOptions.Theme));
                 if (requested && placement.Active && destination.WindowState == WindowState.Minimized)
@@ -330,13 +332,7 @@ internal sealed partial class App : Application
         if (Account.State.BlockedConnections.Contains(p.Id)) throw new InvalidOperationException("Resolve this connection’s sync conflicts before connecting.");
         Route(p, available ?? Account.State.Connections);
         Guid id = Guid.NewGuid();
-        if (group == null && (tabs ?? Options.Tabs))
-        {
-            var visible = Windows.Values.Where(x => x.IsVisible);
-            group = (visible.FirstOrDefault(x => x.WindowState != WindowState.Minimized)
-                ?? visible.FirstOrDefault())?.Group;
-            if (group == null && pendingGroups.Count != 0) group = pendingGroups.Values.First().Group;
-        }
+        if (group == null && (tabs ?? Options.Tabs)) group = DefaultTabGroup();
         var placement = new Placement(group ?? Guid.NewGuid(), Active: true);
         string ticket = issue(new(id, p, Account.Revision, startup, forwards, collection));
         pendingGroups.Add(id, (placement.Group, p.Id));

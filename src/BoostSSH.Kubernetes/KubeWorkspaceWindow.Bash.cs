@@ -15,7 +15,7 @@ internal sealed partial class KubeWorkspaceWindow
         int columns = 80, rows = 24;
         void Remember(int width, int height) => (columns, rows) = (width, height);
         terminal.ResizeRequested += Remember;
-        tool.Display(terminal);
+        tool.DisplayTerminal(terminal, false);
         terminal.ResizeRequested -= Remember;
         using var active = TrackSession(tool, "Local Bash", $"{profile.Name}/{ns}", tool.Close);
         try
@@ -29,6 +29,7 @@ internal sealed partial class KubeWorkspaceWindow
             tool.Report("Install Git for Windows (Git Bash) or /bin/bash on Linux to open a local shell.");
         }
         catch (Exception error) { tool.Failure(error); }
+        finally { tool.EndTerminal(); }
 
         async Task<string> Approve(string command, CancellationToken token)
         {
@@ -37,7 +38,7 @@ internal sealed partial class KubeWorkspaceWindow
             {
                 using var stop = CancellationTokenSource.CreateLinkedTokenSource(token, tool.Stop);
                 stop.Token.ThrowIfCancellationRequested();
-                bool approved = await Alert(tool, "Share the result with local Bash?",
+                bool approved = await Alert(tool.OwnerWindow, "Share the result with local Bash?",
                     $"{profile.Name} · {profile.Context} · {ns}\n\nkubectl {command}\n\n" +
                     "Tools running in this shell can read and save the output. Approve only queries you requested.", true);
                 if (!approved) throw new OperationCanceledException();

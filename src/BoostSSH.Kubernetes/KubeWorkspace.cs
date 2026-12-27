@@ -8,10 +8,18 @@ internal sealed record KubeRoute(string Id, string Name, bool Available = true)
     public override string ToString() => Name;
 }
 
+internal sealed record KubePlacement(Guid Group, int Index, int X, int Y, double Width, double Height, bool Active)
+{
+    // Allow secondary monitors to the left or above the primary display.
+    internal bool IsValid => Group != Guid.Empty && Index is >= 0 and < 4096
+        && X is >= -131072 and <= 131072 && Y is >= -131072 and <= 131072
+        && Width is > 0 and <= 32768 && Height is > 0 and <= 32768;
+}
+
 internal sealed record WorkspaceMessage(Guid Session, Guid Request, string Operation, JsonObject Args,
-    byte[]? Data = null, int Columns = 0, int Rows = 0);
+    byte[]? Data = null, int Columns = 0, int Rows = 0, KubePlacement? Placement = null);
 internal sealed record LiveClusterStream(Guid Id, string Kind, string Namespace, string Name, string Uid,
-    string Container, bool Attach, int Port);
+    string Container, bool Attach, int Port, KubePlacement? Placement = null);
 internal sealed record LiveWorkspace(Guid Session, KubeEdit Profile, string Server, string Route, LiveClusterStream[] Streams);
 internal sealed record WorkspaceFrame(string Event, JsonNode? Result = null, byte[]? Data = null, int Port = 0,
     string? Error = null)
@@ -137,6 +145,9 @@ internal sealed class WorkspaceStream(IKubeProfiles profiles, WorkspaceMessage r
 
     public async Task Resize(int columns, int rows, CancellationToken token) =>
         (await profiles.ExchangeAsync(Control("resize") with { Columns = columns, Rows = rows }, token)).Checked();
+
+    internal async Task Remember(KubePlacement place, CancellationToken token) =>
+        (await profiles.ExchangeAsync(Control("layout") with { Placement = place }, token)).Checked();
 
     internal async Task Finish(CancellationToken token) =>
         (await profiles.ExchangeAsync(Control("eof"), token)).Checked();

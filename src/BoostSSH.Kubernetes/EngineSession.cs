@@ -52,7 +52,7 @@ internal sealed partial class EngineSession : IDisposable
         internal readonly Channel<WorkspaceFrame> Queue = Channel.CreateBounded<WorkspaceFrame>(32);
         internal int Reading;
         internal volatile bool Open;
-        internal LiveClusterStream? Live;
+        internal volatile LiveClusterStream? Live;
     }
 
     private EngineSession(Process process, OperationFolder folder, LocalProfile profile, IDisposable? route, string? dialAddress)
@@ -254,6 +254,17 @@ internal sealed partial class EngineSession : IDisposable
         lifetime.ThrowIfCancellationRequested();
         switch (op)
         {
+            case "layout":
+                // Recovery metadata belongs to the open stream in this broker.
+                // It must never reach the engine, the cluster or saved preferences.
+                token.ThrowIfCancellationRequested();
+                if (!requests.TryGetValue(id, out var target) || !target.Open ||
+                    target.Live is not { Kind: "exec" } terminal)
+                    throw new InvalidDataException("The container terminal is not open.");
+                if (message.Placement is not { IsValid: true } place)
+                    throw new InvalidDataException("Invalid terminal placement.");
+                target.Live = terminal with { Placement = place };
+                break;
             case "kubectl":
                 await RefreshBeforeRequest(token);
                 return await RunConsoleCommand(message, token);

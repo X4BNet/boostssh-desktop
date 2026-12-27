@@ -285,6 +285,29 @@ public sealed class WorkspaceTests
         Assert.Equal(bad, WorkspaceResources.NeedsAttention(JsonNode.Parse(raw)!));
 
     [Fact]
+    public async Task ResumedTerminalSendsOnlyThePlacementAndItsExistingHandlesToTheBroker()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var workspace = Guid.NewGuid();
+        var handle = Guid.NewGuid();
+        var api = new Cluster { Reply = _ => new("ok") };
+        var client = new WorkspaceClient(api, workspace);
+        await using var stream = client.Resume(handle);
+        var placement = new KubePlacement(Guid.NewGuid(), 3, -880, 40, 880, 512.5, false);
+        await stream.Remember(placement, token);
+        var message = Assert.Single(api.Calls);
+        Assert.Equal(workspace, message.Session);
+        Assert.Equal(handle, message.Request);
+        Assert.Equal("layout", message.Operation);
+        Assert.Equal(placement, message.Placement);
+        Assert.Empty(message.Args);
+        Assert.Null(message.Data);
+        Assert.Throws<InvalidDataException>(() => ClusterProtocol.Validate(message));
+        api.Reply = _ => new("error", Error: "Session ended");
+        await Assert.ThrowsAsync<InvalidDataException>(() => stream.Remember(placement, token));
+    }
+
+    [Fact]
     public async Task StreamKeepsOneIdForDataResizeAndCancel()
     {
         var token = TestContext.Current.CancellationToken;

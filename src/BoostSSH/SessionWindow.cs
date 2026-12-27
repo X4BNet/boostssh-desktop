@@ -6,6 +6,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using BoostSSH.Kubernetes;
 using BoostSSH.TerminalView;
 using static BoostSSH.Ui;
 
@@ -20,33 +21,35 @@ internal sealed partial class Session
     public string Message { get; private set; } = Strings.Get("Connecting…");
     public bool Alive = true, Closing;
     internal Placement? LastPlacement;
+    internal int? RecoveryIndex;
     internal SessionDetails? Details;
     public SessionWindow Window = null!;
     public TerminalControl View { get; }
+    internal KubeTerminal? Cluster { get; }
 
     private readonly App app;
 
-    public Session(App app, Guid id, string name, SessionAddress? address = null)
+    public Session(App app, Guid id, string name, SessionAddress? address = null, KubeTerminal? cluster = null)
     {
         this.app = app;
         Address = address;
         Id = id;
         Name = string.IsNullOrWhiteSpace(name) ? address?.Endpoint ?? Strings.Get("Terminal") : name;
-        View = new TerminalControl
-        {
-            FlowDirection = FlowDirection.LeftToRight,
-            FontSize = app.Options.Font, TerminalType = address?.TerminalType ?? app.TerminalOptions.Type,
-            UseUtf8 = address?.Utf8 ?? app.TerminalOptions.Utf8, BackspaceCharacter = app.BackspaceCharacter
-        };
+        Cluster = cluster;
+        View = cluster?.View ?? new TerminalControl { FlowDirection = FlowDirection.LeftToRight };
+        View.TerminalType = address?.TerminalType ?? app.TerminalOptions.Type;
+        View.UseUtf8 = address?.Utf8 ?? app.TerminalOptions.Utf8;
         app.ApplyTerminalAppearance(View);
         View.SoundBellRequested += () => { if (!TerminalBell.TryPlay()) View.FlashBell(); };
-        AutomationProperties.SetName(View, Strings.Get("Terminal"));
         View.LinkRequested += async uri =>
         {
             if (uri.Scheme is not ("http" or "https") || await Choose(Window, "Open link", uri.AbsoluteUri, "Open", "Cancel") != "Open") return;
             try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true }); }
             catch (Exception e) { await Warn(Window, e.Message); }
         };
+        // Workspace tools wire their own input, resize and scroll handlers.
+        if (cluster != null) return;
+        AutomationProperties.SetName(View, Strings.Get("Terminal"));
         View.Input += SendInput;
         View.ScrollRequested += offset => app.Send(new(Op.Scroll, Id, A: offset));
         View.ResizeRequested += (w, h) => app.Send(new(Op.Resize, Id, A: w, B: h));
@@ -55,6 +58,7 @@ internal sealed partial class Session
     internal void SendInput(byte[] bytes)
     {
         if (!Alive || Closing) return;
+        if (Cluster != null) { View.SendUserInput(bytes); return; }
         for (int pos = 0; pos < bytes.Length; pos += 32768)
             app.Send(new(Op.Input, Id, Data: bytes.AsSpan(pos, Math.Min(32768, bytes.Length - pos)).ToArray()));
     }
@@ -65,6 +69,7 @@ internal sealed partial class Session
     internal async Task<Packet> Call(Packet request, CancellationToken cancellationToken)
     {
         if (!Alive || Closing) throw new IOException("This session has disconnected.");
+        if (Cluster != null) throw new IOException("This operation requires a terminal worker.");
         var id = Guid.NewGuid();
         var task = new TaskCompletionSource<Packet>(TaskCreationOptions.RunContinuationsAsynchronously);
         requests[id] = task;
@@ -114,6 +119,7 @@ internal sealed partial class SessionWindow : Window
     public string Caption => active?.Name ?? Strings.Get("Terminal");
     public bool HasRunning => tabs.Any(x => x.Alive);
     internal IEnumerable<Session> LiveSessions => tabs.Where(x => x.Alive && !x.Closing);
+    internal IEnumerable<Session> ClusterSessions => tabs.Where(x => x.Cluster != null);
     private readonly DispatcherTimer save = new() { Interval = TimeSpan.FromMilliseconds(180) };
 
     public SessionWindow(App app, Placement p)
@@ -136,7 +142,13 @@ internal sealed partial class SessionWindow : Window
             e.Cancel = true;
             Dispatcher.UIThread.Post(() => _ = CloseSessions([.. tabs]));
         };
-        Closed += (_, _) => { save.Stop(); app.Windows.Remove(Group); app.CheckExit(); };
+        Closed += (_, _) =>
+        {
+            save.Stop();
+            app.Windows.Remove(Group);
+            foreach (var session in ClusterSessions.ToArray()) session.Cluster!.Closed();
+            app.CheckExit();
+        };
         PositionChanged += (_, _) => SaveSoon();
         SizeChanged += (_, _) => { FitTabs(); SaveSoon(); };
         save.Tick += (_, _) => { save.Stop(); Remember(); };
@@ -177,21 +189,28 @@ internal sealed partial class SessionWindow : Window
             var place = new Placement(Group, i, false, Position.X, Position.Y, Bounds.Width, Bounds.Height, active == s);
             if (s.Alive && place != s.LastPlacement)
             {
-                app.Send(new(Op.Layout, s.Id, Place: place));
+                if (s.Cluster == null) app.Send(new(Op.Layout, s.Id, Place: place));
+                else if (place.Width > 0 && place.Height > 0)
+                    s.Cluster.Remember?.Invoke(new(Group, i, place.X, place.Y, place.Width, place.Height, place.Active));
                 s.LastPlacement = place;
             }
         }
     }
 
-    public void Add(Session s, bool focus)
+    public void Add(Session s, bool focus, int? recoveryIndex = null)
     {
         s.Window = this;
-        tabs.Add(s);
+        // Workspace streams and worker sessions are recovered independently.
+        // Either can be the first to recreate a mixed window.
+        s.RecoveryIndex = recoveryIndex;
+        int index = recoveryIndex.HasValue ? tabs.FindIndex(t => t.RecoveryIndex > recoveryIndex) : -1;
+        if (index < 0) index = tabs.Count;
+        tabs.Insert(index, s);
         // Keep one set of controls and drag handlers for the lifetime of a tab.
         var header = CreateTab(s);
         headers.Add(s.Id, header);
         // Keep the virtual panel's slots stable while dragging between them.
-        strip.Items.Add(new Grid { Children = { header.Root } });
+        strip.Items.Insert(index, new Grid { Children = { header.Root } });
         if (focus || active == null) ApplyWindowIcon(header.Artwork);
         // Older layouts could mark a terminal hidden. Always recover it visibly.
         if (!IsVisible) Show();
@@ -205,7 +224,7 @@ internal sealed partial class SessionWindow : Window
         if (active != s) ContextMenu?.Close();
         active = s;
         ApplyWindowIcon(header.Artwork);
-        surface.Content = s.View;
+        surface.Content = s.Cluster?.Content ?? s.View;
         FitTabs();
         UpdateTitle();
         app.Launcher?.UpdateTarget();
@@ -269,7 +288,12 @@ internal sealed partial class SessionWindow : Window
         if (tabs.Count != 0) Select(active ?? tabs[Math.Min(index, tabs.Count - 1)]);
     }
 
-    public void Remove(Session s) { Release(s); CloseIfEmpty(); }
+    public void Remove(Session s)
+    {
+        Release(s);
+        s.Cluster?.Closed();
+        CloseIfEmpty();
+    }
     public void CloseIfEmpty()
     {
         if (tabs.Count == 0) { allowClose = true; Close(); }
@@ -293,14 +317,18 @@ internal sealed partial class SessionWindow : Window
             if (alive.Length > 0 && app.Options.Ask)
             {
                 var subject = alive.Length == 1 ? alive[0].Name : $"all {alive.Length} sessions in this window";
-                var response = await Choose(this, "Close connection",
-                    $"Disconnect {subject}?\n\nThis stops the terminal, file transfers and port forwards.",
+                var message = alive.Any(s => s.Cluster != null)
+                    ? $"Disconnect {subject}?\n\nThis closes the selected terminals and log streams."
+                    : $"Disconnect {subject}?\n\nThis stops the terminal, file transfers and port forwards.";
+                var response = await Choose(this, "Close connection", message,
                     "Disconnect", "Cancel");
                 if (response != "Disconnect") return;
             }
             foreach (var s in targets)
             {
-                if (!s.Alive) Remove(s);
+                if (s.Window != this || !headers.ContainsKey(s.Id) || s.Closing) continue;
+                if (s.Cluster != null) s.CloseCluster();
+                else if (!s.Alive) Remove(s);
                 else { s.Closing = true; app.Send(new(Op.Close, s.Id)); }
             }
             app.Launcher?.UpdateTarget();
