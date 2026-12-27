@@ -121,6 +121,8 @@ public class ProcessTests
         var tail = await finalRead;
         Assert.Equal(Op.Frame, tail.Kind);
         Assert.Contains("last message", JsonSerializer.Deserialize<TerminalSnapshot>(tail.Data!)!.VisibleText());
+        Assert.Equal("Disconnected", tail.Details?.State);
+        Assert.Equal("first message\r\n".Length + "last message".Length, tail.Details?.BytesReceived);
     }
 
     [Fact]

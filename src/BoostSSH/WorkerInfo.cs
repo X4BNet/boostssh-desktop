@@ -12,12 +12,16 @@ internal sealed partial class Worker
 {
     private StartSpec? infoSpec;
     private SshShell? infoSsh;
+    private SshConnectionInfo? negotiatedInfo;
     private SshConnectionInfo? moshBootstrap;
     private string? moshEndpoint;
     private long receivedBytes, sentBytes;
     private readonly long startedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
-    private SessionDetails SnapshotInfo() => new(infoSpec?.Protocol ?? "", ready ? "Connected" : "Connecting",
-        Interlocked.Read(ref receivedBytes), Interlocked.Read(ref sentBytes),
-        infoSsh?.GetConnectionInfo() ?? moshBootstrap, moshEndpoint, startedAt);
+    private SessionDetails SnapshotInfo(bool refreshEncryption = true)
+    {
+        if (refreshEncryption) negotiatedInfo = infoSsh?.GetConnectionInfo() ?? moshBootstrap;
+        return new(infoSpec?.Protocol ?? "", ready ? "Connected" : "Connecting",
+            Interlocked.Read(ref receivedBytes), Interlocked.Read(ref sentBytes), negotiatedInfo, moshEndpoint, startedAt);
+    }
 }

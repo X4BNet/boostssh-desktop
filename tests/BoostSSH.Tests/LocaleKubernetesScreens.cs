@@ -19,6 +19,8 @@ public sealed partial class LocaleUiTests
         public KubeProfileView[] Remove(Guid id) => throw new InvalidOperationException();
         public async Task<string> RunAsync(KubeEdit edit, Query query, QueryProgress progress, CancellationToken token)
         {
+            if (query.Operation == Operation.ConnectionInfo)
+                return "Connection status: Connected\nServer version: v1.37.4\nkubectl client version: 1.37.4";
             if (!saving)
             {
                 saving = true;
@@ -71,6 +73,8 @@ public sealed partial class LocaleUiTests
             Click("Run");
             Assert.Contains("pod-1", Find<TextBox>("Output").Text);
             Observe("kube-results", window);
+            Click("Info");
+            Cancel("kube-info");
         }
         finally { window.Close(); }
     }
