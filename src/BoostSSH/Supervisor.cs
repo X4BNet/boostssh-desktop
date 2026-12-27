@@ -17,7 +17,8 @@ internal sealed class Supervisor(string instance, CredentialBroker? broker = nul
             : new SessionAddress(start.Protocol.ToUpperInvariant(), ConnectionAddress.Format(start.Protocol, start.User, start.Host, start.Port));
         string label = string.IsNullOrWhiteSpace(open.Text) ? address.Protocol == "Local" ? address.Endpoint : start.Host : open.Text;
         return new(Op.Attached, open.Id, label, Place: open.Place,
-            Address: address with { ProfileId = open.Address?.ProfileId });
+            Address: address with { ProfileId = open.Address?.ProfileId,
+                TerminalType = start.TerminalType, Utf8 = start.Utf8, Theme = start.Theme });
     }
 
     private sealed class Live(Packet open, Link link)
@@ -215,7 +216,8 @@ internal sealed class Supervisor(string instance, CredentialBroker? broker = nul
             if (broker != null)
             {
                 if (msg.Kind is not (Op.Layout or Op.Close or Op.Answer or Op.Input or Op.Resize or Op.Scroll
-                    or Op.Drawn or Op.Files or Op.Download or Op.Upload or Op.Forward or Op.ListForwards or Op.StopForward or Op.Info))
+                    or Op.Drawn or Op.Files or Op.Download or Op.Upload or Op.Forward or Op.ListForwards or Op.StopForward or Op.Info or Op.Theme))
+
                     return true;
                 if (msg.Kind == Op.Answer && !broker.DesktopReply(msg)) msg = msg with { Text = null };
                 if (msg.Kind == Op.Close) broker.End(msg.Id);

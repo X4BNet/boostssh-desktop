@@ -472,6 +472,13 @@ public sealed class TerminalCommandTests
         var input = await d.Read(Op.Input);
         Assert.Equal(second.Id,input.Id);
         Assert.Equal("second\rnext\r",Encoding.UTF8.GetString(input.Data!));
+        second.View.UseUtf8 = false;
+        d.Account.Edit(state => state.Upsert(new SyncedSnippet(Guid.NewGuid().ToString(), "C", "café")));
+        Click(w, "RunSnippet");
+        var legacy = Assert.Single(w.OwnedWindows);
+        Get<ComboBox>(legacy, "RunSnippetChoice").SelectedIndex = 2;
+        Click(legacy, "Run");
+        Assert.Equal(new byte[] { 0x63, 0x61, 0x66, 0xe9, 0x0d }, (await d.Read(Op.Input)).Data);
         Click(w, "RunSnippet");
         dialog = Assert.Single(w.OwnedWindows);
         second.Alive = false;

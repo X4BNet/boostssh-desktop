@@ -133,8 +133,11 @@ internal sealed partial class CredentialBroker
             var route = App.Route(p, Available);
             hops = new[] { p }.Concat(route).Select(c => new Hop(c, Lookup(c.IdentityId))).ToArray();
             if (saved != null && p.Protocol == "ssh" && p.Username == saved.Username) forwarded = broker.Forwarding(saved, shared, ValidRoute);
+            var terminal = TerminalPreferences.Read(State, 15);
             StartSpec Spec(Hop hop) => new(hop.Target.Host, hop.Target.Port, hop.Target.Username, hop.Target.Protocol,
-                PqOnly: pq, LoginAgent: !string.IsNullOrWhiteSpace(hop.Identity?.PrivateKey));
+                PqOnly: pq, LoginAgent: !string.IsNullOrWhiteSpace(hop.Identity?.PrivateKey),
+                TerminalType: hop.Target.Protocol == "ssh" ? terminal.Type : "xterm-256color",
+                Utf8: hop.Target.Protocol is not ("ssh" or "telnet") || terminal.Utf8, Theme: terminal.Theme);
             return Spec(hops[0]) with
             {
                 JumpHosts = hops.Skip(1).Select(Spec).ToArray(), MoshCommand = p.MoshCommand,

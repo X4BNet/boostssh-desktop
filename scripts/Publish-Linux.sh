@@ -22,5 +22,5 @@ for pack in microsoft.netcore.app.runtime.$rid microsoft.netcore.app.runtime.nat
   cp "$NUGET_PACKAGES/$pack/$runtime/"{LICENSE.TXT,THIRD-PARTY-NOTICES.TXT} "$out/dotnet/$pack/"
 done
 tar -czf "$archive" -C "$out" BoostSSH BoostSSH.Worker libboostssh-pty.so libe_sqlite3.so dotnet \
-  -C "$PWD" LICENSE docs/linux.md THIRD_PARTY_NOTICES.md assets/license_unicode_cldr.txt src/BoostSSH/Fonts/OFL.txt
+  -C "$PWD" LICENSE docs/linux.md THIRD_PARTY_NOTICES.md assets/license_unicode_cldr.txt src/BoostSSH/Fonts/OFL.txt assets/licenses/Terminal-fonts.txt
 sha256sum "$archive"

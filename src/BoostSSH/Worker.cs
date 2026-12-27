@@ -54,6 +54,7 @@ internal sealed partial class Worker(Link parent, string? profileRoot = null) : 
     private readonly Channel<Packet> commands = Channel.CreateBounded<Packet>(32);
     private readonly ByteRing outbound = new(32768);
     private bool painting, hidden;
+    private bool utf8 = true;
     private volatile bool ready;
     private volatile Packet? connecting;
     private int offset;
@@ -122,7 +123,7 @@ internal sealed partial class Worker(Link parent, string? profileRoot = null) : 
 
     private SshOptions Options(StartSpec spec, int index = 0) => new(spec.Host, spec.Port, spec.User)
     {
-        Columns = 90, Rows = 28,
+        Columns = 90, Rows = 28, TerminalType = TerminalCatalog.Type(spec.TerminalType),
         LoginAgent = spec.LoginAgent ? new PrivateAgent(this, Op.AgentLogin, index) : null,
         ForwardedAgent = spec.ForwardAgent && index == 0 ? new PrivateAgent(this, Op.AgentForward, 0) : null,
         RequirePostQuantum = spec.PqOnly, JumpHosts = (spec.JumpHosts ?? [])
@@ -140,6 +141,9 @@ internal sealed partial class Worker(Link parent, string? profileRoot = null) : 
     private async Task RunSession(StartSpec spec)
     {
         infoSpec = spec;
+        utf8 = spec.Utf8;
+        engine.SetTheme(spec.Theme);
+
         var ct = stop.Token;
         var reader = Receive(ct);
         try
@@ -161,16 +165,17 @@ internal sealed partial class Worker(Link parent, string? profileRoot = null) : 
             await parent.Send(new(Op.Ready, Details: SnapshotInfo()), ct);
             if (spec.Protocol == "ssh" && profileRoot != null)
             {
-                try { recording = BoostSSH.Transcripts.TranscriptWriter.Open(profileRoot, spec.Host, spec.User); }
+                try { recording = BoostSSH.Transcripts.TranscriptWriter.Open(profileRoot, spec.Host, spec.User, utf8); }
                 catch (Exception) { await parent.Send(new(Op.Notice, Text: "Could not start transcript"), ct); }
                 if (recording != null) await parent.Send(new(Op.Notice, Text: "Recording"), ct);
             }
             if (!string.IsNullOrEmpty(spec.Startup))
             {
-                var startup = Encoding.UTF8.GetBytes(spec.Startup + "\r");
+                var startup = (utf8 ? Encoding.UTF8 : Encoding.Latin1).GetBytes(spec.Startup + "\r");
                 await shell.WriteAsync(startup, ct);
                 Interlocked.Add(ref sentBytes, startup.Length);
             }
+
 
             var output = Consume(shell, ct);
             var drawing = Draw(ct);
@@ -248,6 +253,9 @@ internal sealed partial class Worker(Link parent, string? profileRoot = null) : 
                             if (!hidden) MarkDirty();
                         }
                         break;
+                    case Op.Theme:
+                        lock (gate) { engine.SetTheme(msg.A); MarkDirty(); }
+                        break;
                     case Op.Scroll:
                         lock (gate) { offset = Math.Clamp(msg.A, 0, 10000); MarkDirty(); }
                         break;
@@ -284,7 +292,8 @@ internal sealed partial class Worker(Link parent, string? profileRoot = null) : 
                 while (input.Count > 0)
                 {
                     int n = input.Used.Length;
-                    engine.Feed(input.Used.Span);
+                    if (utf8) engine.Feed(input.Used.Span);
+                    else engine.FeedLatin1(input.Used.Span);
                     input.Consume(n);
                 }
                 MarkDirty();

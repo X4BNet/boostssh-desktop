@@ -5,9 +5,9 @@ namespace BoostSSH.Transcripts;
 internal sealed record TranscriptEvent(long Time, string Kind, string Text);
 
 /// <summary>Projects terminal output to text without executing terminal effects or retaining alternate-screen content.</summary>
-internal sealed class TranscriptText(Action<TranscriptEvent> emit)
+internal sealed class TranscriptText(Action<TranscriptEvent> emit, bool utf8 = true)
 {
-    private readonly Decoder decoder = Encoding.UTF8.GetDecoder();
+    private readonly Decoder decoder = (utf8 ? Encoding.UTF8 : Encoding.Latin1).GetDecoder();
     private readonly StringBuilder line = new(), parameters = new();
     private readonly HashSet<string> alternate = [];
     private enum Escape { Normal, Start, Csi, Intermediate, String, StringEscape }
