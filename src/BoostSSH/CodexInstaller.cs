@@ -26,8 +26,10 @@ internal static class CodexInstaller
             var arm = RuntimeInformation.OSArchitecture == Architecture.Arm64;
             var vendor = Path.Combine(directory, "node_modules", "@openai", "codex", "node_modules", "@openai",
                 arm ? "codex-win32-arm64" : "codex-win32-x64", "vendor");
-            var binary = Path.Combine(vendor, (arm ? "aarch64" : "x86_64") + "-pc-windows-msvc", "codex", "codex.exe");
-            if (File.Exists(binary)) fallback = binary;
+            var target = Path.Combine(vendor, (arm ? "aarch64" : "x86_64") + "-pc-windows-msvc");
+            // npm moved the executable from codex/ to bin/. Prefer the current layout.
+            fallback = new[] { "bin", "codex" }.Select(folder => Path.Combine(target, folder, "codex.exe"))
+                .FirstOrDefault(File.Exists);
         }
         return fallback;
     }

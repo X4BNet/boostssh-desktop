@@ -29,10 +29,12 @@ public sealed class CodexInstallerTests
         Create("codex.cmd");
         Assert.Null(CodexInstaller.FindCli(path, true));
         bool arm = RuntimeInformation.OSArchitecture == Architecture.Arm64;
-        var npm = Create(Path.Combine("node_modules", "@openai", "codex", "node_modules", "@openai",
+        var target = Path.Combine("node_modules", "@openai", "codex", "node_modules", "@openai",
             arm ? "codex-win32-arm64" : "codex-win32-x64", "vendor",
-            (arm ? "aarch64" : "x86_64") + "-pc-windows-msvc", "codex", "codex.exe"));
-        Assert.Equal(npm, CodexInstaller.FindCli(path, true));
+            (arm ? "aarch64" : "x86_64") + "-pc-windows-msvc");
+        Assert.Equal(Create(Path.Combine(target, "codex", "codex.exe")), CodexInstaller.FindCli(path, true));
+        var current = Create(Path.Combine(target, "bin", "codex.exe"));
+        Assert.Equal(current, CodexInstaller.FindCli(path + Path.PathSeparator + temp.Folder, true));
         Assert.Equal(Create("codex.exe"), CodexInstaller.FindCli(path, true));
     }
 
