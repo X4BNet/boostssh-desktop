@@ -27,7 +27,7 @@ public sealed partial class LocaleUiTests
         "compact-tabs", "all-tabs", "run-snippet", "host-review", "host-change", "password",
         "passphrase", "challenge", "disconnect", "files", "download-error", "upload-confirm",
         "local-forwards", "forward-error", "capture-viewer", "merge-source", "merge-target", "open-link",
-        "session-info", "session-info-disconnected"
+        "session-info", "session-info-disconnected", "session-settings", "session-settings-narrow"
     ];
 
 
@@ -113,6 +113,15 @@ public sealed partial class LocaleUiTests
         Assert.True(commands["MoveTab"].IsEnabled);
         menu.Close();
         Dispatcher.UIThread.RunJobs();
+        commands["TerminalSettings"].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+        var settings = Assert.Single(window.OwnedWindows);
+        Observe("session-settings", settings);
+        settings.Width = settings.MinWidth;
+        Observe("session-settings-narrow", settings);
+        Assert.Equal(FlowDirection.LeftToRight, SessionControl<ComboBox>(settings, "TerminalFont").FlowDirection);
+        Assert.Equal(FlowDirection.LeftToRight, SessionControl<TerminalControl>(settings, "TerminalPreview").FlowDirection);
+        SessionClick(settings, "Cancel");
         desktop.Account.Edit(s => s.Upsert(new SyncedSnippet(Guid.NewGuid().ToString(), "Build status", "status")));
         commands["RunSnippet"].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         Dispatcher.UIThread.RunJobs();

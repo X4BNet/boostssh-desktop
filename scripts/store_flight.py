@@ -225,8 +225,16 @@ def submit(store, package, name, group):
     delay = 30
     flight = current()
     print("Verified the internal flight and its single tester group.", flush=True)
+    bootstrap = None
     while flight.get("pendingFlightSubmission") is not None:
         pending = read(flight["pendingFlightSubmission"])
+        # Partner Center can expose an empty initial draft for a new flight.
+        # Add our first package there; never overwrite a package-bearing draft.
+        if (flight.get("lastPublishedFlightSubmission") is None
+                and pending["status"] == "PendingCommit" and not pending["flightPackages"]):
+            bootstrap = pending
+            print("Using the empty initial internal flight draft.", flush=True)
+            break
         if pending["status"] not in ACCEPTED | {"CommitStarted"}:
             raise FlightError("An unfinished or failed submission needs attention in Partner Center")
         check_delivery(pending)
@@ -255,8 +263,8 @@ def submit(store, package, name, group):
         if candidate <= latest:
             raise FlightError("Refusing to reuse or downgrade a published flight version")
 
-    draft = store.call("POST", submissions)
-    print("Created an internal flight draft.", flush=True)
+    draft = bootstrap if bootstrap is not None else store.call("POST", submissions)
+    print("Prepared an internal flight draft.", flush=True)
     sid = submission_id(draft)
     if (draft["flightId"] != flight_id or draft["status"] != "PendingCommit"
             or previous is not None and sid == previous["id"]):

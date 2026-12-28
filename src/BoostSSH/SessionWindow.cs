@@ -26,6 +26,10 @@ internal sealed partial class Session
     public SessionWindow Window = null!;
     public TerminalControl View { get; }
     internal KubeTerminal? Cluster { get; }
+    // Kubernetes addresses carry a cluster UUID for artwork and recovery.
+    // Their terminals use global preferences, without an SSH profile lookup.
+    internal string? TerminalSettingsId => Cluster == null ? Address?.ProfileId?.ToString() : null;
+    internal int AppliedTheme;
 
     private readonly App app;
 
@@ -39,7 +43,9 @@ internal sealed partial class Session
         View = cluster?.View ?? new TerminalControl { FlowDirection = FlowDirection.LeftToRight };
         View.TerminalType = address?.TerminalType ?? app.TerminalOptions.Type;
         View.UseUtf8 = address?.Utf8 ?? app.TerminalOptions.Utf8;
-        app.ApplyTerminalAppearance(View);
+        var preferences = app.TerminalFor(this);
+        app.ApplyTerminalAppearance(View, preferences);
+        AppliedTheme = preferences.Theme;
         View.SoundBellRequested += () => { if (!TerminalBell.TryPlay()) View.FlashBell(); };
         View.LinkRequested += async uri =>
         {

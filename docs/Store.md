@@ -75,6 +75,8 @@ The first run creates the named flight if needed. The client checks the product 
 
 The [workflow queue](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency) keeps up to 100 waiting runs. Run 55 uses `1.0.55.0`. The minor field increments every 65,535 runs and the last field is reserved for Microsoft. Retries keep their original version. Before advancing the base version or resetting the workflow counter, ensure the next flight version exceeds the published packages. Pull requests, manual candidates, tags and release events do not publish to this flight.
 
+An empty initial flight draft can be completed by the delivery job. Drafts that already contain packages or belong to a flight with published history still require review in Partner Center; the job does not replace them.
+
 ## Test the installed package
 
 Use a fresh disposable, unlocked Windows 10 or 11 x64 test system with the Windows App Certification Kit, PowerShell 7.3+ and .NET 10. From an elevated PowerShell prompt, run against an existing pilot installation or pass `-PackagePath` with a locally signed MSIX already trusted by the test system. Supply the actual package identity name.

@@ -51,6 +51,9 @@ internal static class Editors
         var host = Field(Strings.Get("Host or IP address"), "ProfileHost", p?.Host);
         var originalIcon = p == null ? new ConnectionIcon() : ConnectionIcon.Read(source, p.Id);
         var icon = originalIcon;
+        var terminalProfile = ConnectionTerminalProfile.Read(source, p?.Id);
+        var terminalScope = Check("Save terminal settings in this connection", "ConnectionTerminalSettings", !terminalProfile.UseGlobal);
+        ToolTip.SetTip(terminalScope, "The first terminal edit copies global settings into this connection. Uncheck to use and edit global settings.");
         var preview = new Border { Child = ConnectionIconPicker.Preview(icon) };
         var iconButton = Action(Strings.Get("Icon…"), "EditConnectionIcon", async () =>
         {
@@ -146,7 +149,7 @@ internal static class Editors
             Labeled(Strings.Get("Name"), Across(name, iconButton), name),
             Labeled(Strings.Get("Protocol"), Across(protocol, portRow), protocol),
             Across(hostCaption, host, "96,*"), identityRow, loginRow, routeRow,
-            Section(Strings.Get("Options")), Labeled(Strings.Get("Group"), group), Labeled(Strings.Get("Startup"), startup), Row(ports, agent)
+            Section(Strings.Get("Options")), Labeled(Strings.Get("Group"), group), Labeled(Strings.Get("Startup"), startup), terminalScope, Row(ports, agent)
         }) body.Children.Add(control);
         async void Save(bool duplicate)
         {
@@ -186,6 +189,13 @@ internal static class Editors
                     guard.Connection(draft, duplicate);
                     s.Upsert(draft with { GroupId = guard.Group(groupName, originalGroup) });
                     if (duplicate || icon != originalIcon) guard.Icon(id, icon);
+                    bool useGlobal = terminalScope.IsChecked != true;
+                    if (duplicate || useGlobal != terminalProfile.UseGlobal)
+                    {
+                        if (!duplicate && s.GetPreference(ConnectionTerminalProfile.Key(id)) != source.GetPreference(ConnectionTerminalProfile.Key(id)))
+                            throw new InvalidOperationException("Terminal settings changed while editing. Reopen this connection.");
+                        new ConnectionTerminalProfile(terminalScope.IsChecked != true, new(terminalProfile.Values)).Save(s, id);
+                    }
                     if (type == "ssh") forwards.Apply(s, id, duplicate);
                 });
                 if (forwarding != null && saveForwarding)

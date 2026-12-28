@@ -109,25 +109,30 @@ internal sealed partial class App : Application
 
     private void ApplySyncedPreferences()
     {
-        var previous = TerminalOptions;
         TerminalOptions = TerminalPreferences.Read(Account.State, Options.Font);
         BackspaceCharacter = TerminalOptions.Backspace;
         foreach (var session in Terminals)
         {
-            ApplyTerminalAppearance(session.View);
-            if (previous.Theme == TerminalOptions.Theme || session.Closing) continue;
-            if (session.Cluster != null) session.Cluster.SetTheme(TerminalOptions.Theme);
-            else if (session.Alive)
-                Send(new(Op.Theme, session.Id, A: TerminalOptions.Theme));
+            var preferences = TerminalFor(session);
+            ApplyTerminalAppearance(session.View, preferences);
+            if (session.AppliedTheme != preferences.Theme && !session.Closing)
+            {
+                if (session.Cluster != null) session.Cluster.SetTheme(preferences.Theme);
+                else if (session.Alive) Send(new(Op.Theme, session.Id, A: preferences.Theme));
+            }
+            session.AppliedTheme = preferences.Theme;
         }
         var theme = Account.State.GetPreference("theme:dark");
         Options = Options with { Dark = theme == null ? Options.Dark : theme == "true" };
         RequestedThemeVariant = Options.Dark ? ThemeVariant.Dark : ThemeVariant.Light;
     }
 
-    internal void ApplyTerminalAppearance(TerminalView.TerminalControl view)
+    internal TerminalPreferences TerminalFor(Session session) =>
+        TerminalPreferences.Read(Account.State, Options.Font, session.TerminalSettingsId);
+
+    internal void ApplyTerminalAppearance(TerminalView.TerminalControl view, TerminalPreferences? options = null)
     {
-        var preferences = TerminalOptions;
+        var preferences = options ?? TerminalOptions;
         var face = preferences.SelectedFont.Typeface;
         if (!view.FontFamily.Equals(face)) view.FontFamily = face;
         if (view.FontSize != preferences.Size) view.FontSize = preferences.Size;
@@ -151,7 +156,6 @@ internal sealed partial class App : Application
         Store.Set("options", options);
         Options = options;
         ApplySyncedPreferences();
-        foreach (var s in Terminals) s.View.FontSize = Options.Font;
         foreach (var window in Windows.Values) window.FitTabs();
     }
 
@@ -242,7 +246,7 @@ internal sealed partial class App : Application
                 var destination = GetWindow(placement);
                 destination.Add(s, placement.Active, requested ? null : placement.Index);
                 // The worker may have changed theme since its original recovery header.
-                Send(new(Op.Theme, s.Id, A: TerminalOptions.Theme));
+                Send(new(Op.Theme, s.Id, A: TerminalFor(s).Theme));
                 if (requested && placement.Active && destination.WindowState == WindowState.Minimized)
                     destination.Resume(s);
                 break;

@@ -161,6 +161,7 @@ internal sealed partial class SessionWindow
             menu.Items.Add(Command(Strings.Get("Ports…"), "Ports", () => FileActions.Forward(session), needsShell: true));
         }
         menu.Items.Add(new Separator());
+        menu.Items.Add(Command(Strings.Get("Terminal settings…"), "TerminalSettings", () => _ = EditTerminalSettings(session)));
         menu.Items.Add(Command(Strings.Get("Info…"), "SessionInfo", () => _ = SessionInformation.Show(session)));
         if (tabs.Count > 1) menu.Items.Add(Command(Strings.Get("Detach"), "Detach", Detach, "Ctrl+Shift+D"));
         var move = new MenuItem { Header = Strings.Get("Move to window") }.Id("MoveTab");

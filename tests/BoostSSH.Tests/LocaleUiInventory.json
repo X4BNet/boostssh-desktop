@@ -18,6 +18,7 @@
   "Security.cs": 1,
   "SessionTabs.cs": 1,
   "SessionWindow.cs": 1,
+  "SessionSettings.cs": 1,
   "SessionInformation.cs": 1,
   "Sharing.cs": 2,
   "TerminalCommands.cs": 2,

@@ -204,6 +204,22 @@ public sealed class KubernetesSessionTests
     }
 
     [AvaloniaFact]
+    public void KubectlCanSaveGlobalTerminalSettingsWithoutAnSshConnection()
+    {
+        using var desktop = new WindowTests.Desktop();
+        using var cluster = new Cluster(desktop);
+        Click(Find<Button>(cluster.Window, "Workspace.Kubectl"));
+        var console = Assert.Single(cluster.Hosted);
+        TerminalMenu.Invoke(console.Window, "TerminalSettings");
+        var dialog = Assert.Single(console.Window.OwnedWindows);
+        Find<NumericUpDown>(dialog, "TerminalFontSize").Value = 23;
+        Click(Find<Button>(dialog, "SaveTerminalSettings"));
+        Assert.Empty(console.Window.OwnedWindows);
+        Assert.Equal(23, console.View.FontSize);
+        Assert.Equal(23, desktop.App.TerminalOptions.Size);
+    }
+
+    [AvaloniaFact]
     public async Task AutomaticTabsRouteInputAndApprovedSnippetsToTheSelectedContainer()
     {
         using var desktop = new WindowTests.Desktop();

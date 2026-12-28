@@ -71,3 +71,9 @@ Use the [security reporting instructions](SECURITY.md) for sensitive issues. See
 BoostSSH Desktop is free software. You can redistribute it and modify it under the GNU General Public License as published by the Free Software Foundation, either version 3 of the License or, at your option, any later version (SPDX `GPL-3.0-or-later`). It comes without warranty. See [LICENSE](LICENSE) for the terms.
 
 The [shared format fixtures and verifier](contracts/) use [Apache-2.0](contracts/LICENSE). Fonts, data and third-party components retain their [respective licenses](THIRD_PARTY_NOTICES.md).
+
+## Terminal settings per connection
+
+Open **Terminal settings…** in a terminal's context menu to change font, font size, color scheme, margins, input and bell settings. The desktop editor provides a live preview and Save/Cancel controls.
+
+Check **Save terminal settings in this connection** in the connection editor to use a separate profile. Its first terminal edit copies current global settings before applying the change. Until that edit it follows global settings. Unchecking uses global settings again and retains the saved copy for reuse. Connection profiles are included in Drive sync and encrypted backups; Android and desktop keep separate font size values in the profile.
