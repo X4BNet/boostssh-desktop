@@ -89,7 +89,7 @@ public sealed partial class LocaleUiTests
             PressDialog(clusterLauncher, "More");
             var menu = DialogControl<Button>(clusterLauncher, "More").ContextMenu!;
             Assert.True(menu.IsOpen);
-            Assert.Equal(new[] { "RowEdit", "ConnectionIcon", "Delete" },
+            Assert.Equal(new[] { "RowEdit", "ConnectionIcon", "DuplicateProfile", "Delete" },
                 menu.Items.OfType<MenuItem>().Select(AutomationProperties.GetAutomationId));
             Observe("launcher/kube-row-menu", menu);
             menu.Close();
