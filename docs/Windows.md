@@ -93,6 +93,10 @@ On Android, open **Google Drive sync**, check the account and choose **Sync now*
 
 To check the link, change a test connection’s icon on Windows, choose **Sync**, then tap **Sync now** on Android. Restore the old icon on the phone and sync both devices again. You can check this without opening an SSH session.
 
+You can keep opening connections, editing profiles, working with shared collections and transferring encrypted backups while Drive syncs. Windows saves your edits locally first. Edits made during an upload go into the next sync. If two devices changed the same record, choose **Sync** to review the versions. A connection that depends on a disputed login or route stays unavailable until you resolve it.
+
+Recovery waits for the current personal vault transfer to finish. Signing out cancels pending Drive requests and keeps your local records.
+
 ### Transfer an encrypted file
 
 For a one-time copy, open **Google Drive sync → Backup settings → Local backup files** on Android. Choose a file passphrase and **Export encrypted file**. Transfer it privately. Saved credentials can be included.

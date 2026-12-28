@@ -161,16 +161,8 @@ internal sealed partial class CredentialBroker
 
     private async Task<object?> KubernetesCommand(string method, JsonElement value, BrokerChannel? source)
     {
-        bool editing = method is "kube.save" or "kube.create" or "kube.protect" or "kube.remove" or "kube.unlock" ||
-            !checkedLegacy && method != "kube.close";
-        if (editing && !await serial.WaitAsync(0))
-            throw new InvalidOperationException("Sync in progress. Please try again when it completes.");
-        try
-        {
-            var work = await KubernetesCommandCore(method, value, source);
-            return work is Task<object?> pending ? await pending : work;
-        }
-        finally { if (editing) serial.Release(); }
+        var work = await KubernetesCommandCore(method, value, source);
+        return work is Task<object?> pending ? await pending : work;
     }
 
     private async Task<object?> KubernetesCommandCore(string method, JsonElement value, BrokerChannel? source)

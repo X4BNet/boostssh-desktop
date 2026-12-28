@@ -18,6 +18,7 @@ internal sealed partial class Launcher : Window
 {
     private readonly App app;
     private readonly IKubeProfiles? clusterStore;
+    private SyncState? displayedState;
     private KubeProfileView[] clusterProfiles = [];
     private bool clusterLoadFailed;
     private sealed record KubeRow(KubeProfileView Profile, string GroupId)
@@ -246,8 +247,8 @@ internal sealed partial class Launcher : Window
             UpdateQuick();
             host.Focus();
         };
-        Account.Changed += ReloadAddressBook;
-        Closed += (_, _) => Account.Changed -= ReloadAddressBook;
+        Account.Changed += AccountChanged;
+        Closed += (_, _) => Account.Changed -= AccountChanged;
         Opened += (_, _) => host.Focus();
         ReloadAddressBook();
     }
@@ -295,8 +296,17 @@ internal sealed partial class Launcher : Window
         }, DispatcherPriority.Loaded);
     }
 
+    private void AccountChanged()
+    {
+        // Progress notifications must not dismiss an open row menu or replace
+        // the focused controls while the address book is unchanged.
+        if (displayedState == Account.State && !clusterLoadFailed) UpdateDriveStatus();
+        else ReloadAddressBook();
+    }
+
     private void ReloadAddressBook()
     {
+        displayedState = Account.State;
         try
         {
             // Team profiles are reopened through Shared collections to recheck access.
@@ -364,13 +374,17 @@ internal sealed partial class Launcher : Window
         clearSearch.IsVisible = !string.IsNullOrEmpty(search.Text);
         empty.IsVisible = list.Items.Count == 0;
         empty.Text = q.Length == 0 ? EmptyAddressBook : Strings.Get("No matching connections");
-        sync.IsEnabled = !Account.Busy;
+        UpdateDriveStatus();
+        UpdateTarget();
+        UpdateButtons();
+    }
+
+    private void UpdateDriveStatus()
+    {
         sync.IsVisible = !Account.SigningIn;
         cancelSignIn.IsVisible = Account.SigningIn;
         status.Text = Account.Status;
         if (clusterLoadFailed) status.Text += "\nUnable to load Kubernetes profiles. Reopen Kubernetes from Manage to retry.";
-        UpdateTarget();
-        UpdateButtons();
     }
 
     internal static string ShellHint =>
@@ -488,6 +502,7 @@ internal sealed partial class Launcher : Window
             var forwards = await SavedForwards.Review(this, p, source, ct);
             if (forwards == null) return null;
             ct.ThrowIfCancellationRequested();
+            Account.RefreshDuringSync();
             if (launch?.SnippetId != null) new EditGuard(source, Account.State).Snippet(launch.SnippetId);
             if (!quick) new EditGuard(source, Account.State).Launch(reviewed, testingDraft: false);
             // An assistant request must not consume a pending "new tab" target.
@@ -574,7 +589,7 @@ internal sealed partial class Launcher : Window
                 var pick = await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "Import encrypted backup" });
                 file = pick.FirstOrDefault()?.TryGetLocalPath();
             }
-            if (file == null) return;
+            if (file == null || !await app.CanPrompt(owner)) return;
             string? password = await Ask(owner, "Encrypted backup", "File passphrase (separate from your Drive recovery code)", true);
             if (string.IsNullOrEmpty(password)) return;
             if (export)
@@ -588,9 +603,9 @@ internal sealed partial class Launcher : Window
                 if (await Choose(owner, "Import", "Merge saved connections and credentials with this profile?", "Import", "Cancel") != "Import") return;
                 await Account.Backup(file, password, false);
             }
-            await Warn(owner, export ? "Backup saved." : "Backup imported.");
+            if (await app.CanPrompt(owner)) await Warn(owner, export ? "Backup saved." : "Backup imported.");
         }
-        catch (Exception e) { await Warn(owner, Account.Failure(e)); }
+        catch (Exception e) { if (await app.CanPrompt(owner)) await Warn(owner, Account.Failure(e)); }
     }
 
     internal async Task Review(Window? owner = null)
@@ -621,18 +636,28 @@ internal sealed partial class Launcher : Window
 
     private async void Sync() => await SyncFrom(this);
 
-    private async Task SyncFrom(Window owner)
+    private async Task SyncFrom(Window owner, string? recoveryCode = null)
     {
+        if (recoveryCode == null && Account.SigningIn) { Account.CancelSignIn(); return; }
+        var token = app.DrivePromptToken;
         try
         {
-            if (Account.SigningIn) { Account.CancelSignIn(); return; }
-            await RunDriveSync(owner);
-            if (owner.IsVisible && Account.State.Conflicts.Count > 0) await Review(owner);
+            await RunDriveSync(owner, recoveryCode, token);
+            if (token.IsCancellationRequested || !await app.CanPrompt(owner)) return;
+            if (recoveryCode != null)
+            {
+                owner.Close();
+                owner = this;
+            }
+            if (Account.State.Conflicts.Count > 0) await Review(owner);
         }
-        catch (Exception e) { if (owner.IsVisible) await Warn(owner, Account.Failure(e)); }
+        catch (Exception e)
+        {
+            if (!token.IsCancellationRequested && await app.CanPrompt(owner)) await Warn(owner, Account.Failure(e));
+        }
     }
 
-    private async Task RunDriveSync(Window owner, string? recoveryCode = null)
+    private async Task RunDriveSync(Window owner, string? recoveryCode, CancellationToken token)
     {
         // The launcher may outlive Settings, and a terminal may outlive the
         // launcher. Don't leave a browser listener waiting for a closed window.
@@ -641,13 +666,14 @@ internal sealed partial class Launcher : Window
         try
         {
             await Account.Run(true, vaults => owner.IsVisible
-                ? SelectVault(owner, vaults)
-                : Task.FromResult<(DriveVault?, string)?>(null), recoveryCode);
+                ? SelectVault(owner, vaults, token)
+                : Task.FromResult<(DriveVault?, string)?>(null), recoveryCode, token);
         }
         finally { owner.Closed -= OwnerClosed; }
     }
 
-    internal static async Task<(DriveVault?, string)?> SelectVault(Window owner, IReadOnlyList<DriveVault> vaults)
+    internal static async Task<(DriveVault?, string)?> SelectVault(Window owner, IReadOnlyList<DriveVault> vaults,
+        CancellationToken token = default)
     {
         if (vaults.Count == 0)
         {
@@ -668,7 +694,7 @@ internal sealed partial class Launcher : Window
             cancel.IsCancel = true;
             dlg.Opened += (_, _) => cancel.Focus();
             stack.Children.Add(Actions(Action("I saved the key · Create vault", "CreateVault", () => dlg.Close(true), true), cancel));
-            if (await dlg.ShowDialog<bool>(owner)) return (null, code);
+            if (await ShowModal<bool>(dlg, owner, token)) return (null, code);
             return null;
         }
         var dialog = Panel("Recover configuration", out var body);
@@ -701,7 +727,7 @@ internal sealed partial class Launcher : Window
             if (target.SelectedIndex < 0) target.Focus();
             else recovery.Focus();
         };
-        if (await dialog.ShowDialog<bool>(owner) && target.SelectedIndex >= 0 && !string.IsNullOrWhiteSpace(recovery.Text))
+        if (await ShowModal<bool>(dialog, owner, token) && target.SelectedIndex >= 0 && !string.IsNullOrWhiteSpace(recovery.Text))
             return (vaults[target.SelectedIndex], recovery.Text);
         return null;
     }

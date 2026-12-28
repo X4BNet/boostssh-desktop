@@ -88,23 +88,15 @@ internal sealed partial class Launcher
             if (await Choose(dialog, "Confirm recovery",
                 "Reopen the same vault and merge saved local changes? This will sync those changes to your other devices.",
                 "Recover", "Cancel") != "Recover") return;
-            try
-            {
-                await RunDriveSync(dialog, code);
-                if (!dialog.IsVisible) return;
-                dialog.Close();
-                if (Account.State.Conflicts.Count > 0) await Review();
-            }
-            catch (Exception e) { await Warn(dialog.IsVisible ? dialog : this, Account.Failure(e)); }
+            await SyncFrom(dialog, code);
         });
         void RefreshDrive()
         {
             driveStatus.Text = Account.Status;
-            connectDrive.IsEnabled = Account.SigningIn || !Account.Busy;
             connectDrive.Content = Account.SigningIn ? Strings.Get("Cancel sign-in") :
                 Account.State.IsLinked && Account.CanSignOut ? Strings.Get("Sync now") : Strings.Get("Connect Google Drive…");
             signOut.IsEnabled = Account.CanSignOut;
-            recover.IsEnabled = Account.State.IsLinked && !Account.Busy;
+            recover.IsEnabled = Account.State.IsLinked;
         }
         RefreshDrive();
         Account.Changed += RefreshDrive;

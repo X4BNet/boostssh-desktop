@@ -96,7 +96,7 @@ internal sealed partial class CredentialBroker
             {
                 next = next with { Versions = versions, Revision = next.Revision + 1 };
                 store.Set("ssh-agent", next);
-                tickets.Clear();
+                RevokeTickets();
                 shells.Revoke();
             }
             localKeys = native;
@@ -272,7 +272,7 @@ internal sealed partial class CredentialBroker
         catch { agent.Dispose(); throw; }
     }
 
-    private async Task SetForwarding(ForwardGrant input, CancellationToken token)
+    private async Task SetForwarding(ForwardGrant input, CancellationToken token, long grants)
     {
         var choice = input.Choice;
         if (!Enum.IsDefined(choice.Mode))
@@ -285,7 +285,7 @@ internal sealed partial class CredentialBroker
             {
                 token.ThrowIfCancellationRequested();
                 RequireUnlocked();
-                tickets.Clear();
+                RevokeTickets();
                 store.Remove(PolicyKey + id);
                 policies.Remove(id);
                 foreach (var session in connections.Values) session.Withdraw(input.Connection, input.Collection);
@@ -295,11 +295,11 @@ internal sealed partial class CredentialBroker
 
         TeamView? shared;
         JumpHop[] route;
-        long generation;
         lock (gate)
         {
             token.ThrowIfCancellationRequested();
             RequireUnlocked();
+            if (grants != ticketGeneration) throw new OperationCanceledException();
             shared = Collection(input.Collection);
             var available = shared?.Connections ?? Account.State.Connections;
             var target = available.SingleOrDefault(c => c.Id == input.Connection);
@@ -308,7 +308,6 @@ internal sealed partial class CredentialBroker
                 JumpRoute.Capture(target, available) is not { } captured)
                 throw new InvalidOperationException("Review the destination and jump route before enabling forwarding.");
             route = captured;
-            generation = accessGeneration;
         }
         if (string.IsNullOrWhiteSpace(input.User))
             throw new InvalidOperationException("Save a username on the connection before forwarding SSH keys.");
@@ -334,9 +333,10 @@ internal sealed partial class CredentialBroker
         {
             token.ThrowIfCancellationRequested();
             RequireUnlocked();
-            if (generation != accessGeneration || !MatchesRoute(reviewed, ForwardConnections(input.Collection)))
-                throw new InvalidOperationException("The destination or jump route changed. Review forwarding again.");
-            tickets.Clear();
+            if (grants != ticketGeneration || shared != Collection(input.Collection) ||
+                !MatchesRoute(reviewed, ForwardConnections(input.Collection)))
+                throw new InvalidOperationException("The destination, jump route or SSH agent permissions changed. Review forwarding again.");
+            RevokeTickets();
             store.Set(PolicyKey + id, reviewed);
             policies[id] = reviewed;
             foreach (var session in connections.Values) session.Withdraw(input.Connection, input.Collection);
@@ -365,7 +365,7 @@ internal sealed partial class CredentialBroker
         return result;
     }
 
-    private object AgentCommand(string method, JsonElement data)
+    private object AgentCommand(string method, JsonElement data, Caller caller)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         switch (method)
@@ -373,16 +373,27 @@ internal sealed partial class CredentialBroker
             case "agent.keys": return PublicKeys(null);
             case "agent.save":
                 var choice = data.Deserialize<AgentSettings>()!;
-                _ = ReviewedVersions(choice);
+                lock (gate) { CheckCaller(caller); _ = ReviewedVersions(choice); }
                 if ((choice.Windows || choice.Wsl) && !Confirm("Allow SSH agent access with the selected keys and application rules?"))
                     throw new OperationCanceledException();
-                ConfigureAgent(choice, true);
-                return settings;
+                lock (gate)
+                {
+                    CheckCaller(caller);
+                    ConfigureAgent(choice, true);
+                    return settings;
+                }
             case "shell":
+                var reviewed = settings;
                 if (windows == null || localKeys == null) throw new InvalidOperationException("Enable the Windows agent and select keys first.");
                 if (!Confirm("Open a trusted PowerShell window? Programs started inside it can use the permitted SSH keys."))
                     throw new OperationCanceledException();
-                lock (gate) { RequireUnlocked(); shells.Launch(windows.Name); }
+                lock (gate)
+                {
+                    CheckCaller(caller);
+                    if (reviewed != settings || windows == null || localKeys == null)
+                        throw new InvalidOperationException("SSH agent settings changed. Review the selected keys again.");
+                    shells.Launch(windows.Name);
+                }
                 return true;
             case "wsl.install":
                 if (linuxKeys == null) throw new InvalidOperationException("Save your WSL agent settings first.");

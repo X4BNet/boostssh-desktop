@@ -266,7 +266,7 @@ public sealed class ForwardRouteTests
         using var http = new HttpClient(drive);
         desktop.Broker.Account.ClientFactory = (_, checkpoint) => new DriveSyncClient(http, checkpoint);
         await desktop.Account.Run(true, _ => Task.FromResult<(DriveVault?, string)?>(
-            (null, DriveSyncClient.NewRecoveryCode())));
+            (null, DriveSyncClient.NewRecoveryCode())), null, Ct);
         await desktop.Account.Team(new("create", "root", "Synthetic team", DriveSyncClient.NewRecoveryCode()));
         var collection = Assert.Single(desktop.Account.State.Collections);
         var view = (await desktop.Account.Team(new("publish", collection.Id, desktop.Target.Id, Include: true)))!;
@@ -309,11 +309,31 @@ public sealed class ForwardRouteTests
     {
         desktop.Broker.Account.ClientFactory = (_, checkpoint) => new DriveSyncClient(http, checkpoint);
         await desktop.Account.Run(true, _ => Task.FromResult<(DriveVault?, string)?>(
-            (null, DriveSyncClient.NewRecoveryCode())));
+            (null, DriveSyncClient.NewRecoveryCode())), null, Ct);
         await desktop.Account.Team(new("create", "root", "Forwarding lifecycle team", DriveSyncClient.NewRecoveryCode()));
         var collection = Assert.Single(desktop.Account.State.Collections);
         var view = (await desktop.Account.Team(new("publish", collection.Id, desktop.Target.Id, Include: true)))!;
         return (collection, view);
+    }
+
+    [Fact]
+    public void DisablingForwardingTakesEffectDuringAnOlderApproval()
+    {
+        using var desktop = new Desktop();
+        desktop.Save();
+        var disabled = false;
+        desktop.DuringConfirmation = () =>
+        {
+            var revoke = desktop.GrantInput with { Choice = ForwardChoice.Off };
+            disabled = desktop.Client.Request<bool>("forward.save", revoke, Ct)
+                .WaitAsync(TimeSpan.FromSeconds(5), Ct).GetAwaiter().GetResult();
+            return true;
+        };
+
+        Assert.Throws<InvalidOperationException>(() => desktop.Save());
+        Assert.True(disabled);
+        Assert.Null(desktop.Persisted);
+        Assert.False(desktop.Launch().Start!.ForwardAgent);
     }
 
     [Fact]

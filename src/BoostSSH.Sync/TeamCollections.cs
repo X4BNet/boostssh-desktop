@@ -166,6 +166,7 @@ public sealed partial class DriveSyncClient
         if (header.Digest != personal.Data.HeaderDigest) throw Wire.Invalid();
         var latest = personal.Copy();
         await DownloadAsync(latest, cancellation).ConfigureAwait(false);
+        latest.VerifiedDeviceCounter = latest.Snapshot.Clock.GetValueOrDefault(latest.Data.Device);
         latest.RetireDepartedCollections();
         return latest;
     }

@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using BoostSSH.Kubernetes;
 using BoostSSH.Sync;
 using BoostSSH.Sync.Tests;
 
@@ -112,12 +113,124 @@ public sealed class BrokerSyncTests
     }
 
     [Fact]
+    public async Task PausedUploadAllowsSavedSshAndKubernetesWorkAndRetainsTheirNewerEdits()
+    {
+        using var d = new Desktop();
+        var code = Code();
+        await d.Connect(code);
+        var login = Login("Paused");
+        var target = d.Save(login);
+        var version = d.Account.Revision;
+        var session = Guid.NewGuid();
+        var ticket = d.Client.Call<string>("issue", new LoginRequest(session, target, version));
+        using var pause = new AccountTests.PausedDrive(d.Drive, request => request.Method == HttpMethod.Post);
+        using var http = new HttpClient(pause);
+        d.Broker.Account.ClientFactory = (_, checkpoint) => new DriveSyncClient(http, checkpoint);
+        var sync = d.Account.Run(true, null, null, Ct);
+        var limit = TimeSpan.FromSeconds(10);
+        var group = new SyncedGroup(Id(), "While uploading");
+        const string token = "synthetic-paused-cluster-token";
+        try
+        {
+            await pause.Started.Task.WaitAsync(limit, Ct);
+            Assert.NotNull(d.Stored.Data.PendingUpload);
+            var current = await d.Client.Request<AccountView>("view", token: Ct).WaitAsync(limit, Ct);
+            Assert.Equal(version, current.Revision);
+            Assert.Null(await d.Client.Request<AccountView?>("view", version, Ct));
+            Assert.Equal(target.Host, d.Broker.Redeem(new(Op.Open, session, ticket)).Start!.Host);
+            var second = Guid.NewGuid();
+            var stale = d.Client.Call<string>("issue", new LoginRequest(second, target, version));
+            d.Account.Edit(state => state.Upsert(group));
+            var changed = await d.Client.Request<AccountView?>("view", version, Ct);
+            Assert.Equal(d.Account.Revision, Assert.IsType<AccountView>(changed).Revision);
+            Assert.Throws<InvalidOperationException>(() => d.Broker.Redeem(new(Op.Open, second, stale)));
+            var setup = new ClusterSetup(new ClusterContext("demo", "dev", "https://cluster.example", null,
+                token, null, null));
+            var clusters = new BrokerKubernetes(d.Client);
+            var created = clusters.Create(JsonSerializer.SerializeToUtf8Bytes(setup));
+            Assert.Equal(created.Id, Assert.Single(clusters.List()).Id);
+            d.Account.KubernetesChanged();
+            Assert.DoesNotContain(token, Encoding.UTF8.GetString(d.Client.Call<AccountView>("view").Data));
+            Assert.False(sync.IsCompleted);
+        }
+        finally { pause.Resume.TrySetResult(); }
+        await sync.WaitAsync(limit, Ct);
+        Assert.Equal(group, Assert.Single(d.Account.State.Groups));
+        Assert.Contains(token, Assert.Single(d.Stored.KubernetesProfiles()).Row.Get("configuration"));
+        d.CheckWindow(login);
+
+        await d.Account.Run(true, null, null, Ct);
+        Assert.False(d.Stored.HasPendingChanges);
+        var api = d.Drive.Client;
+        var remote = await api.RestoreAsync(Assert.Single(await api.DiscoverAsync(Ct)), code, Ct);
+        Assert.Equal(group, Assert.Single(remote.Groups));
+        Assert.Equal(login, Assert.Single(remote.Identities));
+        Assert.Contains(token, Assert.Single(remote.KubernetesProfiles()).Row.Get("configuration"));
+    }
+
+    [Fact]
+    public async Task PausedPersonalDownloadAllowsTeamWorkAndEncryptedBackup()
+    {
+        using var d = new Desktop();
+        var login = Login("Sharing");
+        var target = d.Save(login);
+        await d.Connect(Code());
+        using var pause = new AccountTests.PausedDrive(d.Drive);
+        using var http = new HttpClient(pause);
+        d.Broker.Account.ClientFactory = (_, checkpoint) => new DriveSyncClient(http, checkpoint);
+        var sync = d.Account.Run(false, null, null, Ct);
+        var limit = TimeSpan.FromSeconds(15);
+        try
+        {
+            await pause.Started.Task.WaitAsync(limit, Ct);
+            await d.Account.Team(new("create", "root", "Team", Code())).WaitAsync(limit, Ct);
+            var collection = Assert.Single(d.Account.State.Collections);
+            var view = await d.Account.Team(new("publish", collection.Id, target.Id, Include: true)).WaitAsync(limit, Ct);
+            Assert.Equal(target.Host, Assert.Single(view!.Connections).Host);
+            await d.Account.Backup(d.BackupPath, "synthetic-backup-passphrase", true).WaitAsync(limit, Ct);
+            ClearOfSecrets(await File.ReadAllTextAsync(d.BackupPath, Ct), login);
+            Assert.False(sync.IsCompleted);
+        }
+        finally { pause.Resume.TrySetResult(); }
+        await sync.WaitAsync(limit, Ct);
+        Assert.Single(d.Stored.Collections);
+        d.CheckWindow(login);
+        await d.Account.Run(true, null, null, Ct);
+        Assert.False(d.Stored.HasPendingChanges);
+    }
+
+    [Fact]
+    public async Task LockCancelsInFlightDriveWorkEvenWhenTheWindowUnlocksImmediately()
+    {
+        using var d = new Desktop();
+        await d.Connect(Code());
+        d.Save(Login("Retained"));
+        var original = d.Stored.Export();
+        using var pause = new AccountTests.PausedDrive(d.Drive);
+        using var http = new HttpClient(pause);
+        d.Broker.Account.ClientFactory = (_, checkpoint) => new DriveSyncClient(http, checkpoint);
+        var limit = TimeSpan.FromSeconds(10);
+        var sync = d.Client.Request<AccountView>("sync", new SyncRequest(false, false, null), Ct);
+        try
+        {
+            await pause.Started.Task.WaitAsync(limit, Ct);
+            Assert.True(await d.Client.Request<bool>("lock", token: Ct).WaitAsync(limit, Ct));
+            Assert.True(await d.Client.Request<bool>("unlock", "", Ct).WaitAsync(limit, Ct));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => sync.WaitAsync(limit, Ct));
+            Assert.Equal(original, d.Stored.Export());
+        }
+        finally { pause.Resume.TrySetResult(); }
+        await d.Account.Run(true, null, null, Ct);
+        Assert.False(d.Stored.HasPendingChanges);
+    }
+
+    [Fact]
     public async Task ManualBrokerSyncConsumesTheWindowEditTimer()
     {
         using var d = new Desktop(autoSchedule: true);
         await d.Connect(Code());
         d.Account.Edit(s => s.Upsert(new SyncedGroup(Id(), "Saved group")));
-        await d.Account.Run(true, null);
+        await d.Account.Run(true, null, null, Ct);
         Assert.False(d.Stored.HasPendingChanges);
         var requests = d.Scopes.Count;
         await Task.Delay(TimeSpan.FromSeconds(6), Ct);
@@ -148,8 +261,8 @@ public sealed class BrokerSyncTests
         Assert.Contains(desktop, d.Stored.Identities);
         d.CheckWindow(login, desktop);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => d.Account.Run(true, null, Code()));
-        await d.Account.Run(true, null, code);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => d.Account.Run(true, null, Code(), Ct));
+        await d.Account.Run(true, null, code, Ct);
         Assert.NotNull(d.Stored.Data.Root);
         Assert.DoesNotContain(true, d.Scopes);
         var api = d.Drive.Client;
@@ -240,6 +353,91 @@ public sealed class BrokerSyncTests
         await d.Account.BackgroundSync();
         Assert.Equal(next, Assert.Single((await api.RestoreAsync(vault, code, Ct)).Identities));
         d.CheckWindow(saved, next, desktop);
+    }
+
+    [Fact]
+    public async Task JoiningCollectionAllowsEditingWhileItsPersonalUploadIsPaused()
+    {
+        using var d = new Desktop();
+        await d.Connect(Code());
+        var secret = Code();
+        var prepared = await d.Drive.Client.CreateCollectionAsync(d.Stored, "root", "Support", secret, Ct);
+        var link = Assert.Single(prepared.Collections);
+        using var pause = new AccountTests.PausedDrive(d.Drive, r => r.Method == HttpMethod.Post);
+        using var http = new HttpClient(pause);
+        d.Broker.Account.ClientFactory = (_, checkpoint) => new DriveSyncClient(http, checkpoint);
+        var join = d.Account.Team(new("join", link.FolderId, Code: secret));
+        var limit = TimeSpan.FromSeconds(15);
+        var group = new SyncedGroup(Id(), "During join");
+        try
+        {
+            await pause.Started.Task.WaitAsync(limit, Ct);
+            Assert.Equal(link, Assert.Single(d.Stored.Collections));
+            d.Account.Edit(s => s.Upsert(group));
+            Assert.Equal(link, Assert.Single(d.Account.State.Collections));
+            Assert.False(join.IsCompleted);
+        }
+        finally { pause.Resume.TrySetResult(); }
+        await join.WaitAsync(limit, Ct);
+        Assert.True(d.Stored.HasPendingChanges);
+        Assert.Equal(group, Assert.Single(d.Stored.Groups));
+        await d.Account.Run(false, null, null, Ct);
+        Assert.False(d.Stored.HasPendingChanges);
+        d.CheckWindow();
+    }
+
+    [Fact]
+    public async Task LostPersonalReceiptAfterJoiningDoesNotStrandTheWindowOnAnOldRevision()
+    {
+        using var d = new Desktop();
+        await d.Connect(Code());
+        var secret = Code();
+        var prepared = await d.Drive.Client.CreateCollectionAsync(d.Stored, "root", "Support", secret, Ct);
+        var collection = Assert.Single(prepared.Collections);
+        d.Drive.LoseReceipt = true;
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            d.Account.Team(new("join", collection.FolderId, Code: secret)));
+        Assert.NotNull(d.Stored.Data.PendingUpload);
+        Assert.Equal(collection, Assert.Single(d.Account.State.Collections));
+        Assert.Equal(d.Broker.View().Revision, d.Account.Revision);
+        var target = d.Save(Login("While offline"));
+        Assert.Equal(target, Assert.Single(d.Stored.Connections));
+        d.Drive.LoseReceipt = false;
+        await d.Account.Run(false, null, null, Ct);
+        Assert.False(d.Stored.HasPendingChanges);
+        Assert.Equal(collection, Assert.Single(d.Stored.Collections));
+    }
+
+    [Fact]
+    public async Task RemoteJumpChangeIsCheckedBeforeIssuingDuringAPausedUpload()
+    {
+        using var d = new Desktop();
+        var jump = d.Save(Login("Gateway"));
+        var target = new SyncedConnection(Id(), "Database", "db.test", ViaId: jump.Id);
+        d.Account.Edit(s => s.Upsert(target));
+        var code = Code();
+        await d.Connect(code);
+        var api = d.Drive.Client;
+        var phone = await api.RestoreAsync(Assert.Single(await api.DiscoverAsync(Ct)), code, Ct);
+        phone.Upsert(jump with { Host = "other.test" });
+        await api.SyncAsync(phone, Ct);
+        var reviewed = d.Account.State;
+        using var pause = new AccountTests.PausedDrive(d.Drive, request => request.Method == HttpMethod.Post);
+        using var http = new HttpClient(pause);
+        d.Broker.Account.ClientFactory = (_, checkpoint) => new DriveSyncClient(http, checkpoint);
+        var sync = d.Account.Run(false, null, null, Ct);
+        var limit = TimeSpan.FromSeconds(10);
+        try
+        {
+            await pause.Started.Task.WaitAsync(limit, Ct);
+            d.Account.RefreshDuringSync();
+            var guard = new EditGuard(reviewed, d.Account.State);
+            Assert.Throws<InvalidOperationException>(() => guard.Launch(target, testingDraft: false));
+            d.Account.Edit(s => s.Upsert(new SyncedGroup(Id(), "Still editable")));
+        }
+        finally { pause.Resume.TrySetResult(); }
+        await sync.WaitAsync(limit, Ct);
+        Assert.Single(d.Stored.Groups);
     }
 
     [Fact]

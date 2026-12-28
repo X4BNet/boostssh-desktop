@@ -145,6 +145,28 @@ public sealed class BrokerImportTests
     }
 
     [Fact]
+    public async Task AnEditDuringImportReviewWinsWithoutLeakingIntoTheUnapprovedBackup()
+    {
+        using var desktop = new Desktop();
+        var connection = desktop.Save(Identity());
+        await desktop.WritePublicBackup(connection, "expired.invalid", new(Id(), "Uncommitted group"));
+        var saved = new SyncedGroup(Id(), "Saved while reviewing");
+        desktop.DuringConfirmation = () =>
+        {
+            desktop.Account.Edit(state => state.Upsert(saved));
+            return true;
+        };
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            desktop.Account.Backup(desktop.File, Passphrase, false).WaitAsync(TimeSpan.FromSeconds(10), Ct));
+
+        Assert.Contains("expired.invalid", Assert.Single(desktop.Confirmations));
+        Assert.Equal(connection, Assert.Single(desktop.Stored.Connections));
+        Assert.Equal(saved, Assert.Single(desktop.Stored.Groups));
+        Assert.Equal(desktop.Stored.Export(), SyncState.Import(desktop.Durable).Export());
+    }
+
+    [Fact]
     public async Task ImportingAnUnchangedDestinationDoesNotAskForCredentialAccess()
     {
         using var desktop = new Desktop();

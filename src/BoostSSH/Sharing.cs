@@ -160,10 +160,15 @@ internal sealed partial class Launcher
             if (readOnly.Contains(target.Id)) return;
             if (published.SelectedIndex < 0) throw new InvalidOperationException("Select a personal connection.");
             var record = choice[published.SelectedIndex];
+            Account.RefreshDuringSync();
             var preview = Account.State.PreviewPublication(record.Id, attach.IsChecked == true);
             string title = preview.IncludeCredentials ? "Publish including credentials" : "Publish shared copy";
             if (await Choose(dialog, title, $"Publish to {target.Name}?\n\n" + string.Join("\n", preview.Items),
                 "Publish", "Cancel") != "Publish") return;
+            Account.RefreshDuringSync();
+            if (!Account.State.Collections.Contains(target) ||
+                Account.State.PreviewPublication(record.Id, preview.IncludeCredentials).Fingerprint != preview.Fingerprint)
+                throw new InvalidOperationException("This profile has changed. Review all included items again.");
             var result = await Account.Team(new("publish", target.Id, preview.ConnectionId, Include: preview.IncludeCredentials));
             Display(result!);
             attach.IsChecked = false;

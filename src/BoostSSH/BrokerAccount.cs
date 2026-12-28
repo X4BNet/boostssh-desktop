@@ -11,11 +11,21 @@ internal sealed partial class Account
     internal long Revision { get; private set; }
     internal bool AutoSchedule { get; init; } = true;
     private bool remoteSignOut;
+    private bool remotePending;
+    private int remoteTeamRequests;
     internal Func<IReadOnlyList<DriveVault>, Task<(DriveVault? Vault, string Code)?>>? ChooseVault;
 
     internal void RefreshBroker()
     {
         if (Broker != null) Update(Broker.Call<AccountView>("view"));
+    }
+
+    // A checkpoint may have downloaded changes while its upload is still
+    // pending. Request the redacted projection only if the broker advanced.
+    internal void RefreshDuringSync()
+    {
+        if ((Busy || Volatile.Read(ref remoteTeamRequests) != 0) &&
+            Broker?.Call<AccountView?>("view", Revision) is { } latest) Update(latest);
     }
 
     internal void KubernetesChanged()
@@ -35,14 +45,14 @@ internal sealed partial class Account
         }
         Status = result.Status;
         remoteSignOut = result.CanSignOut;
+        remotePending = result.Pending;
         Changed?.Invoke();
     }
 
     private async Task RemoteSync(bool interactive,
-        Func<IReadOnlyList<DriveVault>, Task<(DriveVault? Vault, string Code)?>>? choose, string? code)
+        Func<IReadOnlyList<DriveVault>, Task<(DriveVault? Vault, string Code)?>>? choose, string? code,
+        CancellationToken token)
     {
-        if (Busy) return;
-        Busy = true;
         ChooseVault = choose;
         if (interactive && !(remoteSignOut && State.IsLinked))
         {
@@ -53,27 +63,25 @@ internal sealed partial class Account
         Changed?.Invoke();
         try
         {
-            var result = await Broker!.Request<AccountView>("sync", new SyncRequest(interactive, choose != null, code));
-            // The window owns the pending edit timer. Cancel it before Update
-            // can notify listeners and schedule another edit.
-            if (result.Linked && result.Revision >= Revision) delay?.Cancel();
+            var result = await Broker!.Request<AccountView>("sync", new SyncRequest(interactive, choose != null, code), token);
+            token.ThrowIfCancellationRequested();
+            if (result.Linked && result.Revision >= Revision) FinishSync(result.Pending);
             Update(result);
         }
-        catch { RefreshBroker(); throw; }
+        catch when (!token.IsCancellationRequested) { RefreshAfterFailure(); throw; }
         finally
         {
             signIn?.Dispose();
             signIn = null;
             ChooseVault = null;
-            Busy = false;
-            Changed?.Invoke();
         }
     }
 
     internal Task Backup(string file, string password, bool export) => Backup(file, password, export, null, default);
 
     internal async Task Backup(string file, string password, bool export,
-        Action<SyncState, SyncState, Action>? commitImport, CancellationToken cancellationToken)
+        AuthorizeChange? authorize, CancellationToken cancellationToken,
+        SyncState? exportState = null)
     {
         if (Broker != null)
         {
@@ -81,40 +89,68 @@ internal sealed partial class Account
             if (!export && State.IsLinked) Schedule();
         }
         else if (export) await AtomicFile.Write(file,
-            stream => LocalBackup.ExportAsync(State, stream, password, cancellationToken), true);
+            stream => LocalBackup.ExportAsync(exportState ?? State, stream, password, cancellationToken), true);
         else
         {
             await using var input = File.OpenRead(file);
-            await Import(input, password, commitImport, cancellationToken);
+            await Import(input, password, authorize, cancellationToken);
         }
+    }
+
+    private void RefreshAfterFailure()
+    {
+        // A link or upload checkpoint may already be durable even if Drive
+        // never acknowledged it. Keep the original error if the window locked.
+        try { RefreshBroker(); }
+        catch (Exception e) when (e is InvalidOperationException or OperationCanceledException or IOException) { }
     }
 
     internal async Task<CollectionView?> Team(TeamRequest request)
     {
         if (Broker != null)
         {
-            var result = await Broker.Request<CollectionView?>("team", request with { Revision = Revision });
+            // Publish is bound to the revision reviewed by the user. Other
+            // collection commands can start from the latest personal view.
+            if (request.Action != "publish") RefreshDuringSync();
+            CollectionView? result;
+            // Joining or creating a collection may commit a personal link
+            // before its Drive upload returns to this window.
+            Interlocked.Increment(ref remoteTeamRequests);
+            try { result = await Broker.Request<CollectionView?>("team", request with { Revision = Revision }); }
+            catch
+            {
+                RefreshAfterFailure();
+                if (remotePending) Schedule();
+                throw;
+            }
+            finally { Interlocked.Decrement(ref remoteTeamRequests); }
             RefreshBroker();
+            if (remotePending) Schedule();
             return result;
         }
         var view = await TeamOperation(request);
         return view == null ? null : CollectionView.From(view) with { Identities = [..view.Identities] };
     }
 
-    internal async Task<TeamView?> TeamOperation(TeamRequest request)
+    internal async Task<TeamView?> TeamOperation(TeamRequest request, Action? validate = null,
+        CancellationToken cancellationToken = default)
     {
         switch (request.Action)
         {
             case "join":
-                await SaveCollection((api, state, ct) => api.JoinCollectionAsync(state, request.Id, request.Code!, ct));
+                await SaveCollection((api, state, ct) => api.JoinCollectionAsync(state, request.Id, request.Code!, ct),
+                    validate, cancellationToken);
                 return null;
             case "create":
-                await SaveCollection((api, state, ct) => api.CreateCollectionAsync(state, request.Id, request.Name!, request.Code!, ct));
+                await SaveCollection((api, state, ct) => api.CreateCollectionAsync(state, request.Id, request.Name!, request.Code!, ct),
+                    validate, cancellationToken);
                 return null;
-            case "read": return await Shared(async (api, state, ct) => await api.OpenCollectionAsync(state, request.Id, ct));
+            case "read": return await Shared(async (api, state, ct) => await api.OpenCollectionAsync(state, request.Id, ct),
+                    validate, cancellationToken);
             case "publish":
                 return await Shared(async (api, state, ct) => await api.PublishConnectionAsync(state, request.Id,
-                    state.PreviewPublication(request.Name!, request.Include), ct));
+                    state.PreviewPublication(request.Name!, request.Include), ct),
+                    validate, cancellationToken);
             default: throw new InvalidDataException();
         }
     }

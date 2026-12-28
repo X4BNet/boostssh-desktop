@@ -62,12 +62,24 @@ internal sealed partial class App : Application
         control.Listen(FromBroker);
         InitializeProfile(new Profiles(control));
         var touchKeyboard = TouchKeyboard.Install();
-        lifetime.Exit += (_, _) => { Assistant.Dispose(); RemoveAgentTray(); syncTimer.Stop(); touchKeyboard.Dispose(); Account.Dispose(); Store.Dispose(); };
-        syncTimer.Tick += async (_, _) => await Account.BackgroundSync();
-        syncTimer.Start();
+        lifetime.Exit += (_, _) =>
+        {
+            Assistant.Dispose();
+            RemoveAgentTray();
+            syncTimer.Stop();
+            drivePrompts?.Dispose();
+            touchKeyboard.Dispose();
+            Account.Dispose();
+            Store.Dispose();
+        };
         await Unlock();
         if (quitting) return;
-        Account.RefreshBroker();
+        if (Account.Revision == 0) Account.RefreshBroker();
+        syncTimer.Tick += async (_, _) =>
+        {
+            if (unlocking == null) await Account.BackgroundSync();
+        };
+        syncTimer.Start();
         var clusterStore = new BrokerKubernetes(control, Account.KubernetesChanged);
         foreach (var saved in control.Call<BoostSSH.Kubernetes.LiveWorkspace[]>("kube.resume"))
         {

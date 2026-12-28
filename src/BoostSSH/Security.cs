@@ -34,6 +34,17 @@ internal sealed partial class App
 {
     private TaskCompletionSource? unlocking;
     private DateTime? inactive;
+    private CancellationTokenSource? drivePrompts;
+    internal CancellationToken DrivePromptToken => (drivePrompts ??= new()).Token;
+
+    // A locked window is still visible to Avalonia. A dialog opened by a
+    // completed Drive request would otherwise appear above the PIN prompt.
+    internal async Task<bool> CanPrompt(Window owner)
+    {
+        if (unlocking != null) await unlocking.Task;
+        return !quitting && owner.IsVisible;
+    }
+
     private void WatchLock()
     {
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -74,6 +85,13 @@ internal sealed partial class App
         Assistant.Suspend();
         Store.Broker?.Call<bool>("lock");
         var wait = unlocking = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        // Lock revokes the broker's Drive operation. Discard its pending
+        // vault choices too, including any still queued behind another sync.
+        using (var pending = drivePrompts)
+        {
+            drivePrompts = null;
+            pending?.Cancel();
+        }
         // Hide the root content of each window, including owned dialogs, while preserving view state.
         var surfaces = (windows ?? lifetime.Windows).Select(x => x.Content).OfType<Control>().Where(c => c.IsVisible).ToArray();
         foreach (var c in surfaces) c.IsVisible = false;
@@ -87,7 +105,13 @@ internal sealed partial class App
         AutomationProperties.SetLiveSetting(info, AutomationLiveSetting.Polite);
         var submit = Action(Strings.Get("Unlock"), "Unlock", () =>
         {
-            if (ValidatePin(prompt.Text ?? "")) wait.TrySetResult();
+            if (ValidatePin(prompt.Text ?? ""))
+            {
+                // A sync may have committed while the projection was locked.
+                // Refresh before queued prompts and worker requests resume.
+                Account.RefreshBroker();
+                wait.TrySetResult();
+            }
             else
             {
                 prompt.Text = "";

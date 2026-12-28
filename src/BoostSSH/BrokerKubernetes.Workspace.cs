@@ -135,6 +135,9 @@ internal sealed partial class CredentialBroker
             lock (kubeGate)
             {
                 RequireUnlocked();
+                // Drive may have changed this profile while starting the engine.
+                // Refresh its binding before publishing a workspace handle.
+                if (channel == source && !token.IsCancellationRequested) LoadKubernetes(profiles);
                 if (channel != source || expected != workspaceRevision || token.IsCancellationRequested)
                     throw new InvalidDataException("The connection changed. Reopen the workspace.");
                 var id = Guid.NewGuid();
