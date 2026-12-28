@@ -140,6 +140,24 @@ class StoreFlightTests(unittest.TestCase):
         self.assertEqual(len(self.draft["flightPackages"]), 1)
         self.assertEqual(self.writes[-1], ("POST", DRAFT + "/commit"))
 
+    def test_empty_initial_flight_draft_is_completed_without_creating_a_second_submission(self):
+        self.target.update(lastPublishedFlightSubmission=None, pendingFlightSubmission={"id": "3"})
+        self.draft["flightPackages"] = []
+        flight.main()
+        self.assertEqual(self.writes, [("PUT", DRAFT), ("PUT", "blob"), ("POST", DRAFT + "/commit")])
+        self.assertEqual(self.draft["flightPackages"][0]["fileName"], self.package.name)
+        self.assertEqual(self.draft["targetPublishMode"], "Immediate")
+
+    def test_initial_draft_with_a_package_or_published_history_is_never_overwritten(self):
+        self.target.update(lastPublishedFlightSubmission=None, pendingFlightSubmission={"id": "3"})
+        with self.assertRaises(flight.FlightError):
+            flight.main()
+        self.draft["flightPackages"] = []
+        self.target["lastPublishedFlightSubmission"] = {"id": "2"}
+        with self.assertRaises(flight.FlightError):
+            flight.main()
+        self.assertFalse(self.writes)
+
     def test_configuration_and_nonflight_writes_rejected_before_authentication(self):
         for change in ({"TENANT": "../tenant"}, {"CLIENT": ""}, {"GROUP_ID": ""}, {"GROUP_ID": "1,2"},
                        {"MSIX_PATH": ""}, {"FLIGHT_NAME": ""}, {"PRODUCT_ID": "9P2RT8D1RBQG"}):
