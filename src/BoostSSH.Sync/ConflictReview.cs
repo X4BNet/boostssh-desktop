@@ -67,7 +67,7 @@ public sealed partial class SyncState
                 Data.Dirty = true;
                 return;
             }
-            if (type is "ConfigField" or "ConfigValue") Data.DeviceRows.Remove("DeletedItem:" + selected.Id);
+            if (type is "ConfigField" or "ConfigValue" or KubernetesKind) Data.DeviceRows.Remove("DeletedItem:" + selected.Id);
         }
         Snapshot.Write(key, selected, Data.Device);
         if (type == "CollectionLink" && selected is null) RetireDepartedCollections();

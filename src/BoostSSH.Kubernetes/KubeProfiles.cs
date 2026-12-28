@@ -19,6 +19,7 @@ internal sealed record KubeProfileView(Guid Id, string Name, KubeContextView[] C
     [System.Text.Json.Serialization.JsonPropertyName("requiresPemPassphrase")]
     public bool NeedsKeyPassphrase { get; init; }
     public bool PendingMigration { get; init; }
+    public string? Revision { get; init; }
     public Guid Generation { get; init; }
     public bool Protected { get; init; }
     public bool Conflict { get; init; }
@@ -58,6 +59,7 @@ internal partial interface IKubeProfiles
     KubeProfileView Duplicate(Guid id, Guid generation) => throw new NotSupportedException();
     KubeProfileView[] Save(KubeEdit edit);
     KubeProfileView[] Remove(Guid id);
+    KubeProfileView[] Remove(KubeProfileView reviewed) => Remove(reviewed.Id);
     Task<string> RunAsync(KubeEdit edit, Query query, QueryProgress progress, CancellationToken token);
     void Close();
 }
@@ -87,7 +89,7 @@ internal sealed partial class KubeProfiles : IKubeProfiles
             .Select(c => new KubeContextView(c.Name, c.Namespace, c.Server) { TlsName = c.TlsName, AuthStatus = c.AuthStatus }).ToArray(),
         p.Context, p.Namespace, p.Pin) { GroupIds = p.GroupIds, SshConnectionId = p.SshConnectionId,
             Locked = IsLocked(p), Protected = p.Protection != null, Generation = p.Generation,
-            NeedsKeyPassphrase = NeedsKeyPassphrase(p),
+            Revision = p.VaultRevision, NeedsKeyPassphrase = NeedsKeyPassphrase(p),
             PendingMigration = p.PendingMigration || p.Protection is { Portable: null },
             Conflict = p.Conflict, CollectionId = p.CollectionId, CanEdit = p.CollectionId == null && !p.Conflict };
 

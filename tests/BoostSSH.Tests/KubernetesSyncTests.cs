@@ -237,7 +237,8 @@ public class KubernetesSyncTests
             Ca: certificate, Certificate: certificate, Key: encrypted);
         string json = JsonSerializer.Serialize(config, Wire.Options);
         var state = SyncState.CreateLocal();
-        state.PutKubernetes(row.Id, new(row.Values) { ["configuration"] = json, ["context"] = "", ["namespace"] = "" });
+        state.PutKubernetes(row.Id, new(row.Values) { ["configuration"] = json, ["context"] = "", ["namespace"] = "",
+            ["groupIds"] = "[]", ["sshConnectionId"] = "" });
         using var f = new ProfileFixture();
         var profiles = new KubeProfiles(f.Folder);
         profiles.Catalog(() => state, edit => edit(state), _ => { }, []);
@@ -269,6 +270,23 @@ public class KubernetesSyncTests
         Assert.DoesNotContain("PRIVATE KEY", window);
         profiles.Close();
         Assert.True(Assert.Single(profiles.List()).NeedsKeyPassphrase);
+    }
+
+    [Fact]
+    public void RestoringProtectedProfileAfterConcurrentDeletionRetainsItsBindingAndClearsLocalDeletion()
+    {
+        using var fixture = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "ProtectedProfile.json")));
+        var row = fixture.RootElement.GetProperty("profile").Deserialize<VaultRow>(Wire.Options)!;
+        var state = SyncState.CreateLocal();
+        state.PutKubernetes(row.Id, row.Values);
+        state.DeleteKubernetes(row.Id);
+        state.MigrateKubernetes(row.Id, row.Values);
+        var conflict = Assert.Single(state.WindowProjection().ReviewConflicts());
+        state.Resolve(conflict, conflict.Choices.Single(c => c.Label.StartsWith(row.Get("name")!)).Dot);
+        Assert.False(state.Data.DeviceRows.ContainsKey("DeletedItem:" + row.Id));
+        Assert.Equal(row.Id, Assert.Single(state.KubernetesProfiles()).Row.Id);
+        Assert.Equal(row.Get("configuration"), Assert.Single(state.KubernetesProfiles()).Row.Get("configuration"));
+        Assert.Throws<InvalidOperationException>(() => state.PreviewPublication(row.Id, true));
     }
 
     [Fact]

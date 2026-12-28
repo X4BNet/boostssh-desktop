@@ -268,7 +268,7 @@ internal sealed partial class Launcher
                 if (await Choose(this, "Delete connection", cluster.Profile.RemovalPrompt, "Delete", "Cancel") != "Delete") return;
                 try
                 {
-                    clusterStore!.Remove(cluster.Profile.Id);
+                    clusterStore!.Remove(cluster.Profile);
                     if (useCounts.Remove(cluster.Profile.Id.ToString())) app.Store.Set("localOpenCounts", useCounts);
                     ReloadAddressBook();
                 }

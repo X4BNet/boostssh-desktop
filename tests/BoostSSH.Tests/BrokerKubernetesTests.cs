@@ -215,7 +215,9 @@ public sealed class BrokerKubernetesTests
         Assert.Contains("cluster.example.invalid", raw);
         foreach (string value in new[] { "fixture-token", "S0VZ", "Q0VSVA==", "Q0E=", "Config", "Key", "Token" })
             Assert.DoesNotContain(value, raw);
+        var beforeRename = Assert.Single(f.Window.List());
         var saved = Assert.Single(f.Window.Save(edit with { Name = "Renamed" }));
+        Assert.Throws<InvalidOperationException>(() => f.Window.Remove(beforeRename));
         Assert.Equal("Renamed", saved.Name);
         Assert.Throws<InvalidOperationException>(() => f.Window.Save(edit with { Context = "other" }));
         var output = await f.Window.RunAsync(edit, new(Operation.Pods, "testing"), Progress(),

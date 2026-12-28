@@ -5,7 +5,7 @@ using BoostSSH.Sync;
 namespace BoostSSH;
 
 internal sealed record KubeRun(Guid Id, KubeEdit Profile, Query Action);
-internal sealed record KubeDuplicate(Guid Id, Guid Generation);
+internal sealed record KubeSelection(Guid Id, Guid Generation, string? Revision = null);
 internal sealed record KubeStatus(string? Message);
 internal enum KubeOutcome { Completed, Cancelled, ToolUnavailable }
 internal sealed record KubeReply(KubeOutcome Outcome, string? Output = null);
@@ -29,11 +29,13 @@ internal sealed partial class BrokerKubernetes(BrokerChannel broker, Action? cha
         return saved;
     }
     public KubeProfileView Duplicate(Guid id, Guid generation) =>
-        broker.Call<KubeProfileView>("kube.duplicate", new KubeDuplicate(id, generation));
+        broker.Call<KubeProfileView>("kube.duplicate", new KubeSelection(id, generation));
 
-    public KubeProfileView[] Remove(Guid id)
+    public KubeProfileView[] Remove(Guid id) => Remove(List().Single(p => p.Id == id));
+    public KubeProfileView[] Remove(KubeProfileView reviewed)
     {
-        var result = broker.Call<KubeProfileView[]>("kube.remove", id);
+        var result = broker.Call<KubeProfileView[]>("kube.remove",
+            new KubeSelection(reviewed.Id, reviewed.Generation, reviewed.Revision));
         changed?.Invoke();
         return result;
     }
@@ -226,7 +228,7 @@ internal sealed partial class CredentialBroker
                 case "kube.protect": return ProtectKubernetes(kubeProfiles, value);
                 case "kube.import": return kubeProfiles.Import(value.GetBytesFromBase64());
                 case "kube.duplicate":
-                    var copy = value.Deserialize<KubeDuplicate>()!;
+                    var copy = value.Deserialize<KubeSelection>()!;
                     return kubeProfiles.Duplicate(copy.Id, copy.Generation);
                 case "kube.save":
                     var edit = value.Deserialize<KubeEdit>()!;
@@ -236,9 +238,13 @@ internal sealed partial class CredentialBroker
                         CloseWorkspaces(edit.Id);
                     return saved;
                 case "kube.remove":
-                    var remaining = kubeProfiles.Remove(value.GetGuid());
-                    CloseWorkspaces(value.GetGuid());
-                    kubeProfiles.ClearPreferences(value.GetGuid());
+                    var deletion = value.Deserialize<KubeSelection>()!;
+                    if (!kubeProfiles.List().Any(p => p.Id == deletion.Id && p.Generation == deletion.Generation &&
+                        p.Revision == deletion.Revision && p.CanEdit))
+                        throw new InvalidOperationException("Saved data changed. Review the cluster before deleting it.");
+                    var remaining = kubeProfiles.Remove(deletion.Id);
+                    CloseWorkspaces(deletion.Id);
+                    kubeProfiles.ClearPreferences(deletion.Id);
                     return remaining;
                 case "kube.run":
                     var command = value.Deserialize<KubeRun>()!;

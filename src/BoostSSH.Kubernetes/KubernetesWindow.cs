@@ -360,7 +360,7 @@ public sealed partial class KubernetesWindow : Window
         bool empty = profile == null;
         bool editable = profile is { CanEdit: true, Conflict: false };
         scope.Text = collection != null ? "Shared collection · Read only"
-            : profile?.PendingMigration == true ? "Unlock to sync this profile"
+            : profile?.PendingMigration == true ? profile.Protected ? "Unlock to sync this profile" : "Device only · Review configuration size"
             : profile?.Protected == true ? "Passphrase protected" : "Personal address book";
         save.IsEnabled = name.IsEnabled = route.IsEnabled = groupChoices.IsEnabled = newGroups.IsEnabled = editable;
         import.IsVisible = collection == null;
@@ -559,7 +559,7 @@ public sealed partial class KubernetesWindow : Window
         try
         {
             var edit = removeProfile == null ? Edited() : null;
-            var items = InScope(edit != null ? store.Save(edit) : store.Remove(removeProfile!.Id));
+            var items = InScope(edit != null ? store.Save(edit) : store.Remove(removeProfile!));
             profiles.ItemsSource = items;
             profiles.SelectedItem = edit != null ? items.Single(p => p.Id == edit.Id) : items.FirstOrDefault();
             if (profiles.SelectedItem == null)
