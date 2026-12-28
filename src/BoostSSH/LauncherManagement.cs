@@ -39,8 +39,15 @@ internal sealed partial class Launcher
         var hint = Label("", 13).Id("ManageHint");
         hint.Classes.Add("muted");
         SyncedConnection? Current() => (profiles.SelectedItem as ListBoxItem)?.Tag as SyncedConnection;
+        KubeRow? CurrentCluster() => (profiles.SelectedItem as ListBoxItem)?.Tag as KubeRow;
         async void EditProfile(bool create)
         {
+            if (!create && CurrentCluster() is { } cluster)
+            {
+                await OpenKubernetes(cluster.Profile.Id, dialog);
+                Reload();
+                return;
+            }
             var profile = create ? null : Current();
             if (!create && profile == null) return;
             try
@@ -49,14 +56,15 @@ internal sealed partial class Launcher
             }
             catch (Exception e) { await Warn(dialog, e.Message); }
         }
-        var change = Action(ports ? "Edit forwards…" : "Change group…", "ManageEdit", () => EditProfile(false), true);
-        var add = Action(Strings.Get("New connection…"), "ManageNew", () => EditProfile(true), true);
+        Button change = null!, add = null!;
+        change = Action(ports ? "Edit forwards…" : "Change group…", "ManageEdit", () => EditProfile(false), true);
+        add = Action(Strings.Get("New connection…"), "ManageNew", () => EditProfile(true), true);
         var close = Action(Strings.Get("Close"), "Close", dialog.Close);
         close.IsCancel = true;
 
         void Reload()
         {
-            string? selected = Current()?.Id ?? Selected?.Id;
+            string? selected = Current()?.Id ?? CurrentCluster()?.Key ?? SelectedKey;
             var state = Account.State;
             var connections = state.Connections;
             var groups = state.Groups.ToDictionary(g => g.Id, g => g.Name);
@@ -80,6 +88,19 @@ internal sealed partial class Launcher
                 profiles.Items.Add(row);
                 if (p.Id == selected) profiles.SelectedItem = row;
             }
+            if (!ports) foreach (var p in clusterProfiles.OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase))
+            {
+                foreach (string groupId in p.GroupIds.Where(groups.ContainsKey).DefaultIfEmpty("ungrouped"))
+                {
+                    var cluster = new KubeRow(p, groupId);
+                    var display = new SyncedConnection(cluster.Key, p.Name, p.Selected.Server, Protocol: "kubernetes");
+                    string title = groups.GetValueOrDefault(groupId, "Ungrouped") + " / " + p.Name;
+                    var row = ConnectionRow(display, title, "Kubernetes · " + p.Selected.Server,
+                        false, profiles, cluster: cluster);
+                    profiles.Items.Add(row);
+                    if (cluster.Key == selected) profiles.SelectedItem = row;
+                }
+            }
             bool any = profiles.ItemCount > 0;
             profiles.IsVisible = change.IsVisible = any;
             add.IsVisible = !any;
@@ -88,7 +109,7 @@ internal sealed partial class Launcher
             hint.Text = !any
                 ? ports ? "Save an SSH connection first to set up local port forwards." : "Save a connection first to assign it to a group."
                 : ports ? "Choose a connection to edit its local forwards. Save the connection to keep your changes."
-                : "Enter a group name to create or join a group. Clear the Group field to leave it.";
+                : "Choose a connection to change its groups. SSH connections and Kubernetes profiles use the same catalog.";
         }
         profiles.DoubleTapped += (_, _) => EditProfile(false);
         profiles.AddHandler(KeyDownEvent, (_, e) =>

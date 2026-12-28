@@ -9,6 +9,7 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using BoostSSH.Sync;
+using BoostSSH.Kubernetes;
 using static BoostSSH.Ui;
 
 namespace BoostSSH;
@@ -16,6 +17,15 @@ namespace BoostSSH;
 internal sealed partial class Launcher : Window
 {
     private readonly App app;
+    private readonly IKubeProfiles? clusterStore;
+    private KubeProfileView[] clusterProfiles = [];
+    private bool clusterLoadFailed;
+    private sealed record KubeRow(KubeProfileView Profile, string GroupId)
+    {
+        internal string Key => "kube:" + Profile.Id + ":" + GroupId;
+    }
+    private sealed record SavedRow(SyncedConnection Profile, string GroupId, string Address,
+        string SearchText, KubeRow? Cluster = null);
     private readonly TextBox host = Field(Strings.Get("user@host or IP address"), "Host");
     private readonly ComboBox protocol = new ComboBox { ItemsSource = new[] { "SSH", "Telnet", Strings.Get("Local"), "Mosh" },
         SelectedIndex = 0, MinWidth = 100, MaxWidth = 150 }.Id("Protocol");
@@ -58,12 +68,15 @@ internal sealed partial class Launcher : Window
         status.IsVisible = !targetGroup.HasValue;
     }
     private SyncedConnection? Selected => (list.SelectedItem as ListBoxItem)?.Tag as SyncedConnection;
+    private KubeRow? SelectedCluster => (list.SelectedItem as ListBoxItem)?.Tag as KubeRow;
+    private string? SelectedKey => Selected?.Id ?? SelectedCluster?.Key;
     private string Protocol => protocol.SelectedIndex switch { 1 => "telnet", 2 => "local", 3 => "mosh", _ => "ssh" };
     private Account Account => app.Account;
 
-    public Launcher(App app)
+    public Launcher(App app, IKubeProfiles? clusters = null)
     {
         this.app = app;
+        clusterStore = clusters ?? (Account.Broker is { } broker ? new BrokerKubernetes(broker, Account.RefreshBroker) : null);
         FlowDirection = Ui.Direction;
         host.FlowDirection = FlowDirection.LeftToRight;
         useCounts = app.Store.Get<Dictionary<string, int>>("localOpenCounts") ?? [];
@@ -150,7 +163,7 @@ internal sealed partial class Launcher : Window
         center.Children.Add(empty);
         Place(center, 2);
 
-        edit = Action(Strings.Get("Edit…"), "Edit", () => Edit(Selected));
+        edit = Action(Strings.Get("Edit…"), "Edit", EditSelected);
         more = MenuButton(Strings.Get("More"), "More", ConnectionMenu);
         Decorate(more, "more");
         ToolTip.SetTip(more, "Change the icon, duplicate or delete this connection (Shift+F10)");
@@ -187,7 +200,7 @@ internal sealed partial class Launcher : Window
                 }
                 return;
             }
-            if (e.Key == Key.F10 && e.KeyModifiers == KeyModifiers.Shift && Selected != null)
+            if (e.Key == Key.F10 && e.KeyModifiers == KeyModifiers.Shift && SelectedKey != null)
             {
                 e.Handled = true;
                 OpenMenu(more, ConnectionMenu());
@@ -199,7 +212,7 @@ internal sealed partial class Launcher : Window
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         list.ContextRequested += (_, e) =>
         {
-            if (Selected == null) return;
+            if (SelectedKey == null) return;
             e.Handled = true;
             OpenMenu(list, ConnectionMenu());
         };
@@ -209,7 +222,9 @@ internal sealed partial class Launcher : Window
         {
             if (e.Key == Key.Escape && clearSearch.IsVisible) { search.Text = ""; e.Handled = true; return; }
             if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Down or Key.Enter)) return;
-            var matches = list.Items.OfType<ListBoxItem>().Where(row => row.Tag is SyncedConnection).Take(2).ToArray();
+            var matches = list.Items.OfType<ListBoxItem>().Where(row => row.Tag is SyncedConnection or KubeRow)
+                .DistinctBy(row => row.Tag is KubeRow cluster ? "kube:" + cluster.Profile.Id : "ssh:" + ((SyncedConnection)row.Tag!).Id)
+                .Take(2).ToArray();
             if (matches.Length == 0 || (e.Key == Key.Enter && matches.Length != 1)) return;
             e.Handled = true;
             list.SelectedItem = matches[0];
@@ -229,17 +244,17 @@ internal sealed partial class Launcher : Window
             UpdateQuick();
             host.Focus();
         };
-        Account.Changed += Refresh;
-        Closed += (_, _) => Account.Changed -= Refresh;
+        Account.Changed += ReloadAddressBook;
+        Closed += (_, _) => Account.Changed -= ReloadAddressBook;
         Opened += (_, _) => host.Focus();
-        Refresh();
+        ReloadAddressBook();
     }
 
     private void UpdateButtons()
     {
-        edit.IsEnabled = more.IsEnabled = Selected != null;
-        var active = Selected is { } selected && (list.IsKeyboardFocusWithin || edit.IsFocused || more.IsFocused)
-            ? rowButtons.GetValueOrDefault(selected.Id) : null;
+        edit.IsEnabled = more.IsEnabled = SelectedKey != null;
+        var active = SelectedKey is { } selected && (list.IsKeyboardFocusWithin || edit.IsFocused || more.IsFocused)
+            ? rowButtons.GetValueOrDefault(selected) : null;
         if (active?.IsEnabled != true) active = null;
         if (primaryRow == active) return;
         primaryRow?.Classes.Remove("accent");
@@ -257,7 +272,7 @@ internal sealed partial class Launcher : Window
         if (!folded.Add(id)) folded.Remove(id);
         if (folded == collapsedGroups) app.Store.Set("collapsedGroups", folded);
         var selected = Selected;
-        bool focus = selected == null || (selected.GroupId ?? "ungrouped") == id;
+        bool focus = SelectedKey == null || (selected?.GroupId ?? SelectedCluster?.GroupId ?? "ungrouped") == id;
         Refresh();
         var row = list.Items.OfType<ListBoxItem>().FirstOrDefault(item => Equals(item.Tag, id));
         if (row == null) return;
@@ -278,12 +293,19 @@ internal sealed partial class Launcher : Window
         }, DispatcherPriority.Loaded);
     }
 
+    private void ReloadAddressBook()
+    {
+        try { clusterProfiles = clusterStore?.List() ?? []; clusterLoadFailed = false; }
+        catch (Exception) { clusterLoadFailed = true; }
+        Refresh();
+    }
+
     public void Refresh()
     {
         // A menu always belongs to the row it opened on. Invalidate it with the list.
         more.ContextMenu?.Close();
         list.ContextMenu?.Close();
-        string? id = Selected?.Id;
+        string? id = SelectedKey;
         bool restoreFocus = list.IsKeyboardFocusWithin;
         string q = search.Text?.Trim() ?? "";
         list.Items.Clear();
@@ -292,15 +314,25 @@ internal sealed partial class Launcher : Window
         var blocked = Account.State.BlockedConnections;
         var connections = Account.State.Connections;
         var terms = q.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        bool grouped = connections.Any(p => p.GroupId != null && groups.ContainsKey(p.GroupId));
-        var matches = connections.Select(p =>
+        var rows = connections.Select(p =>
         {
             string key = p.GroupId != null && groups.ContainsKey(p.GroupId) ? p.GroupId : "ungrouped";
             string address = RouteDetail(p, connections);
             string text = $"{p.DisplayName()} {address} {groups.GetValueOrDefault(key, Strings.Get("Ungrouped"))}";
-            return new { Profile = p, Key = key, Address = address, Text = text };
-        }).Where(row => terms.All(term => row.Text.Contains(term, StringComparison.OrdinalIgnoreCase)));
-        foreach (var group in matches.GroupBy(row => row.Key)
+            return new SavedRow(p, key, address, text);
+        }).Concat(clusterProfiles.SelectMany(p => p.GroupIds.Where(groups.ContainsKey)
+            .Distinct().DefaultIfEmpty("ungrouped").Select(key =>
+            {
+                var cluster = new KubeRow(p, key);
+                string address = "Kubernetes · " + p.Context + " · " + p.Selected.Server;
+                // A display adapter only; cluster credentials and configuration never enter the vault.
+                var display = new SyncedConnection(cluster.Key, p.Name, p.Selected.Server, Protocol: "kubernetes");
+                return new SavedRow(display, key, address,
+                    p.Name + " " + address + " " + groups.GetValueOrDefault(key, Strings.Get("Ungrouped")), cluster);
+            }))).ToArray();
+        bool grouped = rows.Any(row => row.GroupId != "ungrouped");
+        var matches = rows.Where(row => terms.All(term => row.SearchText.Contains(term, StringComparison.OrdinalIgnoreCase)));
+        foreach (var group in matches.GroupBy(row => row.GroupId)
             .OrderBy(g => groups.GetValueOrDefault(g.Key, Strings.Get("Ungrouped")), StringComparer.CurrentCultureIgnoreCase))
         {
             var title = groups.GetValueOrDefault(group.Key, Strings.Get("Ungrouped"));
@@ -315,7 +347,8 @@ internal sealed partial class Launcher : Window
                 .ThenBy(row => row.Profile.DisplayName(), StringComparer.CurrentCultureIgnoreCase))
             {
                 var p = row.Profile;
-                var item = ConnectionRow(p, p.DisplayName(), row.Address, blocked.Contains(p.Id), group: grouped ? title : null);
+                var item = ConnectionRow(p, p.DisplayName(), row.Address, blocked.Contains(p.Id),
+                    group: grouped ? title : null, cluster: row.Cluster);
                 list.Items.Add(item);
                 if (id == p.Id) list.SelectedItem = item;
             }
@@ -328,6 +361,7 @@ internal sealed partial class Launcher : Window
         sync.IsVisible = !Account.SigningIn;
         cancelSignIn.IsVisible = Account.SigningIn;
         status.Text = Account.Status;
+        if (clusterLoadFailed) status.Text += "\nUnable to load Kubernetes profiles. Reopen Kubernetes from Manage to retry.";
         UpdateTarget();
         UpdateButtons();
     }
@@ -372,9 +406,33 @@ internal sealed partial class Launcher : Window
 
     private async void OpenSelected()
     {
+        if (SelectedCluster is { } cluster && rowButtons.TryGetValue(cluster.Key, out var open) && open.IsEnabled)
+        {
+            await OpenKubernetes(cluster.Profile.Id);
+            return;
+        }
         // Keyboard and double-click activation obey the same state as Connect.
         if (Selected is { } p && rowButtons.TryGetValue(p.Id, out var button) && button.IsEnabled)
             await Connect(p);
+    }
+
+    private async void EditSelected()
+    {
+        if (SelectedCluster is { } cluster) await OpenKubernetes(cluster.Profile.Id);
+        else Edit(Selected);
+    }
+
+    private async Task OpenKubernetes(Guid? selected = null, Window? owner = null)
+    {
+        try
+        {
+            var store = clusterStore ?? throw new InvalidOperationException("Reconnect to the credential broker.");
+            await KubernetesWindow.OpenAsync(owner ?? this, store,
+                id => ConnectionIconPicker.Preview(ConnectionIcon.Read(Account.State, id.ToString(), true), true),
+                (owner, id, title, server) => EditIcon(owner, id.ToString(), title, server, true), selected);
+        }
+        catch (Exception e) { await Warn(this, e.Message); }
+        finally { ReloadAddressBook(); }
     }
 
     internal async Task<Guid?> Connect(SyncedConnection p, bool quick = false,
@@ -481,8 +539,6 @@ internal sealed partial class Launcher : Window
             await Choose(this, "Exit BoostSSH", Strings.Get("Disconnect all sessions and exit?"), "Disconnect", "Cancel") != "Disconnect") return;
         app.Exit();
     }
-
-
 
     internal Func<bool,Task<string?>>? SelectBackupPath { get; set; }
 

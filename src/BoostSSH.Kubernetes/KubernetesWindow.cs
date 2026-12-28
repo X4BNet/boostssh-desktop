@@ -23,6 +23,9 @@ public sealed class KubernetesWindow : Window
     private readonly TextBox ns = Field("Namespace", "Namespace", "default");
     private readonly TextBox resource = Field("Resource", "Pod name", "Pod name");
     private readonly TextBox container = Field("Container", "Container", "Optional");
+    private readonly TextBox newGroups = Field("NewGroups", "New group names", "Optional, separated by commas");
+    private readonly StackPanel groupChoices = new() { Spacing = 4 };
+    private readonly Dictionary<string, CheckBox> groupChecks = [];
     private readonly SelectableTextBlock server = new() { TextWrapping = TextWrapping.Wrap, FontSize = 13 };
     private readonly TextBlock status = Label("");
     private readonly TextBox output = Field("Output", "Results", "Run a query to see results here.");
@@ -43,11 +46,12 @@ public sealed class KubernetesWindow : Window
     private bool closing;
 
     internal static Task OpenAsync(Window owner, IKubeProfiles store, Func<Guid, Control>? icon = null,
-        Func<Window, Guid, string, string, Task>? editIcon = null) =>
-        new KubernetesWindow(store, icon: icon, editIcon: editIcon).ShowDialog(owner);
+        Func<Window, Guid, string, string, Task>? editIcon = null, Guid? selected = null) =>
+        new KubernetesWindow(store, icon: icon, editIcon: editIcon, selected: selected).ShowDialog(owner);
 
     internal KubernetesWindow(IKubeProfiles store, Func<Task<Stream?>>? picker = null,
-        Func<Guid, Control>? icon = null, Func<Window, Guid, string, string, Task>? editIcon = null)
+        Func<Guid, Control>? icon = null, Func<Window, Guid, string, string, Task>? editIcon = null,
+        Guid? selected = null)
     {
         this.store = store;
         Closed += (_, _) => store.Close();
@@ -137,7 +141,9 @@ public sealed class KubernetesWindow : Window
         actions = Row("*,Auto,Auto,Auto", Heading("Results"), infoButton, cancel, runButton);
         Content = BuildContent();
         profiles.ItemsSource = store.List();
-        if (profiles.ItemCount > 0) profiles.SelectedIndex = 0;
+        if (selected != null && profiles.Items.OfType<KubeProfileView>().FirstOrDefault(p => p.Id == selected) is { } chosen)
+            profiles.SelectedItem = chosen;
+        else if (profiles.ItemCount > 0) profiles.SelectedIndex = 0;
         else SetCurrent(null);
     }
 
@@ -161,6 +167,14 @@ public sealed class KubernetesWindow : Window
         details.Children.Add(Row("*,*,136", Labeled(Label("Profile name"), name),
             Labeled(Label("Context"), contexts), Labeled(Label("Client version"), clients)));
         details.Children.Add(Row("Auto,*,Auto", endpoint, server, save));
+        var groupEditor = new StackPanel { Spacing = 8 };
+        groupEditor.Children.Add(Label("Use the same groups for SSH and Kubernetes. Cluster credentials stay on this device."));
+        groupEditor.Children.Add(groupChoices);
+        groupEditor.Children.Add(Labeled(Label("New group names"), newGroups));
+        var groupSection = new Expander { Header = "Groups", Content = groupEditor,
+            HorizontalAlignment = HorizontalAlignment.Stretch };
+        AutomationProperties.SetAutomationId(groupSection, "Kube.Groups");
+        details.Children.Add(groupSection);
         var heading = Heading("Read-only query");
         heading.Margin = new Thickness(0, 8, 0, 0);
         details.Children.Add(heading);
@@ -269,6 +283,20 @@ public sealed class KubernetesWindow : Window
     private void SetCurrent(KubeProfileView? profile)
     {
         current = profile;
+        groupChecks.Clear();
+        groupChoices.Children.Clear();
+        newGroups.Text = "";
+        var choices = store.Groups().ToDictionary(g => g.Id, g => g.Name, StringComparer.Ordinal);
+        foreach (string id in profile?.GroupIds ?? []) choices.TryAdd(id, "Deleted group");
+        foreach (var group in choices.OrderBy(g => g.Value, StringComparer.CurrentCultureIgnoreCase))
+        {
+            var check = new CheckBox { Content = group.Value, IsChecked = profile?.GroupIds.Contains(group.Key) == true,
+                MinHeight = 40, HorizontalAlignment = HorizontalAlignment.Stretch };
+            AutomationProperties.SetAutomationId(check, "Kube.Group-" + group.Key);
+            AutomationProperties.SetName(check, group.Value);
+            groupChecks.Add(group.Key, check);
+            groupChoices.Children.Add(check);
+        }
         name.Text = profile?.Name;
         contexts.ItemsSource = profile?.Contexts;
         contexts.SelectedItem = profile?.Selected;
@@ -401,7 +429,11 @@ public sealed class KubernetesWindow : Window
             throw Invalid(current == null ? import : contexts, "Import a kubeconfig and select a context first.");
         if (string.IsNullOrWhiteSpace(name.Text)) throw Invalid(name, "Enter a profile name.");
         if (clients.SelectedItem is not string pin) throw Invalid(clients, "Choose an available client version.");
-        return new(current.Id, name.Text.Trim(), context.Name, Identifier(ns, "namespace"), pin);
+        return new(current.Id, name.Text.Trim(), context.Name, Identifier(ns, "namespace"), pin)
+        {
+            GroupIds = groupChecks.Where(g => g.Value.IsChecked == true).Select(g => g.Key).ToArray(),
+            NewGroupNames = (newGroups.Text ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)
+        };
     }
 
     private async Task<bool> ConfirmRemoval(KubeProfileView profile)

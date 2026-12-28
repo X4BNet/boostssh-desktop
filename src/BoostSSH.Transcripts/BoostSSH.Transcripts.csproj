@@ -1,8 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <InternalsVisibleTo Include="BoostSSH.Transcripts.Tests" />
+    <InternalsVisibleTo Include="BoostSSH.Tests" />
     <InternalsVisibleTo Include="BoostSSH" />
     <ProjectReference Include="../BoostSSH.Sync/BoostSSH.Sync.csproj" />
+    <ProjectReference Include="../BoostSSH.Terminal/BoostSSH.Terminal.csproj" />
     <PackageReference Include="Avalonia" Version="12.2.2" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
     <ProjectReference Include="../BoostSSH.Protection/BoostSSH.Protection.csproj" />

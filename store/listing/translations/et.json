@@ -1,0 +1,10 @@
+{
+  "shortDescription": "Loo Windowsist ühendus SSH-serveritega ja edasta faile SFTP kaudu.",
+  "description": "Loo BoostSSH abil Windowsist ühendus oma serveritega. SSH-seansi alustamiseks sisesta user@host või otsi salvestatud serverit nime või rühma järgi.\n\nAva terminalid eraldi akendes või koonda need vahekaartidele, mida saad aknast lahti ühendada. Edasta faile SFTP kaudu. Osa juhtelemente ja sätteid on tõlgitud ning ülejäänud kasutajaliides on inglise keeles.",
+  "captions": [
+    "Otsi salvestatud serverit nime, rühma või hosti järgi.",
+    "Liigu samas aknas ühelt SSH-seansilt teisele.",
+    "Vaata valitud Kubernetes-nimeruumi pode.",
+    "Kasuta aadressiraamatus ja terminalides tumedat režiimi."
+  ]
+}

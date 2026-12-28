@@ -128,6 +128,8 @@ public sealed class KubeConfigTests
 
     [Theory]
     [InlineData("null")]
+    [InlineData("Null")]
+    [InlineData("NULL")]
     [InlineData("~")]
     [InlineData("")]
     public void NullUsersAndContextFieldsUseDefaults(string missing)
@@ -148,6 +150,76 @@ public sealed class KubeConfigTests
     }
 
     [Fact]
+    public void ClusterHintsAreAcceptedButExcludedFromTheClientConfig()
+    {
+        var config = KubeConfig.Parse(Config.Replace("insecure-skip-tls-verify: false",
+            "disable-compression: true\n    extensions: [{name: display-only}]"));
+        var client = Encoding.UTF8.GetString(config.Contexts[0].ForClient("dev"));
+        Assert.DoesNotContain("disable-compression", client);
+        Assert.DoesNotContain("display-only", client);
+        Assert.Equal(config.Contexts[0].Server, Assert.Single(KubeConfig.Parse(client).Contexts).Server);
+    }
+
+    [Fact]
+    public void ManyContextsSharingOneUserCannotExceedTheExpandedProfileLimit()
+    {
+        var yaml = new StringBuilder("clusters: [{name: north, cluster: {server: 'https://api.example.invalid'}}]\n")
+            .Append("users: [{name: shared, user: {token: ").Append('a', 16384).Append("}}]\ncontexts:\n");
+        for (int i = 0; i < 1024; i++)
+            yaml.Append("- name: ctx").Append(i).Append("\n  context: {cluster: north, user: shared}\n");
+        Assert.True(yaml.Length < KubeConfig.MaxBytes);
+        var error = Assert.Throws<InvalidDataException>(() => KubeConfig.Parse(yaml.ToString()));
+        Assert.Contains("Expanded contexts", error.Message);
+    }
+
+    [Fact]
+    public void OversizedImportClearsTheInputAndLeavesNoSavedProfiles()
+    {
+        using var tmp = new TestFolder();
+        var profiles = new KubeProfiles(tmp.Root);
+        var data = new byte[KubeConfig.MaxBytes + 1];
+        Array.Fill(data, (byte)'x');
+        var error = Assert.Throws<InvalidDataException>(() => profiles.Import(data));
+        Assert.Contains("2 MiB", error.Message);
+        Assert.False(data.AsSpan().ContainsAnyExcept((byte)0));
+        Assert.Empty(profiles.List());
+    }
+
+    [Fact]
+    public void SavingGroupAssignmentsRequiresACatalogAndPreservesTheDraftOnFailure()
+    {
+        using var tmp = new TestFolder();
+        var profiles = new KubeProfiles(tmp.Root);
+        var draft = profiles.Import(Encoding.UTF8.GetBytes(Config));
+        var edit = new KubeEdit(draft.Id, draft.Name, draft.Context, draft.Namespace, draft.Pin);
+        foreach (var grouped in new[] { edit with { GroupIds = ["existing"] }, edit with { NewGroupNames = ["Team"] } })
+        {
+            var error = Assert.Throws<InvalidDataException>(() => profiles.Save(grouped));
+            Assert.Contains("group catalog", error.Message);
+            Assert.Empty(profiles.List());
+        }
+        Assert.Equal(draft.Id, Assert.Single(profiles.Save(edit)).Id);
+    }
+
+    [Fact]
+    public void LinuxProfileStorageRejectsSharedOrRedirectedDirectories()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        using var tmp = new TestFolder();
+        var path = Path.Combine(tmp.Root, "kubernetes");
+        var shared = Directory.CreateDirectory(path);
+        shared.UnixFileMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+            UnixFileMode.GroupRead;
+        Assert.Throws<IOException>(() => new LocalProfiles(tmp.Root));
+        shared.Delete();
+        var target = Directory.CreateDirectory(Path.Combine(tmp.Root, "target"),
+            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        Directory.CreateSymbolicLink(path, target.FullName);
+        Assert.Throws<IOException>(() => new LocalProfiles(tmp.Root));
+        Assert.Empty(target.EnumerateFileSystemInfos());
+    }
+
+    [Fact]
     public void ExplicitNullNamespaceIsNotANamespaceNamedNull()
     {
         var config = KubeConfig.Parse(Config.Replace("namespace: dev", "namespace: null"));
@@ -161,6 +233,17 @@ public sealed class KubeConfigTests
         Assert.Null(config.Contexts[0].Token);
         Assert.Equal("{}", JsonDocument.Parse(config.Contexts[0].ForClient("default"))
             .RootElement.GetProperty("users")[0].GetProperty("user").GetRawText());
+    }
+
+    [Fact]
+    public void ProtectedNullCatalogLoadsAsAnEmptyCollection()
+    {
+        using var tmp = new TestFolder();
+        var store = new LocalProfiles(tmp.Root);
+        var path = Path.Combine(store.Folder, "profiles.dat");
+        using (var protection = BoostSSH.Protection.ProfileProtection.Open(tmp.Root, path))
+            File.WriteAllBytes(path, protection.Protect("null"u8.ToArray()));
+        Assert.Empty(store.Load());
     }
 
     [Fact]

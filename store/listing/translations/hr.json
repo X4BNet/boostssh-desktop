@@ -1,0 +1,10 @@
+{
+  "shortDescription": "Povežite se s poslužiteljima putem SSH-a i prenosite datoteke putem SFTP-a.",
+  "description": "Uz BoostSSH povežite se sa svojim poslužiteljima iz sustava Windows. Unesite user@host za pokretanje SSH sesije ili pronađite spremljeni poslužitelj prema nazivu ili grupi.\n\nOtvorite terminale u zasebnim prozorima ili ih grupirajte u kartice koje možete odvojiti. Prenosite datoteke putem SFTP-a. Neke su kontrole i postavke prevedene, a ostatak sučelja na engleskom je jeziku.",
+  "captions": [
+    "Pronađite spremljeni poslužitelj prema nazivu, grupi ili hostu.",
+    "Prelazite s jedne SSH sesije na drugu u istom prozoru.",
+    "Pregledajte podove u odabranom imenskom prostoru u sustavu Kubernetes.",
+    "Uključite tamni način rada za adresar i terminale."
+  ]
+}

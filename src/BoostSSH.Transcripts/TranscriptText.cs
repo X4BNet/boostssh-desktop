@@ -1,92 +1,118 @@
 using System.Text;
+using BoostSSH.Terminal;
+using XTerm.Parser;
 
 namespace BoostSSH.Transcripts;
 
 internal sealed record TranscriptEvent(long Time, string Kind, string Text);
 
 /// <summary>Projects terminal output to text without executing terminal effects or retaining alternate-screen content.</summary>
-internal sealed class TranscriptText(Action<TranscriptEvent> emit, bool utf8 = true)
+internal sealed class TranscriptText
 {
-    private readonly Decoder decoder = (utf8 ? Encoding.UTF8 : Encoding.Latin1).GetDecoder();
-    private readonly StringBuilder line = new(), parameters = new();
-    private readonly HashSet<string> alternate = [];
-    private enum Escape { Normal, Start, Csi, Intermediate, String, StringEscape }
-    private Escape state;
+    private readonly Action<TranscriptEvent> emit;
+    private readonly bool utf8;
+    private readonly StringBuilder line = new();
+    private readonly TerminalSequenceGuard input = new();
+    private readonly ProjectionParser parser;
+    private readonly TerminalSequenceGuard.WriteBytes write;
+    // These aliases select ONE buffer, rather than nested independent modes.
+    // Only their three XTSAVE values need to be retained, so remote input cannot
+    // grow a saved-mode dictionary. Like the pinned renderer, RIS preserves them.
+    private readonly bool?[] savedAlternate = new bool?[3];
+    private bool alternate;
     private int cursor;
-    private long timestamp;
+    private long timestamp, time;
 
-    internal void Accept(ReadOnlySpan<byte> input, long time, bool finish = false)
+    internal TranscriptText(Action<TranscriptEvent> emit, bool utf8 = true)
     {
-        Span<char> buffer = stackalloc char[2048];
-        bool complete;
-        do
+        this.emit = emit;
+        this.utf8 = utf8;
+        parser = new(this);
+        write = parser.Parse;
+    }
+
+    internal void Accept(ReadOnlySpan<byte> bytes, long time, bool finish = false)
+    {
+        this.time = time;
+        if (utf8) input.Write(write, bytes);
+        else
         {
-            decoder.Convert(input, buffer, finish, out int used, out int count, out complete);
-            input = input[used..];
-            // The UTF-8 decoder emits complete scalars. Pass both halves of a pair together.
-            for (int i = 0; i < count;)
+            // The worker uses this same Latin-1 to UTF-8 mapping before parsing.
+            Span<byte> encoded = stackalloc byte[2048];
+            while (!bytes.IsEmpty)
             {
-                int length = char.IsHighSurrogate(buffer[i]) ? 2 : 1;
-                Consume(buffer.Slice(i, length), time);
-                i += length;
+                int count = Math.Min(bytes.Length, encoded.Length / 2), length = 0;
+                foreach (byte value in bytes[..count])
+                {
+                    if (value >= 128) encoded[length++] = (byte)(0xc0 | value >> 6);
+                    encoded[length++] = value < 128 ? value : (byte)(0x80 | value & 63);
+                }
+                input.Write(write, encoded[..length]);
+                bytes = bytes[count..];
             }
-        } while (!complete);
-        buffer.Clear();
+            encoded.Clear();
+        }
         if (finish)
         {
+            // The pinned byte parser has no end-of-stream overload. Its string
+            // entry flushes an incomplete UTF-8 prefix as U+FFFD, just as the old
+            // projection decoder did. No further input is accepted by a writer.
+            parser.Parse(string.Empty);
             Line(false);
-            if (alternate.Count != 0) emit(new(time, "TUI_END", ""));
+            if (alternate) emit(new(time, "TUI_END", ""));
         }
     }
 
     internal void Flush()
     {
-        if (state == Escape.Normal && alternate.Count == 0) Line(false);
+        if (input.InGround && !alternate) Line(false);
     }
 
-    private void Consume(ReadOnlySpan<char> scalar, long time)
+    // Use the renderer's pinned parser and shared prologue guard, rather than
+    // interpreting a second, shorter CSI grammar. No terminal effect handlers
+    // are installed: strings are consumed, and only text/control events below
+    // can affect the transcript.
+    private sealed class ProjectionParser(TranscriptText owner) : EscapeSequenceParser
     {
-        char c = scalar[0];
-        switch (state)
+        protected override void OnPrint(int code)
         {
-            case Escape.String:
-            case Escape.StringEscape:
-                if (c == '\a' || state == Escape.StringEscape && c == '\\') state = Escape.Normal;
-                else state = c == '\e' ? Escape.StringEscape : Escape.String;
-                return;
-            case Escape.Intermediate:
-                state = Escape.Normal;
-                return;
-            case Escape.Start:
-                if (c == 'c' && alternate.Count != 0)
-                {
-                    alternate.Clear();
-                    emit(new(time, "TUI_END", ""));
-                }
-                state = c switch
-                {
-                    '[' => Escape.Csi,
-                    ']' or 'P' or '_' or '^' => Escape.String,
-                    >= ' ' and <= '/' => Escape.Intermediate,
-                    _ => Escape.Normal
-                };
-                parameters.Clear();
-                return;
-            case Escape.Csi:
-                if (c is >= '@' and <= '~')
-                {
-                    Command(c, parameters.ToString(), time);
-                    state = Escape.Normal;
-                }
-                else if (parameters.Length < 128) parameters.Append(c);
-                else state = Escape.Normal;
-                return;
+            Span<char> scalar = stackalloc char[2];
+            int length = new Rune(code).EncodeToUtf16(scalar);
+            owner.Print(scalar[..length]);
         }
 
-        if (c == '\e') { state = Escape.Start; return; }
-        if (alternate.Count != 0) return;
+        protected override void OnPrintByteRun(ReadOnlySpan<byte> run)
+        {
+            Span<char> scalar = stackalloc char[1];
+            foreach (byte value in run)
+            {
+                scalar[0] = (char)value;
+                owner.Print(scalar);
+            }
+        }
+
+        protected override void OnExecute(int code) => owner.Control(code);
+        protected override void OnCsi(string identifier, Params parameters) => owner.Command(identifier, parameters);
+        protected override void OnEsc(string finalChar, string collected)
+        {
+            if (finalChar != "c" || collected.Length != 0) return;
+            owner.Alternate(false);
+            Reset();
+        }
+    }
+
+    private void Print(ReadOnlySpan<char> scalar)
+    {
+        if (alternate) return;
         if (line.Length == 0) timestamp = time;
-        switch (c)
+        Put(scalar);
+    }
+
+    private void Control(int code)
+    {
+        if (alternate) return;
+        if (line.Length == 0) timestamp = time;
+        switch (code)
         {
             case '\n': Line(true); break;
             case '\r': cursor = 0; break;
@@ -99,15 +125,12 @@ internal sealed class TranscriptText(Action<TranscriptEvent> emit, bool utf8 = t
                 break;
             case '\t':
                 int spaces = 8 - cursor % 8;
-                while (spaces-- > 0) Put(" ", time);
-                break;
-            default:
-                if (!char.IsControl(c)) Put(scalar, time);
+                while (spaces-- > 0) Put(" ");
                 break;
         }
     }
 
-    private void Put(ReadOnlySpan<char> scalar, long time)
+    private void Put(ReadOnlySpan<char> scalar)
     {
         if (cursor + scalar.Length > 8192) { Line(false); timestamp = time; }
         foreach (char c in scalar)
@@ -120,29 +143,39 @@ internal sealed class TranscriptText(Action<TranscriptEvent> emit, bool utf8 = t
         if (cursor < line.Length && char.IsLowSurrogate(line[cursor])) line.Remove(cursor, 1);
     }
 
-    private void Command(char command, string args, long time)
+    private void Command(string identifier, Params parameters)
     {
-        if (args.StartsWith('?') && command is 'h' or 'l')
+        if (identifier is "?h" or "?l" or "?s" or "?r")
         {
-            bool wasAlternate = alternate.Count != 0;
-            foreach (var mode in args[1..].Split(';'))
+            for (int i = 0; i < parameters.Length; i++)
             {
-                if (mode is not ("47" or "1047" or "1049")) continue;
-                if (command == 'h') alternate.Add(mode);
-                else alternate.Remove(mode);
+                int index = parameters.GetParam(i) switch { 47 => 0, 1047 => 1, 1049 => 2, _ => -1 };
+                if (index < 0) continue;
+                switch (identifier)
+                {
+                    case "?h": Alternate(true); break;
+                    case "?l": Alternate(false); break;
+                    case "?s": savedAlternate[index] = alternate; break;
+                    case "?r":
+                        if (savedAlternate[index] is { } saved) Alternate(saved);
+                        break;
+                }
             }
-            if (!wasAlternate && alternate.Count != 0)
-            {
-                Line(false);
-                emit(new(time, "TUI_START", ""));
-            }
-            else if (wasAlternate && alternate.Count == 0) emit(new(time, "TUI_END", ""));
         }
-        else if (alternate.Count == 0 && command == 'K')
+        else if (!alternate && identifier == "K")
         {
-            if (args == "2") { line.Clear(); cursor = 0; }
-            else if (args is "" or "0") line.Length = Math.Min(cursor, line.Length);
+            int mode = parameters.GetParam(0);
+            if (mode == 2) { line.Clear(); cursor = 0; }
+            else if (mode == 0) line.Length = Math.Min(cursor, line.Length);
         }
+    }
+
+    private void Alternate(bool enabled)
+    {
+        if (alternate == enabled) return;
+        if (enabled) Line(false);
+        alternate = enabled;
+        emit(new(time, enabled ? "TUI_START" : "TUI_END", ""));
     }
 
     private void Line(bool includeEmpty)

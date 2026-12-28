@@ -2,7 +2,7 @@
 
 ## Restricted capability justification
 
-BoostSSH uses `runFullTrust` to run its Win32 terminal UI, a credential broker and a worker process for each connection under the signed-in user's account. These processes communicate over local named pipes. Users can open a local console, select files for SFTP and allow Windows or WSL clients to request SSH signatures. The package does not require administrator privileges.
+BoostSSH is a packaged Win32 SSH client. It needs runFullTrust to run the .NET desktop UI, a credential broker and one worker per connection as the signed-in user. Named pipes support authentication and session recovery. Workers use libssh and Windows terminal APIs. Users can open local shells, select files for SFTP, share an SSH agent with Windows or WSL, and run optional kubectl or Helm queries. No administrator privileges or system service are required.
 
 ## Notes for certification
 

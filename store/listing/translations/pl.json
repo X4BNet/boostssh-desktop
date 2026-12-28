@@ -1,0 +1,10 @@
+{
+  "shortDescription": "Łącz się z serwerami przez SSH i przesyłaj pliki za pomocą SFTP.",
+  "description": "Dzięki BoostSSH możesz łączyć się ze swoimi serwerami z poziomu systemu Windows. Wpisz user@host, aby rozpocząć sesję SSH, lub wyszukaj zapisany serwer według nazwy albo grupy.\n\nOtwieraj terminale w osobnych oknach lub grupuj je na kartach, które można odłączyć od okna. Przesyłaj pliki za pomocą SFTP. Część elementów sterujących i ustawień jest przetłumaczona, a pozostała część interfejsu jest w języku angielskim.",
+  "captions": [
+    "Znajdź zapisany serwer według nazwy, grupy lub hosta.",
+    "Przełączaj się między sesjami SSH w jednym oknie.",
+    "Wyświetl pody w wybranej przestrzeni nazw Kubernetes.",
+    "Włącz tryb ciemny dla książki adresowej i terminali."
+  ]
+}

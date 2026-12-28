@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <InternalsVisibleTo Include="BoostSSH.Transcripts" />
     <PackageReference Include="XTerm.NET" Version="3.0.7" GeneratePathProperty="true" />
     <EmbeddedResource Include="$(PkgXTerm_NET)/LICENSE;$(PkgXTerm_NET)/THIRD-PARTY-NOTICES.txt"
                       LogicalName="XTerm.NET.%(Filename)%(Extension)" />

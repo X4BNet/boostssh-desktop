@@ -83,7 +83,7 @@ internal sealed class EditGuard(SyncState original, SyncState current)
     internal string? Group(string name, SyncedGroup? previous)
     {
         if (name.Length == 0) return null;
-        bool Matches(SyncedGroup group) => string.Equals(group.Name.Trim(), name, StringComparison.OrdinalIgnoreCase);
+        bool Matches(SyncedGroup group) => ConnectionGroupNames.Key(group.Name) == ConnectionGroupNames.Key(name);
         // Distinct groups synced from different devices can have the same label.
         // When the user kept the field, keep the selected ID as well.
         var latest = current.Groups;

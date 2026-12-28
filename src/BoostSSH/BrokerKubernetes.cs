@@ -1,5 +1,6 @@
 using System.Text.Json;
 using BoostSSH.Kubernetes;
+using BoostSSH.Sync;
 
 namespace BoostSSH;
 
@@ -11,15 +12,21 @@ internal sealed record KubeReply(KubeOutcome Outcome, string? Output = null);
 
 // The launcher sees only display metadata and results. A newly selected file is
 // sent once on import. It is never requested again for an edit or query.
-internal sealed class BrokerKubernetes(BrokerChannel broker) : IKubeProfiles
+internal sealed class BrokerKubernetes(BrokerChannel broker, Action? changed = null) : IKubeProfiles
 {
+    public KubeGroupView[] Groups() => broker.Call<KubeGroupView[]>("kube.groups");
     public KubeProfileView[] List() => broker.Call<KubeProfileView[]>("kube.list");
     public KubeProfileView Import(byte[] data)
     {
         try { return broker.Call<KubeProfileView>("kube.import", data); }
         catch (InvalidOperationException e) { throw new InvalidDataException(e.Message); }
     }
-    public KubeProfileView[] Save(KubeEdit edit) => broker.Call<KubeProfileView[]>("kube.save", edit);
+    public KubeProfileView[] Save(KubeEdit edit)
+    {
+        var saved = broker.Call<KubeProfileView[]>("kube.save", edit);
+        changed?.Invoke();
+        return saved;
+    }
     public KubeProfileView[] Remove(Guid id) => broker.Call<KubeProfileView[]>("kube.remove", id);
 
     public void Close()
@@ -82,6 +89,40 @@ internal sealed class BrokerKubernetes(BrokerChannel broker) : IKubeProfiles
 
 internal sealed partial class CredentialBroker
 {
+    private sealed class SharedKubeGroups(Account account) : IKubeGroups
+    {
+        public KubeGroupView[] List() => account.State.Groups
+            .OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase)
+            .ThenBy(g => g.Id, StringComparer.Ordinal).Select(g => new KubeGroupView(g.Id, g.Name)).ToArray();
+
+        public string[] Resolve(string[] selected, string[] names)
+        {
+            var result = selected.ToHashSet(StringComparer.Ordinal);
+            if (result.Any(id => !Guid.TryParse(id, out _))) throw new InvalidDataException("Invalid group selection.");
+            account.Edit(state =>
+            {
+                var groups = state.Groups.ToList();
+                if (result.Any(id => groups.All(g => g.Id != id)))
+                    throw new InvalidDataException("A selected group was deleted. Review the groups before saving.");
+                foreach (string candidate in names)
+                {
+                    string key = ConnectionGroupNames.Key(candidate);
+                    if (key.Length == 0) continue;
+                    var group = groups.Where(g => ConnectionGroupNames.Key(g.Name) == key)
+                        .OrderBy(g => g.Id, StringComparer.Ordinal).FirstOrDefault();
+                    if (group == null)
+                    {
+                        group = new(Guid.NewGuid().ToString(), ConnectionGroupNames.Label(candidate));
+                        state.Upsert(group);
+                        groups.Add(group);
+                    }
+                    result.Add(group.Id);
+                }
+            });
+            return result.Order(StringComparer.Ordinal).ToArray();
+        }
+    }
+
     private sealed class KubeProgress(Guid id, CancellationToken token) : IDisposable
     {
         internal readonly Guid Id = id;
@@ -114,8 +155,18 @@ internal sealed partial class CredentialBroker
 
     private async Task<object?> KubernetesCommand(string method, JsonElement value, BrokerChannel? source)
     {
+        bool editing = method == "kube.save";
+        if (editing && !await serial.WaitAsync(0))
+            throw new InvalidOperationException("Sync in progress. Please try again when it completes.");
+        try { return await KubernetesCommandCore(method, value, source); }
+        finally { if (editing) serial.Release(); }
+    }
+
+    private async Task<object?> KubernetesCommandCore(string method, JsonElement value, BrokerChannel? source)
+    {
         Task<string> result;
         KubeProgress progress;
+        lock (gate)
         lock (kubeGate)
         {
             if (source != channel) throw new UnauthorizedAccessException();
@@ -141,10 +192,12 @@ internal sealed partial class CredentialBroker
                 if (kubeRun?.Id == value.GetGuid()) kubeRun.Stop.Cancel();
                 return true;
             }
-            if (kubeRun != null) throw new InvalidOperationException("A Kubernetes query is already running.");
+            if (kubeRun != null && method is not ("kube.list" or "kube.groups"))
+                throw new InvalidOperationException("A Kubernetes query is already running.");
             if (kubeProfiles == null)
             {
                 var profiles = kubeProfiles = OpenKubernetes();
+                profiles.SharedGroups = new SharedKubeGroups(Account);
                 closed.Register(() =>
                 {
                     lock (kubeGate)
@@ -157,6 +210,7 @@ internal sealed partial class CredentialBroker
             closed.ThrowIfCancellationRequested();
             switch (method)
             {
+                case "kube.groups": return kubeProfiles.Groups();
                 case "kube.list": return kubeProfiles.List();
                 case "kube.import": return kubeProfiles.Import(value.GetBytesFromBase64());
                 case "kube.save": return kubeProfiles.Save(value.Deserialize<KubeEdit>()!);

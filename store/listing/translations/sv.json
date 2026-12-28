@@ -1,0 +1,10 @@
+{
+  "shortDescription": "Anslut till SSH-servrar från Windows och överför filer med SFTP.",
+  "description": "Anslut till dina servrar från Windows med BoostSSH. Skriv user@host för att starta en SSH-session eller sök efter en sparad server utifrån namn eller grupp.\n\nÖppna terminaler i separata fönster eller samla dem på flikar som du kan dra loss från fönstret. Överför filer med SFTP. Vissa kontroller och inställningar är översatta, medan resten av gränssnittet är på engelska.",
+  "captions": [
+    "Hitta en sparad server utifrån namn, grupp eller värd.",
+    "Växla mellan SSH-sessioner i samma fönster.",
+    "Visa poddar i den valda namnrymden i Kubernetes.",
+    "Använd mörkt läge för adressboken och terminalerna."
+  ]
+}

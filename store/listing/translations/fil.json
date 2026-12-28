@@ -1,0 +1,10 @@
+{
+  "shortDescription": "Kumonekta sa mga SSH server at maglipat ng mga file gamit ang SFTP.",
+  "description": "Kumonekta sa iyong mga server mula sa Windows gamit ang BoostSSH. I-type ang user@host para magsimula ng SSH session o maghanap ng naka-save na server ayon sa pangalan o grupo.\n\nMagbukas ng mga terminal sa magkakahiwalay na window o pagsama-samahin ang mga ito sa mga tab na puwedeng ihiwalay. Maglipat ng mga file gamit ang SFTP. Naisalin na ang ilang kontrol at setting, at nasa Ingles ang natitirang bahagi ng interface.",
+  "captions": [
+    "Maghanap ng naka-save na server ayon sa pangalan, grupo, o host.",
+    "Magpalipat-lipat sa mga SSH session sa iisang window.",
+    "Tingnan ang mga pod sa napiling Kubernetes namespace.",
+    "Gamitin ang dark mode para sa address book at mga terminal."
+  ]
+}

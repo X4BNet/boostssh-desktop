@@ -10,6 +10,7 @@ namespace BoostSSH.Terminal;
 /// </summary>
 internal sealed class TerminalSequenceGuard
 {
+    internal delegate void WriteBytes(ReadOnlySpan<byte> data);
     private const int MaxHeaderCharacters = 1024;
     private const int MaxCollectedCharacters = 16;
     private const int MaxParameters = 64;
@@ -30,8 +31,24 @@ internal sealed class TerminalSequenceGuard
     private readonly byte[] pending = new byte[4];
     private int pendingCount;
     private bool pendingSent;
+    private XTerm.Terminal? target;
+    private WriteBytes? terminalWriter;
+
+    internal bool InGround => state == State.Ground;
 
     internal void Write(XTerm.Terminal terminal, ReadOnlySpan<byte> data)
+    {
+        // Cache the adapter: the terminal's ordinary Feed path allocates no
+        // delegate per read. The same bounded grammar also protects projections.
+        if (!ReferenceEquals(target, terminal))
+        {
+            target = terminal;
+            terminalWriter = terminal.Write;
+        }
+        Write(terminalWriter!, data);
+    }
+
+    internal void Write(WriteBytes write, ReadOnlySpan<byte> data)
     {
         if (pendingCount != 0)
         {
@@ -43,12 +60,12 @@ internal sealed class TerminalSequenceGuard
             var available = joined[..(held + take)];
             if (Rune.DecodeFromUtf8(available, out var rune, out int consumed) == OperationStatus.NeedMoreData)
             {
-                if (pendingSent && take != 0) terminal.Write(data[..take]);
+                if (pendingSent && take != 0) write(data[..take]);
                 Stash(available);
                 return;
             }
             pendingCount = 0;
-            Emit(terminal, Step(rune.Value), available[(pendingSent ? held : 0)..consumed]);
+            Emit(write, Step(rune.Value), available[(pendingSent ? held : 0)..consumed]);
             pendingSent = false;
             // A held valid prefix belongs to the decoded rune or maximal invalid
             // subsequence, so only the bytes consumed from this call advance it.
@@ -78,7 +95,7 @@ internal sealed class TerminalSequenceGuard
                     // too. A following invalid prefix may already emit U+FFFD in
                     // this call even while that next prefix remains incomplete.
                     int end = pendingSent ? data.Length : index;
-                    if (end > start) terminal.Write(data[start..end]);
+                    if (end > start) write(data[start..end]);
                     Stash(data[index..]);
                     return;
                 }
@@ -87,13 +104,13 @@ internal sealed class TerminalSequenceGuard
             var output = Step(code);
             if (output != Output.Pass)
             {
-                if (index > start) terminal.Write(data[start..index]);
-                if (output == Output.Cancel) terminal.Write("\u0018"u8);
+                if (index > start) write(data[start..index]);
+                if (output == Output.Cancel) write("\u0018"u8);
                 start = index + used;
             }
             index += used;
         }
-        if (start < data.Length) terminal.Write(data[start..]);
+        if (start < data.Length) write(data[start..]);
     }
 
     private void Stash(ReadOnlySpan<byte> bytes)
@@ -102,10 +119,10 @@ internal sealed class TerminalSequenceGuard
         pendingCount = bytes.Length;
     }
 
-    private static void Emit(XTerm.Terminal terminal, Output output, ReadOnlySpan<byte> bytes)
+    private static void Emit(WriteBytes write, Output output, ReadOnlySpan<byte> bytes)
     {
-        if (output == Output.Pass) terminal.Write(bytes);
-        else if (output == Output.Cancel) terminal.Write("\u0018"u8);
+        if (output == Output.Pass) write(bytes);
+        else if (output == Output.Cancel) write("\u0018"u8);
     }
 
     private void Header(State next)

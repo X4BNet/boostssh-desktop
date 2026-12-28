@@ -15,7 +15,8 @@ public sealed partial class LocaleUiTests
             [new("dev", "default", "https://cluster.example")], "dev", "default", Release.Auto);
         private bool saving;
         internal Query? InformationQuery;
-        public KubeProfileView[] List() => [];
+        internal bool IncludeSaved;
+        public KubeProfileView[] List() => IncludeSaved ? [profile] : [];
         public KubeProfileView Import(byte[] data) => profile;
         public KubeProfileView[] Save(KubeEdit edit) => [profile];
         public KubeProfileView[] Remove(Guid id) => throw new InvalidOperationException();

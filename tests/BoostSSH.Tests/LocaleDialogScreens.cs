@@ -14,7 +14,7 @@ public sealed partial class LocaleUiTests
 {
     private static readonly string[] DialogInventory =
     [
-        "launcher/manage-menu", "launcher/row-menu", "launcher/saved",
+        "launcher/manage-menu", "launcher/row-menu", "launcher/kube-row-menu", "launcher/saved",
         "profiles/groups-empty", "profiles/groups", "profiles/forwards",
         "profile/new", "profile/ssh", "profile/telnet", "profile/local", "profile/mosh",
         "profile/copy", "profile/delete", "profile/validation", "profile/login",
@@ -78,6 +78,24 @@ public sealed partial class LocaleUiTests
     {
         var main = desktop.Main;
         InspectMenu(main, "Manage", "launcher/manage-menu");
+        var clusterLauncher = new Launcher(desktop.App, new SampleClusters { IncludeSaved = true });
+        try
+        {
+            clusterLauncher.Show(main);
+            PumpLayout();
+            var clusters = DialogControl<ListBox>(clusterLauncher, "Connections");
+            clusters.SelectedItem = Assert.Single(clusters.Items.OfType<ListBoxItem>(), item =>
+                AutomationProperties.GetAutomationId(item)?.StartsWith("Profile-kube:", StringComparison.Ordinal) == true);
+            PressDialog(clusterLauncher, "More");
+            var menu = DialogControl<Button>(clusterLauncher, "More").ContextMenu!;
+            Assert.True(menu.IsOpen);
+            Assert.Equal(new[] { "RowEdit", "ConnectionIcon", "Delete" },
+                menu.Items.OfType<MenuItem>().Select(AutomationProperties.GetAutomationId));
+            Observe("launcher/kube-row-menu", menu);
+            menu.Close();
+            PumpLayout();
+        }
+        finally { clusterLauncher.Close(); }
         LauncherMenuTests.Choose(main, "Manage", "Groups");
         InspectChild(main, "profiles/groups-empty");
 
@@ -387,19 +405,18 @@ public sealed partial class LocaleUiTests
     private async Task LogScreens(WindowTests.Desktop desktop)
     {
         var close = TranscriptWindow.OpenAsync(desktop.Main, desktop.Folder, () => throw new InvalidOperationException());
-        var logs = DialogChild(desktop.Main);
-        bool Ready() => DialogControl<Button>(logs, "Transcripts.Apply").IsEffectivelyEnabled;
+        var logs = Assert.IsType<TranscriptWindow>(DialogChild(desktop.Main));
         try
         {
-            await AwaitDialogState(Ready);
+            await logs.WaitForAction();
             Observe("logs/empty", logs);
             DialogControl<CheckBox>(logs, "Transcripts.Enabled").IsChecked = true;
             PressDialog(logs, "Transcripts.Apply");
-            await AwaitDialogState(Ready);
+            await logs.WaitForAction();
             using (var writer = TranscriptWriter.Open(desktop.Folder, "build.example.test", "sam")!)
                 writer.Append("Example transcript\n"u8);
             PressDialog(logs, "Transcripts.Search");
-            await AwaitDialogState(Ready);
+            await logs.WaitForAction();
             Observe("logs/populated", logs);
             CheckTechnical(logs, "Transcripts.Output");
             PressDialog(logs, "Transcripts.Delete");

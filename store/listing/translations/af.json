@@ -1,0 +1,10 @@
+{
+  "shortDescription": "Koppel vanaf Windows aan SSH-bedieners en dra lêers met SFTP oor.",
+  "description": "Koppel met BoostSSH vanaf Windows aan jou bedieners. Tik user@host in om ’n SSH-sessie te begin of soek ’n gestoorde bediener volgens naam of groep.\n\nMaak terminale in aparte vensters oop of groepeer hulle in oortjies wat jy kan losmaak. Dra lêers met SFTP oor. Sommige kontroles en instellings is vertaal en die res van die koppelvlak is in Engels.",
+  "captions": [
+    "Soek ’n gestoorde bediener volgens naam, groep of gasheer.",
+    "Wissel tussen SSH-sessies in een venster.",
+    "Bekyk die pods in die gekose Kubernetes-naamruimte.",
+    "Gebruik donkermodus vir die adresboek en terminale."
+  ]
+}

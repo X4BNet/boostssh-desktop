@@ -56,7 +56,7 @@ public sealed class TranscriptTests
     {
         List<TranscriptEvent> events = [];
         var text = new TranscriptText(events.Add);
-        var stream = "old\rOK\e[K\n\nab\bc\tù😀\e[32m!\e[0m\e]0;label\a\ePpayload\e\\\e(B\e^a\a\e_apc\a\x01\n"u8;
+        var stream = "old\rOK\e[K\n\nab\bc\tù😀\e[32m!\e[0m\e]0;label\a\ePpayload\e\\\e(B\e^a\a\e\\\e_apc\a\e\\\x01\n"u8;
         foreach (var b in stream) text.Accept([b], 1);
         text.Accept("erase\e[2Knew\e[1K\e[0K\n"u8, 2);
         text.Accept("more"u8, 3);
@@ -68,7 +68,7 @@ public sealed class TranscriptTests
     }
 
     [Fact]
-    public void AlternateScreenIsOmittedAcrossNestedModesResetsAndFlushes()
+    public void AlternateScreenIsOmittedAcrossAliasesResetsAndFlushes()
     {
         List<TranscriptEvent> events = [];
         var text = new TranscriptText(events.Add);
@@ -86,7 +86,7 @@ public sealed class TranscriptTests
     {
         List<TranscriptEvent> events = [];
         var text = new TranscriptText(events.Add);
-        text.Accept(Encoding.UTF8.GetBytes("\e[" + new string('1', 129) + new string('x',8192)), 20);
+        text.Accept(Encoding.UTF8.GetBytes("\e[" + new string('1', 1100) + "m" + new string('x',8192)), 20);
         text.Accept("ok\n\e"u8, 21);
         text.Flush();
         text.Accept("c"u8, 22, true);

@@ -1,0 +1,10 @@
+{
+  "shortDescription": "Windows üzerinden sunucularınıza SSH ile bağlanın ve SFTP ile dosya aktarın.",
+  "description": "BoostSSH ile Windows üzerinden sunucularınıza bağlanın. SSH oturumu başlatmak için user@host yazın veya kayıtlı bir sunucuyu adına ya da grubuna göre arayın.\n\nTerminalleri ayrı pencerelerde açın veya tek bir pencerede, ayırabileceğiniz sekmelerde gruplayın. Dosyalarınızı SFTP ile aktarın. Bazı denetimler ve ayarlar çevrilmiştir, arayüzün geri kalanı ise İngilizcedir.",
+  "captions": [
+    "Kayıtlı bir sunucuyu adına, grubuna veya ana bilgisayarına göre bulun.",
+    "Tek bir pencerede SSH oturumları arasında geçiş yapın.",
+    "Seçili Kubernetes ad alanındaki podları görüntüleyin.",
+    "Adres defteri ve terminaller için koyu modu açın."
+  ]
+}

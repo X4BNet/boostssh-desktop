@@ -1,5 +1,9 @@
 import hashlib
+import json
+import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
@@ -19,10 +23,40 @@ class StoreTests(unittest.TestCase):
             self.assertEqual((tag, False), store.plan("release", "refs/tags/" + tag, ""))
         self.assertEqual(("v2.1-rc.3", False), store.plan("push", "refs/tags/v2.1-rc.3", ""))
         self.assertEqual(("1.2.3", False), store.plan("workflow_dispatch", "refs/tags/v5", "1.2.3"))
-        for event, ref in (("push", "refs/heads/main"), ("release", "refs/tags/git-" + "a"*40),
+        for event, ref in (("push", "refs/heads/dev"), ("release", "refs/tags/git-" + "a"*40),
                            ("pull_request", "refs/tags/v1.2.3"), ("workflow_dispatch", "refs/heads/main"),
                            ("push", "refs/tags/v1.2/test")):
             self.assertEqual(("", False), store.plan(event, ref, ""))
+
+    def test_main_versions_advance_above_1_0_0_and_skip_reserved_assembly_fields(self):
+        for number, expected in ((1, "1.0.1"), (55, "1.0.55"), (65534, "1.0.65534"),
+                                 (65535, "1.1.0"), (65536, "1.1.1"), (65535**2 - 1, "1.65534.65534")):
+            with self.subTest(number=number):
+                version, submit = store.plan("push", "refs/heads/main", "9.9.9", str(number))
+                self.assertFalse(submit)
+                self.assertEqual(expected, version)
+                self.assertEqual(expected + ".0", store.package_version(version))
+
+    def test_main_requires_a_representable_run_number(self):
+        for number in (None, "", "0", "-1", "01", "1.2", "1_2", "55\n", str(65535**2), "9" * 20):
+            with self.subTest(number=number), self.assertRaisesRegex(ValueError, "GITHUB_RUN_NUMBER"):
+                store.plan("push", "refs/heads/main", "", number)
+
+    def test_workflow_outputs_keep_internal_builds_separate_from_stable_submissions(self):
+        for event, ref, version, submit, internal in (
+                ("push", "refs/heads/main", "1.0.55", "false", "true"),
+                ("push", "refs/tags/v2", "v2", "true", "false"),
+                ("release", "refs/tags/v2", "v2", "false", "false"),
+                ("workflow_dispatch", "refs/heads/main", "1.2.3", "false", "false"),
+                ("pull_request", "refs/heads/main", "", "false", "false")):
+            with self.subTest(event=event, ref=ref):
+                output = self.root / "outputs"
+                output.write_text("", encoding="utf-8")
+                env = dict(os.environ, GITHUB_EVENT_NAME=event, GITHUB_REF=ref, STORE_VERSION="1.2.3",
+                           GITHUB_RUN_NUMBER="55", GITHUB_RUN_ATTEMPT="2", GITHUB_OUTPUT=str(output))
+                subprocess.run([sys.executable, "-B", store.__file__, "plan"], env=env, check=True)
+                self.assertCountEqual([f"version={version}", f"submit={submit}", f"internal={internal}"],
+                                      output.read_text(encoding="utf-8").splitlines())
 
     def test_version_reserves_revision_and_rejects_invalid_input(self):
         for tag in ("v0.5.0", "2.65536", "1.2.3.4"):
@@ -52,6 +86,29 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(["runFullTrust"], [c.get("Name") for c in doc.find("{*}Capabilities")])
         self.assertEqual("Windows.FullTrustApplication", doc.find("{*}Applications/{*}Application").get("EntryPoint"))
 
+    def test_store_languages_cover_shipped_translations_only(self):
+        catalogs = {p.stem: json.loads(p.read_text(encoding="utf-8"))
+                    for p in (store.ROOT / "localization/active").glob("*.json")}
+        # The Store has one code for each of these equivalent catalogs.
+        aliases = {"tl": "fil", "no": "nb", "zh-hant-hk": "zh-hk", "zh-hant-mo": "zh-mo",
+                   "zh-hant-tw": "zh-tw"}
+        for alias, primary in aliases.items():
+            self.assertEqual(catalogs.pop(alias), catalogs[primary], alias)
+        # West Frisian ships in the app, but has no supported MSIX Store code.
+        self.assertTrue(catalogs.pop("fy"))
+        # Use the written forms in localization/review.json. In particular Microsoft's
+        # neutral pt and sr mean Portugal and Latin, respectively.
+        forms = {"az": "az-Latn", "bs": "bs-Latn", "gd": "gd-GB", "mn": "mn-Cyrl",
+                 "pa": "pa-IN", "pt": "pt-BR", "sr": "sr-Cyrl", "sr-latn": "sr-Latn",
+                 "zh": "zh-Hans", "zh-hant": "zh-Hant", "zh-hk": "zh-HK",
+                 "zh-mo": "zh-MO", "zh-tw": "zh-TW"}
+        expected = sorted(forms.get(tag, tag) for tag in catalogs)
+        listing = json.loads((store.ROOT / "store/listing/en-US.json").read_text(encoding="utf-8"))
+        self.assertIn("West Frisian", " ".join(listing["features"]))
+        for identity in ({}, dict(zip(store.IDENTITY_KEYS, ("Example.BoostSSH", "CN=Example", "Example")))):
+            store.manifest(self.manifest, "1.0", identity)
+            self.assertEqual([listing["language"], *expected], store.package_languages(self.manifest))
+
     def test_identity_is_all_or_nothing_and_xml_is_escaped(self):
         values = dict(zip(store.IDENTITY_KEYS, ("Example.BoostSSH", "CN=Example & Co", "Example & Co")))
         for key in values:
@@ -79,6 +136,11 @@ class StoreTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 store.check_payload(app, worker, None)
             path.write_bytes(original)
-        (app / "extra.pdb").write_bytes(b"symbols")
-        with self.assertRaises(ValueError):
-            store.check_payload(app, worker, None)
+        companion = app / "CommandPalette"
+        companion.mkdir()
+        for name in ("extra.pdb", "extra.pfx", "extra.key", "extra.pem"):
+            path = companion / name
+            path.touch()
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                store.check_payload(app, worker, None)
+            path.unlink()

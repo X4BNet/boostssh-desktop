@@ -1,0 +1,10 @@
+{
+  "shortDescription": "Tengstu SSH-netþjónum úr Windows og flyttu skrár með SFTP.",
+  "description": "Tengstu netþjónunum þínum úr Windows með BoostSSH. Sláðu inn user@host til að hefja SSH-lotu eða leitaðu að vistuðum netþjóni eftir heiti eða hópi.\n\nOpnaðu skjáherma í aðskildum gluggum eða hafðu þá saman á flipum sem hægt er að losa frá glugganum. Flyttu skrár með SFTP. Sum stjórntæki og stillingar hafa verið þýdd en annað í viðmótinu er á ensku.",
+  "captions": [
+    "Finndu vistaðan netþjón eftir heiti, hópi eða hýsli.",
+    "Skiptu á milli SSH-lota í sama glugga.",
+    "Skoðaðu pod-einingar í völdu nafnrými í Kubernetes.",
+    "Notaðu dökka stillingu fyrir vistfangaskrána og skjáhermana."
+  ]
+}

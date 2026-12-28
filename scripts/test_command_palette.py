@@ -1,11 +1,28 @@
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 import xml.etree.ElementTree as ET
-from command_palette import ROOT, CLSID, PACKAGED_CLSID, add_to_desktop, verify
+from command_palette import ROOT, CLSID, PACKAGED_CLSID, add_to_desktop, publish, verify
 
 
 class CommandPalettePackagingTests(unittest.TestCase):
+    def test_publish_excludes_sdk_symbols_but_preserves_payload_checks(self):
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder)
+            (output / "BoostSSH.CommandPalette.runtimeconfig.json").write_text(
+                '{"runtimeOptions":{"includedFrameworks":[{"name":"Microsoft.NETCore.App","version":"10.0.16"}]}}')
+            (output / "Notices").mkdir()
+            for name in ("Microsoft.CommandPalette.Extensions.pdb", "Microsoft.CommandPalette.Extensions.dll",
+                         "unexpected.pdb", "unexpected.key"):
+                (output / name).touch()
+            with patch("command_palette.subprocess.run"), patch("command_palette.collect_notices"):
+                publish(output)
+                publish(output)  # Also works if an SDK version omits the PDB.
+            self.assertFalse((output / "Microsoft.CommandPalette.Extensions.pdb").exists())
+            for name in ("Microsoft.CommandPalette.Extensions.dll", "unexpected.pdb", "unexpected.key"):
+                self.assertTrue((output / name).is_file())
+
     def test_standalone_and_embedded_registration(self):
         with tempfile.TemporaryDirectory() as folder:
             for embedded in (False, True):

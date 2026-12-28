@@ -9,6 +9,8 @@ namespace BoostSSH.Kubernetes;
 internal sealed record LocalProfile(Guid Id, string Name, KubeConfig Config, string Context,
                                     string Namespace, string Pin)
 {
+    [System.Text.Json.Serialization.JsonPropertyName("groupIds")]
+    public string[] GroupIds { get; init; } = [];
     public override string ToString() => Name;
     internal ClusterContext Selected => Config.Contexts.Single(c => c.Name == Context);
 }

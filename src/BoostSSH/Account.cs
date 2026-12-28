@@ -118,7 +118,9 @@ internal sealed partial class Account : IDisposable
         State = state;
     }
 
-    public void Edit(Action<SyncState> change)
+    public void Edit(Action<SyncState> change) => Edit(change, null);
+
+    internal void Edit(Action<SyncState> change, Action<SyncState, SyncState, Action>? commitEdit)
     {
         if (Busy) throw new InvalidOperationException("Sync in progress. Please try again when it completes.");
         if (Broker != null)
@@ -132,12 +134,16 @@ internal sealed partial class Account : IDisposable
             if (State.IsLinked) Schedule();
             return;
         }
-        var bytes = State.Export();
+        var previous = State;
+        var bytes = previous.Export();
         try
         {
             var next = SyncState.Import(bytes);
             change(next);
-            Commit(next);
+            // The broker publishes an approved draft under its authorization
+            // lock, so revocation cannot race between validation and storage.
+            if (commitEdit == null) Commit(next);
+            else commitEdit(previous, next, () => Commit(next));
         }
         finally { CryptographicOperations.ZeroMemory(bytes); }
         Changed?.Invoke();

@@ -30,7 +30,9 @@ An existing-instance exit code of zero acknowledges a queued request. Authentica
 
 ## Enable connection search
 
-On Windows, open Settings and enable **Show saved connections in PowerToys search**. Install/enable the appropriate companion and run **Reload** in Command Palette.
+On Windows, open Settings → General and choose **Install into PowerToys…**. The Microsoft Store build already includes the companion; the action selects **Show saved connections in PowerToys search** for you. In a portable build it opens Windows App Installer for a companion package beside BoostSSH, or asks you to select the companion .msix file. Finish installation, save Settings, then run **Reload** in PowerToys Command Palette.
+
+A package named `BoostSSH.CommandPalette.msix` beside the executable is preferred. A single architecture-matching `BoostSSH-CommandPalette-<version>-win-<architecture>[-TEST].msix` is also detected. If multiple versions are present, choose the intended package in the file picker. Windows handles signature verification, publisher trust and installation prompts. Unsigned preview packages still need normal development signing/trust setup. Opening App Installer does not mean installation has completed. Cancelling the file picker or failing to open the installer leaves the search preference unchanged.
 
 The per-user catalogue is in `%LOCALAPPDATA%/BoostSSH/Search/<profile-id>.json`. It contains names, hostnames, ports, usernames, protocols, groups, stable IDs, and a launch target. It contains no credentials, snippets, command bodies, or agent grants. Publishing is local, opt-in, and updated after committed edits, imports, and sync changes. Developer/test profiles selected by `BOOSTSSH_DATA_DIR` are not advertised globally.
 

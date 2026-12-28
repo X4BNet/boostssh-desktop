@@ -2,8 +2,11 @@
   <PropertyGroup><OutputType>Exe</OutputType><IsTestProject>true</IsTestProject></PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia.Headless.XUnit" Version="12.2.2" />
+    <None Include="../../store/CommandPaletteManifest.xml" Link="CommandPaletteManifest.xml" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../store/AppxManifest.xml" Link="StoreAppxManifest.xml" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../BoostSSH.Transport.Tests/loopback.py" Link="loopback.py" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../contracts/formats/icons/ConnectionIcons.json" Link="ConnectionIcons.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../contracts/formats/groups/ConnectionGroups.json" Link="ConnectionGroups.json" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../BoostSSH.Sync.Tests/TestDrive.cs" Link="TestDrive.cs" />
     <Compile Include="../BoostSSH.Transport.Tests/LoopbackServer.cs" Link="LoopbackServer.cs" />
   </ItemGroup>

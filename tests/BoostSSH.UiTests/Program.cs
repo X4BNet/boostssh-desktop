@@ -493,7 +493,12 @@ try
     if (Get(settings, "McpEnabled").AsCheckBox().IsChecked != false)
         throw new Exception("Local assistant access must be opt-in.");
     Get(settings, "SettingsGeneral").Patterns.SelectionItem.Pattern.Select();
-    Console.WriteLine("PASS compact tabbed Settings, Drive and opt-in local assistant access");
+    var installPowerToys = Get(settings, "InstallPowerToys");
+    if (!installPowerToys.IsEnabled || installPowerToys.IsOffscreen)
+        throw new Exception("PowerToys installation must be available in Settings.");
+    if (Get(settings, "SearchConnections").AsCheckBox().IsChecked != false)
+        throw new Exception("Connection search must remain opt-in.");
+    Console.WriteLine("PASS compact tabbed Settings, PowerToys setup, Drive and opt-in local assistant access");
     Get(settings, "Tabs").AsCheckBox().IsChecked = !args.Contains("--separate");
     if (testTabs)
     {

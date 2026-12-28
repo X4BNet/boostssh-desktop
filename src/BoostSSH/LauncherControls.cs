@@ -109,7 +109,7 @@ internal sealed partial class Launcher
     }
 
     private ListBoxItem ConnectionRow(SyncedConnection p, string title, string endpoint, bool blocked,
-        ListBox? owner = null, string? summary = null, string? group = null)
+        ListBox? owner = null, string? summary = null, string? group = null, KubeRow? cluster = null)
     {
         var name = Label(title, 14, true);
         var address = Label(endpoint, 13);
@@ -117,11 +117,12 @@ internal sealed partial class Launcher
         address.Classes.Add("muted");
         name.TextWrapping = address.TextWrapping = TextWrapping.NoWrap;
         name.TextTrimming = address.TextTrimming = TextTrimming.CharacterEllipsis;
-        var icon = ConnectionIconPicker.Preview(ConnectionIcon.Read(Account.State, p.Id));
+        var icon = ConnectionIconPicker.Preview(ConnectionIcon.Read(Account.State,
+            cluster?.Profile.Id.ToString() ?? p.Id, cluster != null), cluster != null);
         var description = new StackPanel { Spacing = 1, Children = { name, address } };
         var item = new ListBoxItem
         {
-            Tag = p, MinHeight = 54, HorizontalContentAlignment = HorizontalAlignment.Stretch
+            Tag = (object?)cluster ?? p, MinHeight = 54, HorizontalContentAlignment = HorizontalAlignment.Stretch
         }.Id((owner == null ? "Profile-" : "ManageProfile-") + p.Id);
         item.Classes.Add("profile");
 
@@ -129,7 +130,7 @@ internal sealed partial class Launcher
         Control trailing;
         if (owner == null)
         {
-            var button = Action(Strings.Get("Connect"), "Connect-" + p.Id, () =>
+            var button = Action(Strings.Get(cluster == null ? "Connect" : "Open"), "Connect-" + p.Id, () =>
             {
                 list.SelectedItem = item;
                 OpenSelected();
@@ -247,23 +248,27 @@ internal sealed partial class Launcher
         menu.Items.Add(Command(Strings.Get("Port forwards…"), "PortForwards", () => ManageProfiles(ProfileSection.LocalForwards)));
         menu.Items.Add(Command(Strings.Get("Shared connections…"), "Teams", Teams));
         menu.Items.Add(new Separator());
-        menu.Items.Add(Command("Kubernetes…", "Kubernetes", async () =>
-        {
-            try
-            {
-                Kubernetes.IKubeProfiles profiles = Account.Broker is { } broker ? new BrokerKubernetes(broker)
-                    : throw new InvalidOperationException("Reconnect to the credential broker.");
-                await Kubernetes.KubernetesWindow.OpenAsync(this, profiles,
-                    id => ConnectionIconPicker.Preview(ConnectionIcon.Read(Account.State, id.ToString(), true), true),
-                    (owner, id, title, server) => EditIcon(owner, id.ToString(), title, server, true));
-            }
-            catch (Exception e) { await Warn(this, e.Message); }
-        }));
+        menu.Items.Add(Command("Kubernetes…", "Kubernetes", async () => await OpenKubernetes()));
         return menu;
     }
 
     private ContextMenu ConnectionMenu()
     {
+        if (SelectedCluster is { } cluster)
+        {
+            var actions = new ContextMenu();
+            actions.Items.Add(Command("Edit…", "RowEdit", async () => await OpenKubernetes(cluster.Profile.Id)));
+            actions.Items.Add(Command("Connection icon…", "ConnectionIcon", async () =>
+                await EditIcon(this, cluster.Profile.Id.ToString(), cluster.Profile.Name, cluster.Profile.Selected.Server, true)));
+            actions.Items.Add(new Separator());
+            actions.Items.Add(Command("Delete…", "Delete", async () =>
+            {
+                if (await Choose(this, "Delete connection", $"Remove {cluster.Profile.Name} from this device?", "Delete", "Cancel") != "Delete") return;
+                try { clusterStore!.Remove(cluster.Profile.Id); ReloadAddressBook(); }
+                catch (Exception e) { await Warn(this, e.Message); }
+            }));
+            return actions;
+        }
         // A reload may change the selected row while a menu is open.
         var profile = Selected!;
         var menu = new ContextMenu();
