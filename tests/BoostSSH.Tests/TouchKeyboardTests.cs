@@ -240,6 +240,23 @@ public sealed class TouchKeyboardTests
     }
 
     [AvaloniaFact]
+    public void ReadOnlyTerminalCanReceiveTouchFocusWithoutRequestingAKeyboard()
+    {
+        int requests = 0;
+        using var keyboard = new TouchKeyboard(_ => { requests++; return true; }, () => 1);
+        using var engine = new TerminalEngine(30, 4);
+        var terminal = new TerminalControl { IsReadOnly = true, Snapshot = engine.Snapshot() };
+        var window = Show(terminal);
+        try
+        {
+            Tap(window, 48);
+            Assert.True(terminal.IsFocused);
+            Assert.Equal(0, requests);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public void TerminalRespectsADeclinedRequestAndAcceptsTouchTypingAfterUndocking()
     {
         bool docked = true;

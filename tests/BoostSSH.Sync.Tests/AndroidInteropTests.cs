@@ -24,6 +24,20 @@ public class AndroidInteropTests
         return icon;
     }
 
+    private static void EditClusters(SyncState state)
+    {
+        var rows = state.KubernetesProfiles().ToList();
+        Assert.Equal(2, rows.Count);
+        var row = rows.Single(c => c.Row.Get("contexts") != null).Row;
+        var (selected, others, _) = KubernetesConfiguration.Read(row);
+        Assert.Equal("oidc", selected.Configuration.Authentication);
+        Assert.Equal("fixture-only-fallback", Assert.Single(others).Configuration.Token);
+        Assert.Equal(Assert.Single(state.Connections).Id, row.Get("sshConnectionId"));
+        var locked = rows.Single(c => c.Row.Id != row.Id);
+        Assert.NotNull(KubernetesConfiguration.Read(locked.Row).Selected.Configuration.PassphraseProtection);
+        state.PutKubernetes(row.Id, new(row.Values) { ["namespace"] = "from-desktop" });
+    }
+
     [Fact]
     public async Task OfflineAndroidRoundTrip()
     {
@@ -37,6 +51,7 @@ public class AndroidInteropTests
         Assert.True(Assert.Single(state.Forwards).AutoStart);
         Assert.Equal("app.test", Assert.Single(state.Connections).Host);
         var icon = EditIcons(state, Assert.Single(state.Connections).Id);
+        if (directory != null) EditClusters(state);
         state.Upsert(Assert.Single(state.Connections) with { Name = "Edited" });
         // Keep published vectors small. The normal suite also tests streaming a large payload.
         string content = directory is null ? new string('π', 100_000) : "echo 'π'";
@@ -87,6 +102,7 @@ public class AndroidInteropTests
         Assert.Equal(0, drive.Uploads);
 
         var icon = EditIcons(state, android.Id);
+        if (directory != null) EditClusters(state);
         state.Upsert(android with { Name = "Edited" });
         state.Upsert(new SyncedConnection(Guid.NewGuid().ToString(), "Windows", "win.test", Username: "bob"));
         Assert.True(state.HasPendingChanges);

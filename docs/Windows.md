@@ -74,7 +74,7 @@ To move saved connections, choose one of these options.
 - **Encrypted file.** In the original app, choose **Settings → Encrypted backup files → Export…**. Save the file outside the app’s data directory and choose a file passphrase. In the other app, use **Settings → Encrypted backup files → Import…**, enter that passphrase and confirm the merge. Keep the original profile until you have checked the result. Importing a file does not turn on Drive sync.
 - **Google Drive.** If the original app is already syncing, choose **Sync** there and wait for completion. In the other app, sign in with the same account, select the existing vault and enter its personal recovery key. See [Drive recovery](#sharing-configuration-with-android) below.
 
-Review agent permissions separately in each app. Local recordings, device-specific settings and Kubernetes profiles stay in the original profile. Avoid copying a live profile database between installations. An absolute `BOOSTSSH_DATA_DIR` overrides both defaults, so use separate directories for isolated tests.
+Review agent permissions separately in each app. Local recordings and device-specific settings stay in the original profile. [Kubernetes profiles](Kubernetes.md#sync-and-passphrases) travel with the encrypted address book. Unlock older protected profiles in the original installation first. Avoid copying a live profile database between installations. An absolute `BOOSTSSH_DATA_DIR` overrides both defaults, so use separate directories for isolated tests.
 
 ## Sharing configuration with Android
 
@@ -105,7 +105,7 @@ See [sync formats and limitations](../src/BoostSSH.Sync/README.md) for conflict 
 
 ## Kubernetes
 
-Use **Manage… → Kubernetes** to configure a local profile. The preview supports read-only queries. Kubeconfigs stay local. When needed, BoostSSH downloads kubectl directly from [Kubernetes](https://dl.k8s.io/) and Helm from [the Helm project](https://get.helm.sh/). It checks the expected SHA-256 digest before use. See the [tool catalog](../src/BoostSSH.Kubernetes/ToolCatalog.cs) for supported versions.
+Choose **Kubernetes…** beside Saved connections or **Manage… → Kubernetes**. Install kubectl on PATH before connecting. See [Kubernetes workspaces](Kubernetes.md) for profile setup, access routes and client requirements.
 
 ## Where session state lives
 

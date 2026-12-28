@@ -10,7 +10,8 @@ internal static class BackupRows
     private sealed record Payload(int PayloadVersion, VaultRow[] Users, VaultRow[] ConfigFields,
         VaultRow[] ConfigValues, VaultRow[] Snippets, VaultRow[] Groups, VaultRow[] Identities,
         VaultRow[] Connections, VaultRow[] ConnectionIdentities, VaultRow[] GroupMemberships,
-        VaultRow[] PortForwards, VaultRow[] Hosts, VaultRow[] ConnectionCounters, VaultRow[] DeletedItems);
+        VaultRow[] PortForwards, VaultRow[] Hosts, VaultRow[] ConnectionCounters, VaultRow[] DeletedItems,
+        VaultRow[]? KubernetesProfiles = null);
 
     // Keep all 13 sections, even when empty. Android rejects partial v1 payloads.
     private sealed record Table(string Section, string Kind, Func<Payload, VaultRow[]> Rows, string[] Fields);
@@ -31,6 +32,8 @@ internal static class BackupRows
             "name", "openInBrowser", "remotePort", "useAsProxy"]),
         new("hosts", "Host", p => p.Hosts, ["hostname", "type", "fingerprint", "key"]),
         new("connectionCounters", "ConnectionCounter", p => p.ConnectionCounters, ["connection", "count"]),
+        new("kubernetesProfiles", SyncState.KubernetesKind, p => p.KubernetesProfiles ?? [],
+            ["name", "context", "namespace", "server", "sshConnectionId", "pin", "groupIds", "configuration", "contexts"]),
         new("deletedItems", "DeletedItem", p => p.DeletedItems, [])
     ];
 
@@ -44,6 +47,7 @@ internal static class BackupRows
         HashSet<string> live = [];
         foreach (var table in Tables)
         {
+            if (table.Kind == SyncState.KubernetesKind && !state.Snapshot.Rows(table.Kind).Any()) continue;
             json.WriteStartArray(table.Section);
             foreach (var row in Rows(state, table.Kind))
             {
@@ -166,7 +170,7 @@ internal static class BackupRows
         foreach (var removed in payload.DeletedItems)
             if (state.Data.DeviceRows.ContainsKey("DeletedItem:" + removed.Id) &&
                 state.Snapshot.Get("Connection:" + removed.Id) == null)
-                state.RemoveConnectionIcon(removed.Id);
+                state.RemoveConnectionIcon(removed.Id, existing.GetValueOrDefault(removed.Id) == SyncState.KubernetesKind);
         // Reconciliation can remove a required parent after validation.
         // Retire its dependents as Android does, leaving optional routes alone.
         long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -192,6 +196,7 @@ internal static class BackupRows
     {
         Wire.RequireId(row.Id);
         if (row.Modified < 0) throw Wire.Invalid();
+        if (kind == SyncState.KubernetesKind) KubernetesConfiguration.Read(row);
         var table = Tables.First(t => t.Kind == kind);
         foreach (var (key, value) in row.Values)
         {

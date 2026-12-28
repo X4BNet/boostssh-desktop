@@ -132,9 +132,15 @@ internal sealed record TeamRequest(string Action, string Id, string? Name = null
 internal sealed record CollectionView(TeamCollection Collection, bool CanEdit, SyncedConnection[] Connections,
     SyncedIdentity[] Identities, SyncedSnippet[] Snippets, HashSet<string> BlockedConnections)
 {
+    // Only these display fields cross the control channel, including for shared clusters.
+    public SyncedConnection[] Clusters { get; init; } = [];
+    internal static SyncedConnection Cluster(SyncState.ClusterRecord cluster) =>
+        new(cluster.Row.Id, cluster.Row.Get("name")!, cluster.Row.Get("server")!, Protocol: "kubernetes");
+
     public static CollectionView From(TeamView view) => new(view.Collection, view.CanEdit, [..view.Connections],
         view.Identities.Select(i => new SyncedIdentity(i.Id, i.Name, i.Username, SnippetId:i.SnippetId)).ToArray(),
-        [..view.Snippets], [..view.BlockedConnections]);
+        [..view.Snippets], [..view.BlockedConnections, ..view.KubernetesProfiles.Where(p => p.Conflict).Select(p => p.Row.Id)])
+        { Clusters = view.KubernetesProfiles.Select(Cluster).ToArray() };
 }
 internal sealed record EditBatch(long Revision, WindowEdit[] Changes);
 internal sealed record WindowEdit(string Type, JsonElement Value)

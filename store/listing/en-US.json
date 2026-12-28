@@ -5,7 +5,7 @@
   "subcategory": "Networking",
   "basePrice": "Free",
   "shortDescription": "Open an SSH session, transfer files and keep your servers organized. Work in separate windows or combine them in detachable tabs.",
-  "description": "Connect to servers you have access to from your Windows PC. Enter user@host in Quick connect and press Enter. You can check the server fingerprint before you sign in. No BoostSSH account is required.\n\nSave frequently used hosts in groups, give each one an icon and search by name, group or host. Open two terminals side by side, then drag them into one window when you want tabs. Right-click a terminal to transfer files over SFTP, run a saved snippet or manage local port forwarding.\n\nUse encrypted files to back up or transfer your settings. Optional SSH agent controls let you choose which keys to share and ask before allowing an unfamiliar application to use them.\n\nYou can also view Kubernetes pods, logs and Helm releases. These read-only queries require a cluster you can access. BoostSSH asks before downloading kubectl or Helm from the official project sites. Device restrictions may prevent these tools or local shells from running.\n\nBoostSSH Desktop is free software under GPL-3.0-or-later. Get the source for your version from https://github.com/X4BNet/boostssh-desktop/releases.",
+  "description": "Connect to servers you have access to from your Windows PC. Enter user@host in Quick connect and press Enter. You can check the server fingerprint before you sign in. No BoostSSH account is required.\n\nSave frequently used hosts in groups, give each one an icon and search by name, group or host. Open two terminals side by side, then drag them into one window when you want tabs. Right-click a terminal to transfer files over SFTP, run a saved snippet or manage local port forwarding.\n\nUse encrypted files to back up or transfer your settings. Optional SSH agent controls let you choose which keys to share and ask before allowing an unfamiliar application to use them.\n\nChoose Kubernetes to browse resources, follow pod logs and manage workloads. Install kubectl on PATH before connecting. Quick Helm queries also require helm on PATH. Cluster access and allowed actions depend on your credentials and permissions.\n\nBoostSSH Desktop is free software under GPL-3.0-or-later. Get the source for your version from https://github.com/X4BNet/boostssh-desktop/releases.",
   "features": [
     "Quick SSH connections and saved server groups",
     "Separate windows and detachable tabs",
@@ -13,7 +13,7 @@
     "SSH jump hosts and local port forwarding",
     "SSH agent controls for Windows and WSL",
     "Encrypted backups",
-    "Read-only Kubernetes and Helm queries",
+    "Kubernetes workspaces, logs, file transfers and Helm releases",
     "Light and dark themes",
     "Common controls and settings are available in over 60 languages, including West Frisian. Untranslated text appears in English."
   ],

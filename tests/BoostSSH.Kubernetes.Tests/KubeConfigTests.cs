@@ -53,7 +53,7 @@ public sealed class KubeConfigTests
     {
         using var source = new MemoryStream(Encoding.UTF8.GetBytes("\ufeff" + Config));
         using var folder = new TestFolder();
-        var view = await KubernetesWindow.ReadImport(source, new KubeProfiles(folder.Root).Import);
+        var view = await KubernetesWindow.ReadImport(source, new KubeProfiles(folder.Root).Import, TestContext.Current.CancellationToken);
         Assert.Equal("Test", view.Context);
         var config = KubeConfig.Parse(Config);
         Assert.Equal("Test", config.Current);
@@ -117,7 +117,8 @@ public sealed class KubeConfigTests
     public async Task RejectOversizedNestedInvalidOrAmbiguousData()
     {
         using var memory = new MemoryStream(new byte[KubeConfig.MaxBytes + 1]);
-        await Assert.ThrowsAsync<InvalidDataException>(() => KubernetesWindow.ReadImport(memory, _ => throw new InvalidOperationException()));
+        await Assert.ThrowsAsync<InvalidDataException>(() => KubernetesWindow.ReadImport(memory,
+            _ => throw new InvalidOperationException(), TestContext.Current.CancellationToken));
         Assert.Throws<InvalidDataException>(() => KubeConfig.Parse(new string(' ', KubeConfig.MaxBytes + 1)));
         Assert.Throws<InvalidDataException>(() => KubeConfig.Parse(new string('[', 23) + "0" + new string(']', 23)));
         Assert.Throws<InvalidDataException>(() => KubeConfig.Parse("[]"));

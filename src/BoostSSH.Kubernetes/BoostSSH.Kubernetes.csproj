@@ -4,7 +4,10 @@
     <InternalsVisibleTo Include="BoostSSH" />
     <InternalsVisibleTo Include="BoostSSH.Tests" />
     <PackageReference Include="Avalonia" Version="12.2.2" />
+    <PackageReference Include="Duende.IdentityModel.OidcClient" Version="7.1.1" />
     <ProjectReference Include="../BoostSSH.Protection/BoostSSH.Protection.csproj" />
+    <ProjectReference Include="../BoostSSH.TerminalView/BoostSSH.TerminalView.csproj" />
+    <ProjectReference Include="../BoostSSH.Sync/BoostSSH.Sync.csproj" />
     <PackageReference Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 </Project>

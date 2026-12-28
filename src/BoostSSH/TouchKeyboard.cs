@@ -49,7 +49,7 @@ internal sealed class TouchKeyboard : IDisposable
     private void Request(Window window, Control editor)
     {
         if (disposed || !window.IsActive || !editor.IsFocused || !editor.IsEffectivelyEnabled ||
-            !editor.IsEffectivelyVisible || editor is TextBox { IsReadOnly: true } ||
+            !editor.IsEffectivelyVisible || editor is TextBox { IsReadOnly: true } or TerminalControl { IsReadOnly: true } ||
             TopLevel.GetTopLevel(editor) != window || window.InputPane?.State == InputPaneState.Open) return;
 
         // Coalesce taps during the keyboard animation. A later tap can reopen a

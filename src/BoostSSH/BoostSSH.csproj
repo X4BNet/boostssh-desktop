@@ -60,4 +60,33 @@
       <AssemblyMetadata Include="BoostSSH.Worker.SHA256" Value="$(WorkerSha256)" />
     </ItemGroup>
   </Target>
+  <PropertyGroup Condition="'$(KubeEngineDirectory)' != ''">
+    <EngineSuffix Condition="$([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('win')) Or ('$(RuntimeIdentifier)' == '' And '$(OS)' == 'Windows_NT')">.exe</EngineSuffix>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(KubeEngineDirectory)' != ''">
+    <Content Include="$(KubeEngineDirectory)/boostssh-kube-engine-*$(EngineSuffix)" Link="%(Filename)%(Extension)"
+             Condition="'$(RuntimeIdentifier)' != 'linux-x64'" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(KubeEngineDirectory)/boostssh-kube-notices-*.txt" Link="%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="PinKubeEngines" BeforeTargets="GetAssemblyAttributes" Condition="'$(KubeEngineDirectory)' != ''">
+    <GetFileHash Files="$(KubeEngineDirectory)/boostssh-kube-engine-1.35$(EngineSuffix)" Algorithm="SHA256" Condition="Exists('$(KubeEngineDirectory)/boostssh-kube-engine-1.35$(EngineSuffix)')">
+      <Output TaskParameter="Hash" PropertyName="Kube135Sha256" />
+    </GetFileHash>
+    <GetFileHash Files="$(KubeEngineDirectory)/boostssh-kube-engine-1.36$(EngineSuffix)" Algorithm="SHA256" Condition="Exists('$(KubeEngineDirectory)/boostssh-kube-engine-1.36$(EngineSuffix)')">
+      <Output TaskParameter="Hash" PropertyName="Kube136Sha256" />
+    </GetFileHash>
+    <GetFileHash Files="$(KubeEngineDirectory)/boostssh-kube-engine-1.37$(EngineSuffix)" Algorithm="SHA256" Condition="Exists('$(KubeEngineDirectory)/boostssh-kube-engine-1.37$(EngineSuffix)')">
+      <Output TaskParameter="Hash" PropertyName="Kube137Sha256" />
+    </GetFileHash>
+    <GetFileHash Files="$(KubeEngineDirectory)/boostssh-kube-engine-1.38$(EngineSuffix)" Algorithm="SHA256" Condition="Exists('$(KubeEngineDirectory)/boostssh-kube-engine-1.38$(EngineSuffix)')">
+      <Output TaskParameter="Hash" PropertyName="Kube138Sha256" />
+    </GetFileHash>
+    <ItemGroup>
+      <AssemblyMetadata Include="BoostSSH.Kubernetes.1.35.SHA256" Value="$(Kube135Sha256)" Condition="'$(Kube135Sha256)' != ''" />
+      <AssemblyMetadata Include="BoostSSH.Kubernetes.1.36.SHA256" Value="$(Kube136Sha256)" Condition="'$(Kube136Sha256)' != ''" />
+      <AssemblyMetadata Include="BoostSSH.Kubernetes.1.37.SHA256" Value="$(Kube137Sha256)" Condition="'$(Kube137Sha256)' != ''" />
+      <AssemblyMetadata Include="BoostSSH.Kubernetes.1.38.SHA256" Value="$(Kube138Sha256)" Condition="'$(Kube138Sha256)' != ''" />
+    </ItemGroup>
+  </Target>
 </Project>

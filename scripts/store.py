@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import xml.etree.ElementTree as ET
 from command_palette import add_to_desktop, publish as publish_companion, verify as verify_companion
@@ -190,11 +191,14 @@ def build(version, require_production, archive_commit=None):
             # Never include the live client in a publicly downloadable test package.
             client = None
         publish("native/worker/BoostSSH.Worker.csproj", worker)
+        engines = work / "kubernetes"
+        run(sys.executable, "-B", ROOT / "native/kubernetes/package.py", RID, engines)
         resource = work / "desktop-client.json"
         try:
             if client:
                 resource.write_bytes(client)
             publish("src/BoostSSH/BoostSSH.csproj", app, "-p:WorkerImage=" + str(worker / "BoostSSH.Worker.exe"),
+                    "-p:KubeEngineDirectory=" + str(engines),
                     "-p:BoostSshDesktopClientResource=" + (str(resource) if client else ""),
                     "-p:PublishSingleFile=false", "-p:IncludeNativeLibrariesForSelfExtract=false",
                     "-p:IncludeAllContentForSelfExtract=false", "-p:PublishTrimmed=false", "-p:DebugType=embedded",
@@ -204,6 +208,12 @@ def build(version, require_production, archive_commit=None):
         shutil.copytree(app, staged, ignore=shutil.ignore_patterns("*.pdb"))
         publish_companion(staged / "CommandPalette")
         check_payload(staged, worker, client)
+        assembly = (staged / "BoostSSH.dll").read_bytes()
+        for minor in range(35, 39):
+            name = f"boostssh-kube-engine-1.{minor}.exe"
+            expected = digest(engines / name)
+            if digest(staged / name) != expected or expected.upper().encode() not in assembly:
+                raise ValueError("Missing or unpinned Kubernetes engine " + name)
         shutil.copyfile(manifest_file, staged / manifest_file.name)
         logos = staged / "Assets"
         logos.mkdir()

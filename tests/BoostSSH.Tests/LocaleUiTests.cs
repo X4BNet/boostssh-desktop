@@ -29,7 +29,8 @@ public sealed partial class LocaleUiTests
     private StreamWriter log = null!;
     private static readonly string[] MainInventory = ["launcher", "launcher-small", "launcher-search", "launcher-signin",
         "launcher-error", "launcher-local", "tray", "kube-empty", "kube-profile", "kube-logs",
-        "kube-history", "kube-error", "kube-confirm", "kube-download", "kube-results", "kube-info"];
+        "kube-history", "kube-error", "kube-confirm", "kube-client-missing", "kube-results", "kube-info",
+        "kube-overview", "kube-resources", "kube-history-view"];
 
     [AvaloniaFact(Skip = "Run in the build-only locale matrix", SkipUnless = nameof(Requested))]
     public async Task LocalizedScreens()

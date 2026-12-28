@@ -10,7 +10,7 @@ internal sealed partial class SessionWindow
     {
         var dialog = Panel("Terminal settings", out var body, 780, resizable: true).Id("SessionSettingsDialog");
         var source = app.Account.State;
-        string? connection = session.Address?.ProfileId?.ToString();
+        string? connection = session.TerminalSettingsId;
         string? before = connection == null ? null : source.GetPreference(ConnectionTerminalProfile.Key(connection));
         bool specific = !ConnectionTerminalProfile.Read(source, connection).UseGlobal;
         body.Children.Add(Label(specific ? "Changes are saved in this connection." : "Changes update global terminal settings.", 13));

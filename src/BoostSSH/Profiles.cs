@@ -77,7 +77,8 @@ internal sealed class Profiles : IDisposable
     private readonly LocalProfiles? local;
     internal BrokerChannel? Broker { get; }
     internal Profiles(BrokerChannel broker) => Broker = broker;
-    public Profiles(string root) => local = new(root);
+    internal string? Root { get; }
+    public Profiles(string root) { Root = root; local = new(root); }
 
     public static string TrustKey(string host, int port) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{host.ToLowerInvariant()}:{port}")));

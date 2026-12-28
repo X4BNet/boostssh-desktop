@@ -14,13 +14,14 @@ internal sealed class LinuxPty : IShell
     private readonly CancellationTokenSource closed = new();
     private int pid;
 
-    internal LinuxPty(string file, MoshLaunch? mosh)
+    internal LinuxPty(string file, MoshLaunch? mosh, string? startupFile = null)
     {
-        // Arguments are a validated IP address and decimal port. Pass them as
-        // distinct argv entries. Neither local shells nor Mosh use a command line.
-        var args = mosh?.Arguments.Split(' ');
+        // The PTY supplies stdin and stderr, so Bash's --rcfile invocation
+        // is interactive without an extra -i argument. Never use bash -c.
+        string[]? args = startupFile != null ? ["--rcfile", startupFile] : mosh?.Arguments.Split(' ');
         string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var block = mosh?.CreateEnvironmentBlock() ?? ShellEnvironment();
+        var block = startupFile != null ? LocalPty.BashEnvironment(startupFile) :
+            mosh?.CreateEnvironmentBlock() ?? ShellEnvironment();
         byte[] environment = Encoding.UTF8.GetBytes(block);
         try
         {

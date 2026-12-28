@@ -36,3 +36,8 @@ After authentication, the snapshot contains `payloadVersion` 2, the same `vaultI
 The starting connection named Android uses `alice@app.test:2222`, a linked identity, a Greeting snippet containing `echo '你好'`, an automatic 8080 to 80 forward and [icon preferences](../icons/README.md). The desktop snapshot renames it Edited, adds a Windows connection for `bob@win.test`, changes the connection badge to `cloud|🧪` and retains the cluster image with a new flag. Both clients must preserve the original connection and identity IDs, port and snippet. The desktop bundle wraps the same root with a fresh synthetic recovery code.
 
 Fixture checks compare authenticated records and merge results. Fresh random salts, keys, nonces and IDs make byte-for-byte regeneration inappropriate.
+
+The initial vectors predate [Kubernetes profile sync](../kubernetes/#portable-profiles).
+New snapshots can include `KubernetesProfile:<uuid>` entries in the same records
+map, with the same revision and deletion rules. Upgrade every writer before
+enabling sync of cluster profiles. Older readers may reject an unfamiliar record type.

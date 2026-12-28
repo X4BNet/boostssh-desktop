@@ -3,19 +3,20 @@
 SSH connections and Kubernetes profiles use one personal group catalog. A group
 is the existing `ConnectionGroup` record with its stable UUID and `name`. There
 is no Kubernetes-specific group type or `kube:` prefix on group references.
-Groups belonging to shared vaults retain their vault scope; a local Kubernetes
-profile can join personal groups only.
+Groups belonging to shared vaults retain their vault scope. A personal profile
+references groups from the personal catalog.
 
 SSH keeps its existing `ConnectionGroupMembership` records and legacy `group`
-fallback. Kubernetes stores a set of bare UUID strings in the local profile's
+fallback. Kubernetes stores a set of bare UUID strings in the profile's
 `groupIds` field. Desktop profiles written before this field existed read as
 ungrouped. A profile can belong to several groups and appears once in each
 selected group. Group counts include both connection kinds. Ungrouped profiles
 remain visible and searchable.
 
-Group definitions use existing backup and Drive formats. Kubernetes group
-membership is local metadata: kubeconfig, credentials, context, history and
-membership do not enter an SSH connection, vault snapshot or shared collection.
+Group definitions use existing backup and Drive formats. A
+[Kubernetes profile](../kubernetes/#portable-profiles) carries its own memberships
+as a sorted JSON array encoded in the `groupIds` value. Earlier releases stored
+these memberships only in the local cluster database.
 Renaming a group preserves its UUID and all memberships. Deleting a definition
 removes local memberships without deleting profiles or changing live sessions.
 Missing selections must be rejected on save rather than recreating deleted groups.
@@ -52,5 +53,5 @@ transaction. A crash between stores safely repeats name resolution on restart.
 Do not recreate definitions after the legacy catalog has been retired.
 
 [ConnectionGroups.json](ConnectionGroups.json) supplies synthetic catalog,
-membership, normalization and migration cases. Preserve the earlier vault and
-backup examples: this change introduces no new encrypted envelope or wire record.
+membership, normalization and migration cases. Its cluster IDs, group IDs and
+SSH route ID match the [profile examples](../kubernetes/KubernetesProfiles.json).

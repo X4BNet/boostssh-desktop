@@ -39,6 +39,7 @@ internal sealed partial class CredentialBroker : IDisposable
     internal CredentialBroker(Profiles profiles, TimeProvider? time = null)
     {
         store = profiles;
+        OpenKubernetes = () => new(profiles.Root ?? Paths.Root);
         Account = new Account(profiles) { AutoSchedule = false };
         last = Account.State;
         clock = time ?? TimeProvider.System;
@@ -73,7 +74,7 @@ internal sealed partial class CredentialBroker : IDisposable
             peer.Closed.Register(() =>
             {
                 lock (gate)
-                    if (channel == peer) Lock();
+                    if (channel == peer) Lock(preserveKubernetes: true);
             });
             peer.Listen(async (method, argument) =>
             {
@@ -92,11 +93,11 @@ internal sealed partial class CredentialBroker : IDisposable
             var current = channel;
             channel = null;
             current?.Dispose();
-            Lock();
+            Lock(preserveKubernetes: true);
         }
     }
 
-    private void Lock()
+    private void Lock(bool preserveKubernetes = false)
     {
         lock (gate)
         {
@@ -106,7 +107,7 @@ internal sealed partial class CredentialBroker : IDisposable
             tickets.Clear();
             teams.Clear();
             PauseAgent();
-            ResetKubernetes();
+            ResetKubernetes(preserveKubernetes);
             foreach (var session in connections.Values) session.Revoke();
             PublishSearch();
         }
@@ -165,6 +166,9 @@ internal sealed partial class CredentialBroker : IDisposable
     internal AccountView View()
     {
         RequireUnlocked();
+        if (!checkedLegacy && serial.Wait(0))
+            try { MigrateKubernetes(); }
+            finally { serial.Release(); }
         lock (gate) return new(last.WindowProjection().Export(), last.IsLinked,
             Account.Status, Account.CanSignOut, revision);
     }
@@ -199,6 +203,7 @@ internal sealed partial class CredentialBroker : IDisposable
                     await EditAccount(Read<EditBatch>(), source);
                     break;
                 case "backup":
+                    MigrateKubernetes();
                     var file = Read<BackupRequest>();
                     long generation;
                     lock (gate) generation = accessGeneration;
@@ -210,6 +215,7 @@ internal sealed partial class CredentialBroker : IDisposable
                     break;
                 case "signout": Account.SignOut(); teams.Clear(); break;
                 case "sync":
+                    MigrateKubernetes();
                     var options = Read<SyncRequest>();
                     await Account.Run(options.Interactive, !options.Choose ? null : async vaults =>
                     {
@@ -420,6 +426,7 @@ internal sealed partial class CredentialBroker : IDisposable
     public void Dispose()
     {
         Detach();
+        lock (kubeGate) CloseWorkspaces();
         // Keep closed-app search for profiles without an app PIN.
         if (store.Get<LockCode>("pin") == null) { locked = false; PublishSearch(); }
         Account.Dispose();

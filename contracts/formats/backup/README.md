@@ -12,6 +12,10 @@ The UTF-8 JSON object contains `formatVersion` 2, `schemaVersion` 1, a UUID `bac
 
 Check the envelope and authenticate the complete ciphertext before applying any rows. The decrypted object has `payloadVersion` 1 and arrays of records such as connections, identities, links, forwards, snippets and preferences. It has a separate purpose and key source from the [Drive vault](../vault/README.md).
 
+The optional `kubernetesProfiles` array contains [portable Kubernetes records](../kubernetes/#portable-profiles).
+Its absence in older files means the writer supplied no cluster records. Keep
+previously local clusters safe when importing a backup from before migration.
+
 ## Expected import
 
 The Android file contains one connection at `app.test`, one identity, one snippet and one saved automatic forward. The desktop file preserves the linked identity and forward, renames the connection Edited, adds a Desktop snippet containing `echo 'π'` and updates the connection and cluster badges. The additional Windows connection in the Drive example is absent from these local backups.

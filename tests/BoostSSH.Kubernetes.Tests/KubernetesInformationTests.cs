@@ -23,7 +23,7 @@ public sealed class KubernetesInformationTests
         });
         var view = Assert.Single(store.List());
         var text = await store.RunAsync(new(view.Id, view.Name, view.Context, view.Namespace, view.Pin),
-            new(Operation.ConnectionInfo, view.Namespace), new(_ => { }, (_, _) => Task.FromResult(false)),
+            new(Operation.ConnectionInfo, view.Namespace), new(_ => { }),
             TestContext.Current.CancellationToken);
         Assert.Contains("[redacted]", text);
         Assert.DoesNotContain(profile.Selected.Token!, text);

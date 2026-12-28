@@ -50,6 +50,7 @@ These entries identify the main runtime dependencies from the [desktop](src/Boos
 | [Avalonia](https://github.com/AvaloniaUI/Avalonia), including Desktop and Fluent themes | 12.2.2 | MIT |
 | [XTerm.NET](https://github.com/tomlm/XTerm.NET) | 3.0.7 | MIT. Copyright © 2025 Tom Laird-McConnell. The terminal assembly embeds the package’s LICENSE and THIRD-PARTY-NOTICES.txt for xterm.js, wcwidth and libX11 Xcms. |
 | [Google APIs .NET Client](https://github.com/googleapis/google-api-dotnet-client) | 1.80.0 | Apache-2.0 |
+| [Duende IdentityModel.OidcClient and IdentityModel](https://github.com/DuendeSoftware/foss) | 7.1.1 and 8.1.0 | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0). © Duende Software. |
 | [Bouncy Castle C#](https://github.com/bcgit/bc-csharp) | 2.7.0 | MIT |
 | [SSH.NET](https://github.com/sshnet/SSH.NET/tree/eaa52dba9555ca1ce57972557277c46733987dc5) | 2026.0.1 | [MIT](#sshnet-license). The agent uses SSH.NET to read and sign with SSH keys. The SSH transport uses libssh. |
 | [ModelContextProtocol.Core](https://github.com/modelcontextprotocol/csharp-sdk/tree/4e4544d127659e0966aeaa404c12932cc0e1572f) | 2.5.0 | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0). © Model Context Protocol a Series of LF Projects, LLC. |
@@ -101,7 +102,7 @@ The [companion SSH agent](docs/Agent.md) can be used with separately installed O
 
 The optional [AI assistant integration](docs/AI.md) can register the app with a separately installed Codex CLI. BoostSSH does not bundle Codex or a model.
 
-Both clients download [kubectl](https://github.com/kubernetes/kubernetes) and [Helm](https://github.com/helm/helm) from their projects on demand. Both projects use Apache-2.0. The [tool catalog](src/BoostSSH.Kubernetes/ToolCatalog.cs) records the download sources and digests. Both desktop packages exclude these tools. Linux uses the upstream kubectl binaries and Helm tarballs for amd64 and arm64.
+BoostSSH looks for user-installed [kubectl](https://github.com/kubernetes/kubernetes) and [Helm](https://github.com/helm/helm) on PATH. Neither CLI is included. The shared [BoostSSH Kubernetes engine](https://github.com/X4BNet/android-boostssh-kubernetes/tree/68eff8a3df7a2cea54870711f8eee4133fde110a) is built from its pinned Go source. The [engine license](https://github.com/X4BNet/android-boostssh-kubernetes/blob/196e3f3/LICENSE) covers BoostSSH code under GPL-3.0-or-later. See the per-version `boostssh-kube-notices-*.txt` files for dependency notices, including client-go and Helm. [Build instructions](docs/Kubernetes.md#build-and-test).
 
 ## Before distributing binaries
 

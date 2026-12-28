@@ -290,6 +290,88 @@ public sealed class TerminalControlTests
     }
 
     [AvaloniaFact]
+    public void EncodedInputReturnsToLiveAndClearsSelectionOnlyForNonemptyInput()
+    {
+        using var f = new Fixture();
+        f.Display("a\r\nb\r\nc\r\nd\r\ne");
+        var view = f.Control;
+        Assert.False(view.IsReadOnly);
+        view.Snapshot = f.Engine.Snapshot(1);
+        view.SelectAll();
+        view.SendUserInput([]);
+        Assert.NotEmpty(view.SelectedText);
+        Assert.Empty(f.Scrolls);
+        var packets = new List<byte[]>();
+        view.Input += packets.Add;
+        byte[] snippet = [0x63, 0x61, 0x66, 0xe9, 0x0d];
+        view.SendUserInput(snippet);
+        Assert.Equal(snippet, Assert.Single(packets));
+        Assert.Equal(0, Assert.Single(f.Scrolls));
+        Assert.Empty(view.SelectedText);
+    }
+
+    [AvaloniaFact]
+    public async Task ReadOnlyStreamsAllowCopyButRejectTypingPasteFocusReportsAndSnippets()
+    {
+        using var f = new Fixture();
+        var view = f.Control;
+        view.IsReadOnly = true;
+        f.Display("a\r\nb\r\nc\r\nd\e[?1004h\e[?2004h");
+        Assert.True(view.Snapshot!.ReportFocus);
+        Assert.False(InputMethod.GetIsInputMethodEnabled(view));
+        f.Window.Content = null;
+        f.Window.Content = view;
+        view.Focus();
+        const RawInputModifiers shortcut = RawInputModifiers.Control | RawInputModifiers.Shift;
+        f.Press(Key.A, shortcut);
+        Assert.Equal("a\r\nb\r\nc\r\nd", view.SelectedText);
+        f.Press(Key.C, shortcut);
+        Assert.Equal(view.SelectedText, await f.Window.Clipboard!.TryGetTextAsync());
+        f.Press(Key.V, shortcut);
+        f.Press(Key.Insert, RawInputModifiers.Shift);
+        await view.PasteAsync();
+        f.Window.KeyTextInput("こんにちは");
+        f.Press(Key.Enter);
+        f.Press(Key.C, RawInputModifiers.Control);
+        view.SendUserInput("command\r"u8.ToArray());
+        Assert.Equal("a\r\nb\r\nc\r\nd", view.SelectedText);
+        Assert.Empty(f.Read());
+        Assert.Empty(f.Scrolls);
+        view.IsReadOnly = false;
+        Assert.True(InputMethod.GetIsInputMethodEnabled(view));
+        f.Window.KeyTextInput("x");
+        Assert.Equal("x", f.Read());
+    }
+
+    [AvaloniaFact]
+    public void ReadOnlyStreamsKeepLinksSelectionAndHistoryLocalEvenInMouseMode()
+    {
+        using var f = new Fixture();
+        f.Control.IsReadOnly = true;
+        f.Display("a\r\nb\r\nc\r\nd\r\ne\r\nhttps://example.test/\r\ng\r\nh\r\ni\e[?1002h\e[?1006h");
+        Assert.True(f.Control.Snapshot!.MouseMode > 0);
+        Uri? link = null;
+        f.Control.LinkRequested += uri => link = uri;
+        f.Window.MouseDown(new(6, 6), MouseButton.Left, RawInputModifiers.Control);
+        f.Window.MouseUp(new(6, 6), MouseButton.Left, RawInputModifiers.Control);
+        Assert.Equal("https://example.test/", link!.AbsoluteUri);
+        f.Window.MouseDown(new(490, 6), MouseButton.Left);
+        f.Window.MouseMove(new(6, 6), RawInputModifiers.LeftMouseButton);
+        f.Window.MouseUp(new(6, 6), MouseButton.Left);
+        Assert.Equal("https://example.test/", f.Control.SelectedText);
+        f.Window.MouseWheel(new(6, 6), new(0, 1));
+        f.Press(Key.PageUp);
+        f.Press(Key.Home);
+        f.Control.Snapshot = f.Engine.Snapshot(4);
+        f.Press(Key.Up);
+        f.Press(Key.Down);
+        f.Press(Key.PageDown);
+        f.Press(Key.End);
+        Assert.Equal(new[] { 3, 4, 5, 5, 3, 0, 0 }, f.Scrolls);
+        Assert.Empty(f.Read());
+    }
+
+    [AvaloniaFact]
     public void WheelHistoryPageNavigationAndTypingReturnToLive()
     {
         using var f = new Fixture();

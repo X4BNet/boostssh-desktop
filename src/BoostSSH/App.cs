@@ -68,6 +68,15 @@ internal sealed partial class App : Application
         await Unlock();
         if (quitting) return;
         Account.RefreshBroker();
+        var clusterStore = new BrokerKubernetes(control, Account.KubernetesChanged);
+        foreach (var saved in control.Call<BoostSSH.Kubernetes.LiveWorkspace[]>("kube.resume"))
+        {
+            var workspace = new BoostSSH.Kubernetes.KubeWorkspaceWindow(
+                new(clusterStore, saved.Session), saved.Profile, saved.Server, saved.Route, saved.Streams,
+                ConnectionIconPicker.Preview(ConnectionIcon.Read(Account.State, saved.Profile.Id.ToString(), true), true))
+                { Icon = SessionWindow.ClusterIcon(this, saved.Profile.Id), TerminalHost = CreateKubeHost() };
+            workspace.Show();
+        }
         Assistant.Start();
         if (OperatingSystem.IsWindows())
             UpdateAgentTray(control.Call<AgentSettings>("agent.get"));
@@ -102,12 +111,15 @@ internal sealed partial class App : Application
     {
         TerminalOptions = TerminalPreferences.Read(Account.State, Options.Font);
         BackspaceCharacter = TerminalOptions.Backspace;
-        foreach (var session in live.Values)
+        foreach (var session in Terminals)
         {
             var preferences = TerminalFor(session);
             ApplyTerminalAppearance(session.View, preferences);
-            if (session.AppliedTheme != preferences.Theme && session.Alive && !session.Closing)
-                Send(new(Op.Theme, session.Id, A: preferences.Theme));
+            if (session.AppliedTheme != preferences.Theme && !session.Closing)
+            {
+                if (session.Cluster != null) session.Cluster.SetTheme(preferences.Theme);
+                else if (session.Alive) Send(new(Op.Theme, session.Id, A: preferences.Theme));
+            }
             session.AppliedTheme = preferences.Theme;
         }
         var theme = Account.State.GetPreference("theme:dark");
@@ -116,7 +128,7 @@ internal sealed partial class App : Application
     }
 
     internal TerminalPreferences TerminalFor(Session session) =>
-        TerminalPreferences.Read(Account.State, Options.Font, session.Address?.ProfileId?.ToString());
+        TerminalPreferences.Read(Account.State, Options.Font, session.TerminalSettingsId);
 
     internal void ApplyTerminalAppearance(TerminalView.TerminalControl view, TerminalPreferences? options = null)
     {
@@ -173,6 +185,8 @@ internal sealed partial class App : Application
     public void CheckExit()
     {
         if (quitting) return;
+        if (lifetime?.Windows.OfType<BoostSSH.Kubernetes.KubeWorkspaceWindow>().Any(w => w.IsVisible) == true)
+            return;
         if (launcher == null && Windows.Count == 0 && live.Count == 0 && pendingGroups.Count == 0)
         {
             if (!AgentTrayActive) Exit();
@@ -230,7 +244,7 @@ internal sealed partial class App : Application
                 live.Add(msg.Id, s);
                 var placement = msg.Place ?? new Placement(Guid.NewGuid());
                 var destination = GetWindow(placement);
-                destination.Add(s, placement.Active);
+                destination.Add(s, placement.Active, requested ? null : placement.Index);
                 // The worker may have changed theme since its original recovery header.
                 Send(new(Op.Theme, s.Id, A: TerminalFor(s).Theme));
                 if (requested && placement.Active && destination.WindowState == WindowState.Minimized)
@@ -323,13 +337,7 @@ internal sealed partial class App : Application
         if (Account.State.BlockedConnections.Contains(p.Id)) throw new InvalidOperationException("Resolve this connection’s sync conflicts before connecting.");
         Route(p, available ?? Account.State.Connections);
         Guid id = Guid.NewGuid();
-        if (group == null && (tabs ?? Options.Tabs))
-        {
-            var visible = Windows.Values.Where(x => x.IsVisible);
-            group = (visible.FirstOrDefault(x => x.WindowState != WindowState.Minimized)
-                ?? visible.FirstOrDefault())?.Group;
-            if (group == null && pendingGroups.Count != 0) group = pendingGroups.Values.First().Group;
-        }
+        if (group == null && (tabs ?? Options.Tabs)) group = DefaultTabGroup();
         var placement = new Placement(group ?? Guid.NewGuid(), Active: true);
         string ticket = issue(new(id, p, Account.Revision, startup, forwards, collection));
         pendingGroups.Add(id, (placement.Group, p.Id));

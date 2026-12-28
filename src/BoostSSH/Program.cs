@@ -22,6 +22,8 @@ internal static class Program
 
         try
         {
+            if (args is ["--kube-query", ..])
+                return KubernetesBash.QueryAsync(args).GetAwaiter().GetResult();
             if (args is ["--wsl-agent", ..])
             {
                 if (!OperatingSystem.IsWindows() || args.Length != 1) return 2;

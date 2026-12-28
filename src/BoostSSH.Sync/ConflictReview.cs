@@ -19,6 +19,7 @@ public sealed partial class SyncState
                     ? ValidRoute(row.Id, Protocol(row), via) ? " via " + Snapshot.Get("Connection:" + via)?.Get("address")
                         : " · remove invalid jump" : ""),
             "Identity" => row.Get("nickname") ?? row.Get("username"),
+            KubernetesKind => row.Get("name") + " · " + row.Get("server") + " · " + row.Get("namespace"),
             "ConnectionIdentity" or "DriveIdentityBinding" =>
                 Snapshot.Get("Identity:" + row.Get("identity"))?.Get("nickname") ?? "Saved login",
             "Host" => row.Get("hostname"),
@@ -58,13 +59,15 @@ public sealed partial class SyncState
             // Team records use the referenced team's or connection's ID.
             // Preferences derive both IDs from the setting name.
             if (type is not ("DriveIdentityBinding" or "CollectionLink" or "ConfigField" or "ConfigValue")
+                // Encrypted Kubernetes credentials are authenticated to this UUID.
+                && !(type == KubernetesKind && KubernetesConfiguration.Read(selected).Selected.Configuration.PassphraseProtection != null)
                 && versions.Any(v => v.Deleted))
             {
                 RestoreDeleted(key, selected);
                 Data.Dirty = true;
                 return;
             }
-            if (type is "ConfigField" or "ConfigValue") Data.DeviceRows.Remove("DeletedItem:" + selected.Id);
+            if (type is "ConfigField" or "ConfigValue" or KubernetesKind) Data.DeviceRows.Remove("DeletedItem:" + selected.Id);
         }
         Snapshot.Write(key, selected, Data.Device);
         if (type == "CollectionLink" && selected is null) RetireDepartedCollections();

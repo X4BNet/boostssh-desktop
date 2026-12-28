@@ -4,6 +4,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using BoostSSH.Kubernetes;
+using System.Text.Json.Nodes;
 
 namespace BoostSSH.Tests;
 
@@ -13,30 +14,41 @@ public sealed partial class LocaleUiTests
     {
         private readonly KubeProfileView profile = new(Guid.NewGuid(), "Staging",
             [new("dev", "default", "https://cluster.example")], "dev", "default", Release.Auto);
-        private bool saving;
+        private bool clientInstalled;
         internal Query? InformationQuery;
         internal bool IncludeSaved;
         public KubeProfileView[] List() => IncludeSaved ? [profile] : [];
         public KubeProfileView Import(byte[] data) => profile;
         public KubeProfileView[] Save(KubeEdit edit) => [profile];
         public KubeProfileView[] Remove(Guid id) => throw new InvalidOperationException();
-        public async Task<string> RunAsync(KubeEdit edit, Query query, QueryProgress progress, CancellationToken token)
+        public Task<string> RunAsync(KubeEdit edit, Query query, QueryProgress progress, CancellationToken token)
         {
             if (query.Operation == Operation.ConnectionInfo)
             {
                 InformationQuery = query;
-                return "Connection status: Connected\nContext: dev\nNamespace: default\n" +
+                return Task.FromResult("Connection status: Connected\nContext: dev\nNamespace: default\n" +
                     "API server: https://cluster.example\nTransport: HTTPS (TLS)\n" +
-                    "TLS certificate verification: Enabled\nServer version: v1.37.4\nClient version: 1.37.4";
+                    "TLS certificate verification: Enabled\nServer version: v1.37.4\nkubectl on PATH: v1.37.4");
             }
-            if (!saving)
+            if (!clientInstalled)
             {
-                saving = true;
-                await progress.ConfirmDownload(new("Helm", "4.0", "example.org"), token);
+                clientInstalled = true;
+                throw new ToolUnavailableException("Install kubectl, add its folder to PATH, then restart BoostSSH.");
             }
-            return "NAME   READY\npod-1  2/2";
+            return Task.FromResult("NAME   READY\npod-1  2/2");
         }
         public void Close() { }
+        public Task<WorkspaceFrame> ExchangeAsync(WorkspaceMessage request, CancellationToken token)
+        {
+            string payload = request.Operation switch
+            {
+                "discover" => """{"resources":[{"version":"v1","resource":"pods","kind":"Pod","namespaced":true,"verbs":["list","get"]}]}""",
+                "list" => """{"items":[{"kind":"Pod","metadata":{"name":"demo","namespace":"default","uid":"sample"}}]}""",
+                "overview" => """{"pods":{"items":[]},"events":{"items":[]},"namespaces":{"items":[]}}""",
+                _ => "{}"
+            };
+            return Task.FromResult(new WorkspaceFrame("result", JsonNode.Parse(payload)));
+        }
     }
 
     private void KubernetesScreens()
@@ -78,7 +90,8 @@ public sealed partial class LocaleUiTests
             Cancel("kube-confirm");
             operations.SelectedItem = Operation.Pods;
             Click("Run");
-            Cancel("kube-download");
+            Assert.Empty(window.OwnedWindows);
+            Observe("kube-client-missing", window);
             Click("Run");
             Assert.Contains("pod-1", Find<TextBox>("Output").Text);
             Observe("kube-results", window);
@@ -101,5 +114,20 @@ public sealed partial class LocaleUiTests
             Assert.Empty(window.OwnedWindows);
         }
         finally { window.Close(); }
+        var workspace = new KubeWorkspaceWindow(new WorkspaceClient(profiles, Guid.NewGuid()),
+            new(Guid.NewGuid(), "Staging", "dev", "default", Release.Auto), "https://cluster.example", "Direct / VPN");
+        try
+        {
+            workspace.Show();
+            Observe("kube-overview", workspace);
+            foreach (var (id, name) in new[] { ("Resources", "kube-resources"), ("History", "kube-history-view") })
+            {
+                var button = workspace.GetVisualDescendants().OfType<Button>().Single(b =>
+                    AutomationProperties.GetAutomationId(b) == "Workspace." + id);
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Observe(name, workspace);
+            }
+        }
+        finally { workspace.Close(); }
     }
 }

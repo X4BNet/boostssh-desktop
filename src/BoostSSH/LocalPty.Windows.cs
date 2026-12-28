@@ -21,7 +21,7 @@ internal sealed class WindowsPty : IShell
         throw new FileNotFoundException("Install Git for Windows for Bash, or choose PowerShell or cmd.");
     }
 
-    internal WindowsPty(string file, BoostSSH.Transport.MoshLaunch? mosh)
+    internal WindowsPty(string file, BoostSSH.Transport.MoshLaunch? mosh, string? startupFile = null)
     {
         if (!CreatePipe(out var reader, out var writer, 0, 0)) throw new Win32Exception();
         using var terminalIn = reader;
@@ -32,7 +32,7 @@ internal sealed class WindowsPty : IShell
             using var terminalOut = writer;
             output = new FileStream(reader, FileAccess.Read, 4096, false);
             Marshal.ThrowExceptionForHR(CreatePseudoConsole(Size(90, 28), terminalIn, terminalOut, 0, out console));
-            StartShell(file, mosh);
+            StartShell(file, mosh, startupFile);
         }
         catch
         {
@@ -43,7 +43,7 @@ internal sealed class WindowsPty : IShell
         }
     }
 
-    private void StartShell(string file, BoostSSH.Transport.MoshLaunch? mosh)
+    private void StartShell(string file, BoostSSH.Transport.MoshLaunch? mosh, string? startupFile)
     {
         nuint size = 0;
         InitializeProcThreadAttributeList(0, 1, 0, ref size);
@@ -63,9 +63,13 @@ internal sealed class WindowsPty : IShell
                     Size = Marshal.SizeOf<StartupInfo>(), Attributes = list, Flags = StartfUseStdHandles
                 };
                 var args = new StringBuilder('"' + file + '"');
-                if (file.EndsWith("bash.exe", StringComparison.OrdinalIgnoreCase)) args.Append(" --login -i");
+                // CreateProcess takes a command line. The validated filename
+                // is one quoted argument to Git Bash, never a command string.
+                if (startupFile != null)
+                    args.Append(" --noprofile --rcfile \"").Append(startupFile.Replace('\\', '/')).Append("\" -i");
+                else if (file.EndsWith("bash.exe", StringComparison.OrdinalIgnoreCase)) args.Append(" --login -i");
                 if (mosh != null) args.Append(' ').Append(mosh.Arguments);
-                var environment = mosh?.CreateEnvironmentBlock();
+                var environment = startupFile != null ? LocalPty.BashEnvironment(startupFile) : mosh?.CreateEnvironmentBlock();
                 var pinned = default(GCHandle);
                 try
                 {

@@ -260,11 +260,18 @@ internal sealed partial class Launcher
             actions.Items.Add(Command("Edit…", "RowEdit", async () => await OpenKubernetes(cluster.Profile.Id)));
             actions.Items.Add(Command("Connection icon…", "ConnectionIcon", async () =>
                 await EditIcon(this, cluster.Profile.Id.ToString(), cluster.Profile.Name, cluster.Profile.Selected.Server, true)));
+            actions.Items.Add(Command(Strings.Get("Duplicate…"), "DuplicateProfile", async () =>
+                await OpenKubernetes(cluster.Profile.Id, duplicate: true)));
             actions.Items.Add(new Separator());
             actions.Items.Add(Command("Delete…", "Delete", async () =>
             {
-                if (await Choose(this, "Delete connection", $"Remove {cluster.Profile.Name} from this device?", "Delete", "Cancel") != "Delete") return;
-                try { clusterStore!.Remove(cluster.Profile.Id); ReloadAddressBook(); }
+                if (await Choose(this, "Delete connection", cluster.Profile.RemovalPrompt, "Delete", "Cancel") != "Delete") return;
+                try
+                {
+                    clusterStore!.Remove(cluster.Profile);
+                    if (useCounts.Remove(cluster.Profile.Id.ToString())) app.Store.Set("localOpenCounts", useCounts);
+                    ReloadAddressBook();
+                }
                 catch (Exception e) { await Warn(this, e.Message); }
             }));
             return actions;
