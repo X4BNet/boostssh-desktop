@@ -333,7 +333,9 @@ public sealed partial class SyncState
 
     private List<string> ConnectionDeletionKeys(string id)
     {
-        List<string> keys = ["Connection:" + id, .. ConnectionIconRecords(id)];
+        string terminal = ConnectionTerminalProfile.Key(id);
+        List<string> keys = ["Connection:" + id, .. ConnectionIconRecords(id),
+            "ConfigField:" + VaultSnapshot.FieldId(terminal), "ConfigValue:" + VaultSnapshot.ValueId(terminal)];
         foreach (string child in new[] { "ConnectionIdentity", "ConnectionGroupMembership", "PortForward" })
             keys.AddRange(Snapshot.Rows(child).Where(r => r.Get("connection") == id).Select(r => child + ":" + r.Id));
         return keys;

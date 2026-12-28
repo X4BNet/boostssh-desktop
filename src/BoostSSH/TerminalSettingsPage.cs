@@ -64,13 +64,13 @@ internal sealed class TerminalSettingsPage : IDisposable
             }
         }};
         Body.Children.Add(Section(Strings.Get("Appearance")));
-        Body.Children.Add(Across(appearance, sample, "320,*"));
+        Body.Children.Add(ResponsivePair(appearance, sample, "320,*"));
         Body.Children.Add(UiDivider());
         Body.Children.Add(Section(Strings.Get("Input & feedback")));
-        Body.Children.Add(Across(Editors.Labeled(Strings.Get("Terminal type"), type), utf8, "*,*"));
-        Body.Children.Add(Across(Editors.Labeled(Strings.Get("Backspace"), backspace),
+        Body.Children.Add(ResponsivePair(Editors.Labeled(Strings.Get("Terminal type"), type), utf8, "*,*"));
+        Body.Children.Add(ResponsivePair(Editors.Labeled(Strings.Get("Backspace"), backspace),
             Editors.Labeled(Strings.Get("Bell"), bell), "*,*"));
-        var hint = Label("Terminal type is sent to new SSH connections. Text encoding applies to new SSH and Telnet connections. Font size is saved on this PC.", 13);
+        var hint = Label("Terminal type is sent to new SSH connections. Text encoding applies to new SSH and Telnet connections. Appearance changes apply to open terminals using these settings.", 13);
         hint.Classes.Add("muted");
         Body.Children.Add(hint);
         var licenses = Action("Font licenses", "TerminalFontLicenses", () => ShowLicenses(owner));
@@ -93,6 +93,24 @@ internal sealed class TerminalSettingsPage : IDisposable
         Type = TerminalCatalog.Types[Math.Max(0, type.SelectedIndex)], Utf8 = utf8.IsChecked == true,
         Backspace = backspace.SelectedIndex == 1 ? 8 : 127, Bell = Math.Max(0, bell.SelectedIndex)
     };
+
+    private static Grid ResponsivePair(Control left, Control right, string columns)
+    {
+        var grid = Across(left, right, columns);
+        bool? stacked = null;
+        grid.SizeChanged += (_, _) =>
+        {
+            bool narrow = grid.Bounds.Width < 640;
+            if (stacked == narrow) return;
+            stacked = narrow;
+            grid.ColumnDefinitions = new ColumnDefinitions(narrow ? "*" : columns);
+            grid.RowDefinitions = new RowDefinitions(narrow ? "Auto,Auto" : "Auto");
+            grid.RowSpacing = narrow ? 12 : 0;
+            Grid.SetColumn(right, narrow ? 0 : 1);
+            Grid.SetRow(right, narrow ? 1 : 0);
+        };
+        return grid;
+    }
 
     private void Refresh()
     {

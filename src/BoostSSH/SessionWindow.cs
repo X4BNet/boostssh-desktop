@@ -23,6 +23,7 @@ internal sealed partial class Session
     internal SessionDetails? Details;
     public SessionWindow Window = null!;
     public TerminalControl View { get; }
+    internal int AppliedTheme;
 
     private readonly App app;
 
@@ -38,7 +39,9 @@ internal sealed partial class Session
             FontSize = app.Options.Font, TerminalType = address?.TerminalType ?? app.TerminalOptions.Type,
             UseUtf8 = address?.Utf8 ?? app.TerminalOptions.Utf8, BackspaceCharacter = app.BackspaceCharacter
         };
-        app.ApplyTerminalAppearance(View);
+        var preferences = app.TerminalFor(this);
+        app.ApplyTerminalAppearance(View, preferences);
+        AppliedTheme = preferences.Theme;
         View.SoundBellRequested += () => { if (!TerminalBell.TryPlay()) View.FlashBell(); };
         AutomationProperties.SetName(View, Strings.Get("Terminal"));
         View.LinkRequested += async uri =>

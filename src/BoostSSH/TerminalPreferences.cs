@@ -25,15 +25,20 @@ internal sealed record TerminalPreferences(int Theme = 2, string Font = "", int 
         new("Sauce Code Pro", "Sauce.Code.Pro.Nerd.Font.Complete.ttf", "SauceCodePro Nerd Font")
     ]);
     internal TerminalFont SelectedFont => Fonts.FirstOrDefault(f => f.Value == Font) ?? Fonts[0];
-    internal static TerminalPreferences Read(SyncState state, double size)
+    internal static TerminalPreferences Read(SyncState state, double size, string? connection = null)
     {
-        int Number(string name, int fallback) => int.TryParse(state.GetPreference("terminal:" + name),
+        var profile = ConnectionTerminalProfile.Read(state, connection);
+        string? Get(string key) => !profile.UseGlobal && profile.Values.Count > 0
+            ? profile.Values.GetValueOrDefault(key[9..]) : state.GetPreference(key);
+        if (double.TryParse(Get("terminal:desktop_font_size"), NumberStyles.Float,
+                CultureInfo.InvariantCulture, out var storedSize)) size = storedSize;
+        int Number(string name, int fallback) => int.TryParse(Get("terminal:" + name),
             NumberStyles.Integer, CultureInfo.InvariantCulture, out int value) ? value : fallback;
-        string font = state.GetPreference("terminal:font") ?? "";
+        string font = Get("terminal:font") ?? "";
         return new(TerminalCatalog.Scheme(Number("theme", 2)).Id,
             Fonts.Any(f => f.Value == font) ? font : "", Math.Clamp(Number("margin", 0), 0, 100),
-            TerminalCatalog.Type(state.GetPreference("terminal:type")),
-            state.GetPreference("terminal:utf8") is not ("false" or "0"),
+            TerminalCatalog.Type(Get("terminal:type")),
+            Get("terminal:utf8") is not ("false" or "0"),
             Number("backspace", 127) == 8 ? 8 : 127, Math.Clamp(Number("bell_mode", 0), 0, 2),
             double.IsFinite(size) ? Math.Clamp(size, 8, 42) : 15);
     }
@@ -42,18 +47,30 @@ internal sealed record TerminalPreferences(int Theme = 2, string Font = "", int 
         ["terminal:theme"] = Theme.ToString(CultureInfo.InvariantCulture), ["terminal:font"] = Font,
         ["terminal:margin"] = Margin.ToString(CultureInfo.InvariantCulture), ["terminal:type"] = Type,
         ["terminal:utf8"] = Utf8 ? "true" : "false", ["terminal:backspace"] = Backspace.ToString(CultureInfo.InvariantCulture),
-        ["terminal:bell_mode"] = Bell.ToString(CultureInfo.InvariantCulture)
+        ["terminal:bell_mode"] = Bell.ToString(CultureInfo.InvariantCulture),
+        ["terminal:desktop_font_size"] = Size.ToString(CultureInfo.InvariantCulture)
     };
-    internal void ApplyChanges(SyncState current, TerminalPreferences original)
+    internal void ApplyChanges(SyncState current, TerminalPreferences original, string? connection = null)
     {
         var before = original.Values();
-        var now = Read(current, original.Size).Values();
+        var now = Read(current, original.Size, connection).Values();
         var edits = Values().Where(entry => before[entry.Key] != entry.Value).ToArray();
         foreach (var (key, value) in edits)
         {
             if (now[key] != before[key] && now[key] != value)
                 throw new InvalidOperationException("Terminal settings changed on another device. Reopen settings to review the latest values.");
         }
-        foreach (var (key, value) in edits) current.SetPreference(key, value);
+        if (edits.Length == 0) return;
+        var profile = ConnectionTerminalProfile.Read(current, connection);
+        if (connection != null && !profile.UseGlobal)
+        {
+            if (!current.Connections.Any(c => c.Id == connection))
+                throw new InvalidOperationException("This connection was removed. Reopen terminal settings.");
+            var values = profile.Values.Count == 0 ? ConnectionTerminalProfile.GlobalValues(current) : new(profile.Values);
+            values.TryAdd("desktop_font_size", original.Size.ToString(CultureInfo.InvariantCulture));
+            foreach (var (key, value) in edits) values[key[9..]] = value;
+            new ConnectionTerminalProfile(false, values).Save(current, connection);
+        }
+        else foreach (var (key, value) in edits) current.SetPreference(key, value);
     }
 }
