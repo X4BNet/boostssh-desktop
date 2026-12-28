@@ -1,0 +1,34 @@
+{
+  "profile": {
+    "id": "99999999-9999-4999-8999-999999999999",
+    "modified": 1700000002000,
+    "values": {
+      "name": "Sealed staging",
+      "context": "sealed",
+      "namespace": "staging",
+      "server": "https://sealed.example.invalid:6443",
+      "sshConnectionId": "",
+      "pin": "Auto",
+      "groupIds": "[]",
+      "configuration": "{\"server\":\"https://sealed.example.invalid:6443\",\"insecure\":false,\"authentication\":\"certificate\",\"passphraseProtection\":{\"version\":2,\"wrappedKey\":{\"formatVersion\":2,\"schemaVersion\":1,\"backupId\":\"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\",\"deviceId\":\"boostssh.kubernetes.credentials.v1\",\"createdAt\":\"2023-11-14T22:13:22Z\",\"kdf\":{\"name\":\"argon2id\",\"salt\":\"8oFY1KR2ukpxsz6JdNM5qg==\",\"memoryKiB\":65536,\"iterations\":3,\"parallelism\":1},\"cipher\":{\"name\":\"AES-256-GCM\",\"nonce\":\"SJyKI5yRLvNpy1P2\",\"ciphertext\":\"1ZJvPS4x1pQ0QOHmSoH+QpevgqKzTDubVI+HTvCg2/T/QsYQdcZa0gQs+tFEALOT\"}},\"secrets\":\"pp1:+AP18hj+e/oQ+UV7zJCNq13bpgs8J8MKePJhoaBIh8DiVeORgAD2QoDj/id4WMnUDS19ZhFW9PxgmXSPZMY8OXSiXnSZZGOP5eins3akRzb3AUSrcPnDszoFoQ/SF3hAD3hv53+ywxLXoplg8hDAb9Mem/XRRr58IFOBCFLWQhIFwY0tMtqGAjtpcE+4pJynG1q6kgzCZyf62xzTfxaQSAfw519gKrnzzm6B7lNYrjD9AZHSMXTkAHl75LL7+8eV8XSaDy0xiM4/BS+BNDTBUcCOa0qu7DOCXuCIr5pvCOHVuYtuQ9s0KUIOo5s3wvTNhaEalEMhtaX6ITrpVb5irf7Umw2vwHea4iLtNVQZEeMpZe1ZU7B+UiQPpEp1psSK/QU/OkoZVKVYJ+fkIvfN/oouck9X1msf2rMcJbcecT9esaBmN3yLpRe4O1Y/nQBSwNlmrIVqLksm4YtR+2JGUSoox3BXWiVwisOVh6uq0FrYzBU/rcgGNcn6nMOt7ZhMWBud4jxtXr6DPKawscagGkDYzfE2Z65CrXKkgSWfdN1f7ANGj4aupLW7G1Qlex+PbWlFF8/iVkmL41k4gJDBaOMBx0havTY+do8ri45QLMnqlCHgzDhwT2/DwuIe/HadWcasC7RK4YL+dACDZ0V5Y2LpGwYGOrQPNas1Di12NlXWS5PMwznJ5KVw4Y2NMveYYXWj69UXADnmQfF6LNEhRI2Ri1HLgbDnNAdHwgwlQVQ3E+XCUHcZXQcdRLaw8JhbVfD3ktKAm++gO/TNwKbOFVruH8l3cjatY1N9yFO1SulxpC+B9xkGjmD38oStvcdFeSnaJ+CIPdfXLZXIN9QjYzUaFDrzN3kEftnJcMhV/mMPAPlsC4bl4uv0tCVMFadem4i3j3YUIvclTEbu6Usoa46Ya8rircRgIkmHxOtlXzGpui8Df7nIvbCn0OqOOIKdjj5ehHgOCZrAGzQ1bts767NityqlQ7XOzb8mKV1QAyP2NkJXn/2QPWpk3t/twFh490wDZtRoj7naB3NX1UYEIRcmlHssdxksv3GvUSs4CRdv5wjtIJAYxBmEIKA9jWa7KKXUeCDslz3fKK6/2vYFDpyixMWx11XlkryXHHOmDjx2QiAzKcfyDndOCkpbj5MB+q/X9Evv6wufjwECaipqpEBXMfMVBx6yw4Vl/jjbssscO4WvmT6peU+UpLyU6VrOjV8gZ8IguuDbQmiYSpAI2f+xVRIY6kzomzgnOgexPVTJRda1KZJMSpG+rFR0ZpHtVF2YE7VoiO4CwNx82+BZfeKyZ8HSqCnUXU1YV5uYeMUHDXuGtdJoXoMwMHf8AcSgd4tEhuIgFzFNTUl9U1v46NL4ZSpXOK5zbG08La2UqkzVYZFoeqxsMr5vt/y/NsJvpHx4yQymWfUmZe4cGX2pscuYNmb2EtqiQEP+PGs5cjDco+DUJPxMzgI9BsezPoBJrdibHHARMFahXuQbj2kXj6BO5EeIar+6xaV3Lf4AIr+S0+Tp4ZaBSxKMLMU5XIsb1qmylKtFraYRGS0PipZ92pMKKi2tukfV+4H+mjbCb6U8pHQxRF67+OX4CqtmEIlmnRldVZLSbfc56dFLZqfBmJ8gSbeAm9Xkk22Gx107d3hRuLg7NM0d6SCq//ahO6HDt/Q+olhxSpG4HZq+VlATnljE78ti0D3tteoHl18Tbq9jpsEEkg==\"}}"
+    }
+  },
+  "passphrase": "fixture-π",
+  "secrets": {
+    "certificate": "-----BEGIN CERTIFICATE-----\nMIIBejCCASGgAwIBAgIUcYBui2R8MG/oEMKBV8Kl/ZbTrD0wCgYIKoZIzj0EAwIw\nKTEnMCUGA1UEAwwecHVibGljLWZpeHR1cmUuZXhhbXBsZS5pbnZhbGlkMCAXDTIw\nMDEwMTAwMDAwMFoYDzIwOTAwMTAxMDAwMDAwWjApMScwJQYDVQQDDB5wdWJsaWMt\nZml4dHVyZS5leGFtcGxlLmludmFsaWQwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNC\nAAStVJZTUdwRkeOV9vEOh2EEyWkUQthEzU2id+VRalTJdWpWucRcNmm5uBavZXpH\n1sDJGkKx84mH0mLicpabwq3soyUwIzAMBgNVHRMBAf8EAjAAMBMGA1UdJQQMMAoG\nCCsGAQUFBwMCMAoGCCqGSM49BAMCA0cAMEQCIGq5MAnTDLeJs4UeSBAqMNX8Fq6q\nNN3lpNd8fz/YZJAIAiBzPzUXRL08zJiWmIYaKkOItLSfLz87bkxg8xCLlgkxCw==\n-----END CERTIFICATE-----\n",
+    "key": "-----BEGIN ENCRYPTED PRIVATE KEY-----\nMIH0MF8GCSqGSIb3DQEFDTBSMDEGCSqGSIb3DQEFDDAkBBAxMC06NoOHfAYsXZsB\nsqWxAgIIADAMBggqhkiG9w0CCQUAMB0GCWCGSAFlAwQBKgQQ/VmkZ8l9adsja65N\nglieOASBkODujfGbzBTRItE6oIX0wFSZqPXrWxYFTIcsbVuFozSp+qjlOcz7i4L1\nn37xUD845Urn5MNdbv08a3D01pAwoeo2RpYV9fn/Sr96TQ+SAthEhmVNI/SAgOan\nvh5/n/TPUd7GfbZZLVAsF6smhgSLM0vbujGGyiLkzUIlikeDKGiXbD+7uqCLbW92\nR7mVaYSMDA==\n-----END ENCRYPTED PRIVATE KEY-----\n",
+    "keyPassphrase": "fixture-only-pem",
+    "contexts": [
+      {
+        "name": "fallback",
+        "namespace": "default",
+        "configuration": {
+          "server": "https://fallback.example.invalid",
+          "insecure": false,
+          "authentication": "token",
+          "token": "fixture-only-fallback"
+        }
+      }
+    ]
+  }
+}

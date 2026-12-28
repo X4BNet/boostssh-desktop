@@ -76,7 +76,7 @@ internal sealed partial class Launcher : Window
     public Launcher(App app, IKubeProfiles? clusters = null)
     {
         this.app = app;
-        clusterStore = clusters ?? (Account.Broker is { } broker ? new BrokerKubernetes(broker, Account.RefreshBroker) : null);
+        clusterStore = clusters ?? (Account.Broker is { } broker ? new BrokerKubernetes(broker, Account.KubernetesChanged) : null);
         FlowDirection = Ui.Direction;
         host.FlowDirection = FlowDirection.LeftToRight;
         useCounts = app.Store.Get<Dictionary<string, int>>("localOpenCounts") ?? [];
@@ -297,7 +297,12 @@ internal sealed partial class Launcher : Window
 
     private void ReloadAddressBook()
     {
-        try { clusterProfiles = clusterStore?.List() ?? []; clusterLoadFailed = false; }
+        try
+        {
+            // Team profiles are reopened through Shared collections to recheck access.
+            clusterProfiles = clusterStore?.List().Where(p => p.CollectionId == null).ToArray() ?? [];
+            clusterLoadFailed = false;
+        }
         catch (Exception) { clusterLoadFailed = true; }
         Refresh();
     }
@@ -326,8 +331,8 @@ internal sealed partial class Launcher : Window
             .Distinct().DefaultIfEmpty("ungrouped").Select(key =>
             {
                 var cluster = new KubeRow(p, key);
-                string address = "Kubernetes · " + p.Context + " · " + p.Selected.Server;
-                // A display adapter only; cluster credentials and configuration never enter the vault.
+                string address = "Kubernetes · " + (p.Context.Length > 0 ? p.Context + " · " : "") + p.Selected.Server
+                    + (p.Protected ? " · Passphrase protected" : "");
                 var display = new SyncedConnection(cluster.Key, p.Name, p.Selected.Server, Protocol: "kubernetes");
                 return new SavedRow(display, key, address,
                     p.Name + " " + address + " " + groups.GetValueOrDefault(key, Strings.Get("Ungrouped")), cluster);
@@ -345,11 +350,11 @@ internal sealed partial class Launcher : Window
                 if (folded) continue;
             }
             foreach (var row in group.OrderByDescending(row =>
-                    sort.SelectedIndex == 1 ? useCounts.GetValueOrDefault(row.Profile.Id) : 0)
+                    sort.SelectedIndex == 1 ? useCounts.GetValueOrDefault(row.Cluster?.Profile.Id.ToString() ?? row.Profile.Id) : 0)
                 .ThenBy(row => row.Profile.DisplayName(), StringComparer.CurrentCultureIgnoreCase))
             {
                 var p = row.Profile;
-                var item = ConnectionRow(p, p.DisplayName(), row.Address, blocked.Contains(p.Id),
+                var item = ConnectionRow(p, p.DisplayName(), row.Address, row.Cluster?.Profile.Conflict ?? blocked.Contains(p.Id),
                     group: grouped ? title : null, cluster: row.Cluster);
                 list.Items.Add(item);
                 if (id == p.Id) list.SelectedItem = item;
@@ -410,7 +415,7 @@ internal sealed partial class Launcher : Window
     {
         if (SelectedCluster is { } cluster && rowButtons.TryGetValue(cluster.Key, out var open) && open.IsEnabled)
         {
-            await OpenKubernetes(cluster.Profile.Id);
+            await OpenKubernetes(cluster.Profile.Id, connect: true);
             return;
         }
         // Keyboard and double-click activation obey the same state as Connect.
@@ -424,7 +429,8 @@ internal sealed partial class Launcher : Window
         else Edit(Selected);
     }
 
-    private async Task OpenKubernetes(Guid? selected = null, Window? owner = null)
+    private async Task OpenKubernetes(Guid? selected = null, Window? owner = null, bool connect = false,
+        bool duplicate = false, string? collectionId = null)
     {
         try
         {
@@ -432,8 +438,11 @@ internal sealed partial class Launcher : Window
             if (await KubernetesWindow.OpenAsync(owner ?? this, store,
                 id => ConnectionIconPicker.Preview(ConnectionIcon.Read(Account.State, id.ToString(), true), true),
                 (owner, id, title, server) => EditIcon(owner, id.ToString(), title, server, true), selected,
-                id => SessionWindow.ClusterIcon(app, id), app.CreateKubeHost(targetGroup)))
+                id => SessionWindow.ClusterIcon(app, id), app.CreateKubeHost(targetGroup), connect, duplicate, collectionId))
+            {
+                if (connect && selected.HasValue && collectionId == null) CountOpen(selected.Value.ToString());
                 TargetGroup = null;
+            }
         }
         catch (Exception e) { await Warn(this, e.Message); }
         finally { ReloadAddressBook(); }
@@ -492,12 +501,7 @@ internal sealed partial class Launcher : Window
             UpdateTarget();
             // Count explicit saved opens. Quick connect, recovery, and reattaching
             // do not add history. Only the encrypted local profile stores counts.
-            if (!quick)
-            {
-                useCounts[p.Id] = useCounts.GetValueOrDefault(p.Id) + 1;
-                app.Store.Set("localOpenCounts", useCounts);
-                if (sort.SelectedIndex == 1) Refresh();
-            }
+            if (!quick) CountOpen(p.Id);
             return id;
         }
         catch (Exception e) when (!ct.IsCancellationRequested)
@@ -505,6 +509,13 @@ internal sealed partial class Launcher : Window
             if (IsVisible) await Choose(this, "BoostSSH", e.Message, ct, "OK");
             return null;
         }
+    }
+
+    private void CountOpen(string id)
+    {
+        useCounts[id] = useCounts.GetValueOrDefault(id) + 1;
+        app.Store.Set("localOpenCounts", useCounts);
+        if (sort.SelectedIndex == 1) Refresh();
     }
 
     private async void SaveQuick()

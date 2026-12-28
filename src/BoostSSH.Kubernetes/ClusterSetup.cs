@@ -103,7 +103,7 @@ internal sealed record ClusterSetup(ClusterContext Context, Guid? Replace = null
                     ?? certificate.GetECDsaPrivateKey();
                 if (key == null) throw new InvalidDataException("Choose an RSA or ECDSA client key.");
                 byte[] unencrypted = Encoding.UTF8.GetBytes(key.ExportPkcs8PrivateKeyPem());
-                try { selected = selected with { Key = Convert.ToBase64String(unencrypted) }; }
+                try { selected = selected with { Key = Convert.ToBase64String(unencrypted), EncryptedKey = false }; }
                 finally { CryptographicOperations.ZeroMemory(unencrypted); }
             }
             catch (Exception e) when (e is CryptographicException or ArgumentException)

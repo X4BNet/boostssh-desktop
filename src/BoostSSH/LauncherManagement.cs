@@ -96,7 +96,7 @@ internal sealed partial class Launcher
                     var display = new SyncedConnection(cluster.Key, p.Name, p.Selected.Server, Protocol: "kubernetes");
                     string title = groups.GetValueOrDefault(groupId, "Ungrouped") + " / " + p.Name;
                     var row = ConnectionRow(display, title, "Kubernetes · " + p.Selected.Server,
-                        false, profiles, cluster: cluster);
+                        p.Conflict, profiles, cluster: cluster);
                     profiles.Items.Add(row);
                     if (cluster.Key == selected) profiles.SelectedItem = row;
                 }

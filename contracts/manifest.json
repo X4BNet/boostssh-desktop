@@ -1,20 +1,22 @@
 {
   "files": {
     "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
-    "check.py": "40a7ffb1a991d85f31486cdce9b7c6a6116e1cd54cd9d5671f0d9a22355cbdba",
+    "check.py": "e4bbb10b8ed78570635971af941c18117c5166f10dcf2e90e9f4644c682795a9",
     "formats/backup/AndroidLocal.json": "e6eb31c376461eaca33bcfe6b192fdfaf207aa3eca07f73be510a56a4bc3eaf2",
-    "formats/backup/README.md": "1260121c8f76d4e344a3cf56b0b364d60f3dcb0cf7c28df939c881468445e751",
+    "formats/backup/README.md": "886360724d3ca45c26a630bfaed7824a0eaf27e421f53f2949d02ff5641a0513",
     "formats/backup/WindowsLocal.json": "75c964649b90f6c9d0222a1c270c5ad0c1ea5e64e196d9303f74368bc3fc60c8",
     "formats/groups/ConnectionGroups.json": "84558401fce697f64ff09e83ba110d6e91d830a23227e01e5706cfdaeb71256a",
-    "formats/groups/README.md": "fde4c86159b80ee04bce8da45ce244d129d439ad681326ad5651a462c394663a",
+    "formats/groups/README.md": "be49a32afbb34646ab60bfb45f1cfbd2a8890221208939c9e8127516c2386bd6",
     "formats/icons/ConnectionIcons.json": "7df4abb4c2897177ec0e00deaa9e461905514992a5f6c738ca81f58f41e934aa",
     "formats/icons/README.md": "29f25348e08cf58ac11c242f452511b9f9eeb5e56a130ece9dd356af2d6a73ff",
-    "formats/kubernetes/README.md": "0b766b78ec73d06f8340806dedcf61a3a22a623b470984030f484a24e358cdba",
+    "formats/kubernetes/KubernetesProfiles.json": "b275389c2483d2109d5fd57e0afe99ed32a9a51b212447cf166d2cb8de29369c",
+    "formats/kubernetes/ProtectedProfile.json": "e9970bcad6d73b07a729d3040c67bdbe2ca21491647fd5c73858c73a2f58011f",
+    "formats/kubernetes/README.md": "303ac1916117fd7bd6a78fbcbc148369d2c23b4ead9f6527fb55f7ee7718701b",
     "formats/kubernetes/releases.json": "318303fcfef2f85fd741f1b00f1fc005fee699557179bb9702557ad26c87064e",
     "formats/transcripts/Android.json": "dfc59b255a7c7697308aa7dbce1566c165044d77402dba68c141017c1566c3aa",
     "formats/transcripts/README.md": "bad344e90a35fa56be7c3b85bca60d2d9303deb5693e37b697e2947e7713ff57",
     "formats/vault/Android.json": "2e875b1ccb605376aa74a604af5b751790c502411fa839a8c475c4ee1e23f855",
-    "formats/vault/README.md": "223d1a31389585e131ce48b0f22be9c664330d7b7b3c204e5813b1f41c94aed7",
+    "formats/vault/README.md": "957c97e6b45751f006e8174b804f54ce394b4f9ab364109ff04afa468df63818",
     "formats/vault/Windows.json": "d2f96c64a6e2ed8ed64d08f457cd0e59325487192c185466f7699b644e08827e"
   },
   "version": 1

@@ -68,7 +68,7 @@ internal sealed partial class App : Application
         await Unlock();
         if (quitting) return;
         Account.RefreshBroker();
-        var clusterStore = new BrokerKubernetes(control, Account.RefreshBroker);
+        var clusterStore = new BrokerKubernetes(control, Account.KubernetesChanged);
         foreach (var saved in control.Call<BoostSSH.Kubernetes.LiveWorkspace[]>("kube.resume"))
         {
             var workspace = new BoostSSH.Kubernetes.KubeWorkspaceWindow(

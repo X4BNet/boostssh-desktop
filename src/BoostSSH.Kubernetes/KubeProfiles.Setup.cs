@@ -21,6 +21,18 @@ internal sealed partial class KubeProfiles
             if (setup.Length > KubeConfig.MaxBytes) throw new InvalidDataException("The profile exceeds 2 MiB.");
             var request = JsonSerializer.Deserialize<ClusterSetup>(setup) ?? throw new InvalidDataException("Review the profile.");
             var selected = request.Validate();
+            string? transientKey = null;
+            if (selected.Key != null && request.Context.Key != null &&
+                selected.Key != request.Context.Key && Convert.FromBase64String(request.Context.Key).AsSpan()
+                    .IndexOf("-----BEGIN ENCRYPTED PRIVATE KEY-----"u8) >= 0)
+            {
+                if (string.IsNullOrEmpty(request.Passphrase)) transientKey = selected.Key;
+                selected = selected with
+                {
+                    Key = request.Context.Key, EncryptedKey = true,
+                    KeyPassphrase = string.IsNullOrEmpty(request.Passphrase) ? null : request.KeyPassword
+                };
+            }
             var config = new KubeConfig([selected], selected.Name);
             var all = store.Load();
             var previous = all.SingleOrDefault(p => p.Id == request.Replace);
@@ -44,15 +56,17 @@ internal sealed partial class KubeProfiles
                     var key = RandomNumberGenerator.GetBytes(32);
                     try
                     {
-                        var wrapped = ProtectedCluster.Wrap(key, request.Passphrase, next.Id);
+                        var wrapped = ProtectedCluster.Wrap(key, request.Passphrase, next.Id, editVault != null);
                         next = ProtectedCluster.Seal(next, key, wrapped);
-                        store.Save(all.Where(p => p.Id != next.Id).Append(next));
+                        Persist(all.Where(p => p.Id != next.Id).Append(next).ToArray(), next.Id);
                         Remember(next.Id, key);
                         return View(next with { Config = config });
                     }
                     finally { CryptographicOperations.ZeroMemory(key); }
                 }
-                store.Save(all.Where(p => p.Id != next.Id).Append(next));
+                Persist(all.Where(p => p.Id != next.Id).Append(next).ToArray(), next.Id);
+                if (transientKey == null) ForgetPrivateKey(next.Id);
+                else RememberPrivateKey(next, transientKey);
                 return View(next with { Config = config });
             }
         }
@@ -72,6 +86,18 @@ internal sealed partial class KubeProfiles
     {
         token.ThrowIfCancellationRequested();
         var open = OpenCredentials(profile, sessionKey);
+        if (open.Selected.EncryptedKey)
+        {
+            lock (unlockGate)
+            {
+                var clear = open.Selected.KeyPassphrase is { } password ?
+                    new ClusterSetup(open.Selected with { Name = "selected" }, KeyPassword: password).Validate().Key :
+                    privateKeys.TryGetValue(open.Id, out var key) && key.Context == open.Context ?
+                        Convert.ToBase64String(key.Key) : throw new InvalidDataException("Unlock the private key before connecting.");
+                var selected = open.Selected with { Key = clear, EncryptedKey = false, KeyPassphrase = null };
+                return open with { Config = new([selected], selected.Name), Protection = null };
+            }
+        }
         if (open.Selected.Oidc == null) return open with { Protection = null };
         await oidcGate.WaitAsync(token).ConfigureAwait(false);
         try
@@ -100,8 +126,10 @@ internal sealed partial class KubeProfiles
                 {
                     var current = Current();
                     if (current.Selected != latest) throw new InvalidDataException("The sign-in details changed. Reopen the connection.");
-                    var updated = current with { Config = new KubeConfig([fresh], fresh.Name) };
-                    if (current.Protection is { } seal) updated = ProtectedCluster.Seal(updated, sessionKey ?? Key(profile.Id), seal.WrappedKey);
+                    var contexts = current.Config.Contexts.Select(c => c.Name == fresh.Name ? fresh : c).ToArray();
+                    var updated = current with { Config = current.Config with { Contexts = contexts } };
+                    if (current.Protection is { } seal)
+                        updated = ProtectedCluster.Seal(updated, sessionKey ?? Key(profile.Id), seal.WrappedKey, seal.Portable);
                     store.Save(store.Load().Select(p => p.Id == updated.Id ? updated : p));
                 }
                 latest = fresh;

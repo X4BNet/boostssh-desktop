@@ -18,10 +18,14 @@ public sealed class SharedGroupLauncherTests
         internal KubeEdit? Saved;
         public KubeGroupView[] Groups() => groups;
         public KubeProfileView[] List() => profiles;
+        private KubeProfileView? draft;
+        public KubeProfileView Duplicate(Guid id, Guid generation) =>
+            draft = profiles.Single(p => p.Id == id && p.Generation == generation) with { Id = Guid.NewGuid() };
         public KubeProfileView Import(byte[] data) => throw new InvalidOperationException("No import expected.");
         public KubeProfileView[] Save(KubeEdit edit)
         {
             Saved = edit;
+            if (draft?.Id == edit.Id) profiles = [..profiles, draft with { Name = edit.Name }];
             profiles = profiles.Select(p => p.Id == edit.Id ? p with { GroupIds = edit.GroupIds } : p).ToArray();
             return profiles;
         }
@@ -92,7 +96,7 @@ public sealed class SharedGroupLauncherTests
     }
 
     [AvaloniaFact]
-    public void ContractGroupsCombineSearchCountsFoldingAndLocalClusterEditing()
+    public void ContractGroupsCombineSearchCountsFoldingAndClusterEditing()
     {
         using var fixture = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "ConnectionGroups.json")));
         using var desktop = new WindowTests.Desktop();
@@ -126,7 +130,8 @@ public sealed class SharedGroupLauncherTests
             Assert.Equal(2, Rows());
             Click(launcher, "Group-" + groups[0].Id);
             string key = "kube:" + profiles[0].Id + ":" + groups[0].Id;
-            Click(launcher, "Connect-" + key);
+            list.SelectedItem = Find<ListBoxItem>(launcher, "Profile-" + key);
+            LauncherMenuTests.Choose(launcher, "More", "RowEdit");
             var editor = Assert.IsType<KubernetesWindow>(Assert.Single(launcher.OwnedWindows));
             Assert.Equal(profiles[0].Name, Find<TextBox>(editor, "Kube.Name").Text);
             Find<Expander>(editor, "Kube.Groups").IsExpanded = true; Pump();
@@ -135,6 +140,47 @@ public sealed class SharedGroupLauncherTests
             Assert.Equal([groups[1].Id], store.Saved!.GroupIds);
             editor.Close(); Pump();
             Assert.Contains("(1)", AutomationProperties.GetName(Find<Button>(launcher, "Group-" + groups[0].Id)));
+        }
+        finally { foreach (var child in launcher.OwnedWindows.ToArray()) child.Close(); launcher.Close(); Pump(); }
+    }
+
+    [AvaloniaFact]
+    public void DuplicateIsAnUnsavedDraftAndTeamAndConflictedProfilesAreIsolated()
+    {
+        using var desktop = new WindowTests.Desktop();
+        var original = new KubeProfileView(Guid.NewGuid(), "Atlas", [new("east", "dev", "https://example.invalid")],
+            "east", "dev", Release.Auto) { Generation = Guid.NewGuid() };
+        var conflict = original with { Id = Guid.NewGuid(), Conflict = true };
+        var team = original with { Id = Guid.NewGuid(), CanEdit = false, CollectionId = Guid.NewGuid().ToString() };
+        var store = new Clusters([original, conflict, team], []);
+        var launcher = new Launcher(desktop.App, store);
+        launcher.Show();
+        Pump();
+        try
+        {
+            var list = Find<ListBox>(launcher, "Connections");
+            Assert.Equal(2, list.ItemCount);
+            Assert.False(Find<Button>(launcher, $"Connect-kube:{conflict.Id}:ungrouped").IsEnabled);
+            list.SelectedItem = Find<ListBoxItem>(launcher, $"Profile-kube:{original.Id}:ungrouped");
+            LauncherMenuTests.Choose(launcher, "More", "DuplicateProfile");
+            var editor = Assert.Single(launcher.OwnedWindows);
+            Assert.Equal("Atlas (copy)", Find<TextBox>(editor, "Kube.Name").Text);
+            Assert.Null(store.Saved);
+            Click(editor, "Kube.Save");
+            Assert.NotEqual(original.Id, store.Saved!.Id);
+            Assert.Equal("Atlas (copy)", store.Saved.Name);
+            editor.Close(); Pump();
+            Assert.Equal(3, list.ItemCount);
+            Assert.Throws<InvalidOperationException>(() => new KubernetesWindow(store, selected: team.Id));
+            foreach (var profile in new[] { team, conflict })
+            {
+                var readOnly = new KubernetesWindow(store, selected: profile.Id, collectionId: profile.CollectionId);
+                readOnly.Show(); Pump();
+                Assert.False(Find<Button>(readOnly, "Kube.Save").IsEnabled);
+                Assert.False(Find<Button>(readOnly, "Kube.Remove").IsEnabled);
+                Assert.Equal(!profile.Conflict, Find<Button>(readOnly, "Kube.Workspace").IsEnabled);
+                readOnly.Close(); Pump();
+            }
         }
         finally { foreach (var child in launcher.OwnedWindows.ToArray()) child.Close(); launcher.Close(); Pump(); }
     }

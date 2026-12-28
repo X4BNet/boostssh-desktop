@@ -56,8 +56,15 @@ public sealed partial class KubernetesWindow
 
     private async Task<bool> EnsureUnlocked()
     {
-        if (current is not { Locked: true } locked) return true;
-        var password = SecretField("UnlockPassphrase", "Profile passphrase");
+        while (current is { Locked: true } locked)
+            if (!await PromptUnlock(locked)) return false;
+        return true;
+    }
+
+    private async Task<bool> PromptUnlock(KubeProfileView locked)
+    {
+        string caption = locked.NeedsKeyPassphrase ? "Private key passphrase" : "Profile passphrase";
+        var password = SecretField("UnlockPassphrase", caption);
         var accept = Button("Unlock", "Unlock");
         var dismiss = Button("CancelUnlock", "Cancel");
         accept.Classes.Add("accent");
@@ -67,7 +74,7 @@ public sealed partial class KubernetesWindow
         var fields = new StackPanel
         {
             Margin = new Thickness(20), Spacing = 8,
-            Children = { Heading(locked.Name), Labeled(Label("Profile passphrase"), password), error, Row("Auto,Auto", accept, dismiss) }
+            Children = { Heading(locked.Name), Labeled(Label(caption), password), error, Row("Auto,Auto", accept, dismiss) }
         };
         var dialog = SetupDialog("Unlock Kubernetes profile", fields, 400);
         dismiss.Click += (_, _) => dialog.Close(false);
@@ -81,6 +88,11 @@ public sealed partial class KubernetesWindow
             try
             {
                 current = await Task.Run(() => store.Unlock(locked.Id, bytes));
+                string? enteredNamespace = ns.Text;
+                contexts.ItemsSource = current.Contexts;
+                contexts.SelectedItem = current.Selected;
+                ns.Text = enteredNamespace;
+                if (locked.PendingMigration) scope.Text = "Passphrase protected";
                 server.Text = ServerLabel(current.Selected);
                 fields.IsEnabled = true;
                 dialog.Close(true);
@@ -102,6 +114,7 @@ public sealed partial class KubernetesWindow
     private Control SetupButton()
     {
         var setup = Button("Setup", "Set up…");
+        setup.IsVisible = collection == null;
         ToolTip.SetTip(setup, "Enter a cluster, paste a kubeconfig or choose contexts to import");
         setup.Click += async (_, _) =>
         {
@@ -109,11 +122,11 @@ public sealed partial class KubernetesWindow
             try
             {
                 if (await ShowSetupAsync() is not { } added) return;
-                var saved = store.List();
+                var saved = InScope(store.List());
                 profiles.ItemsSource = saved;
                 profiles.SelectedItem = saved.Single(p => p.Id == added.Id);
                 SetCurrent(added);
-                ShowStatus(added.Selected.AuthStatus ?? "Saved on this device.");
+                ShowStatus(added.Selected.AuthStatus ?? "Saved in your address book.");
             }
             catch (Exception) { ShowStatus("Unable to open this Kubernetes profile. Reopen the window and try again.", true); }
         };
@@ -136,7 +149,7 @@ public sealed partial class KubernetesWindow
                 {
                     Margin = new Thickness(16), Spacing = 8, Children =
                     {
-                        Heading(saved.Name), Label("Changing protection closes active workspaces for this profile. Credentials stay encrypted for your device."),
+                        Heading(saved.Name), Label("Changing protection closes active workspaces. Keep your passphrase separate from the encrypted address book."),
                         Labeled(Label("New profile passphrase"), first), Labeled(Label("Repeat passphrase"), repeat),
                         message, new WrapPanel { Children = { apply, removePassphrase, back } }
                     }
@@ -159,7 +172,7 @@ public sealed partial class KubernetesWindow
                     $"Remove the extra passphrase from {saved.Name}?", "Anyone with access to your unlocked account can use this profile.",
                     "Remove passphrase", "danger", default)) return;
                 var updated = await Task.Run(() => store.Protect(saved.Id, saved.Generation, password));
-                var items = store.List();
+                var items = InScope(store.List());
                 profiles.ItemsSource = items;
                 profiles.SelectedItem = items.Single(p => p.Id == updated.Id);
                 SetCurrent(updated);
@@ -222,6 +235,7 @@ public sealed partial class KubernetesWindow
             Spacing = 8, Children =
             {
                 inputs, editorPane, Heading("Optional extra protection"),
+                Label("Use a separate passphrase to unlock this profile in BoostSSH."),
                 Labeled(Label("Profile passphrase"), protect), Labeled(Label("Repeat passphrase"), repeat)
             }
         };

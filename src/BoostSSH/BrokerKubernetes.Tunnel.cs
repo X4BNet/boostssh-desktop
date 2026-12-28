@@ -58,9 +58,10 @@ internal sealed partial class CredentialBroker
             lock (owner.gate)
             {
                 owner.RequireUnlocked();
-                var target = owner.Account.State.Connections.SingleOrDefault(c => c.Id == profile.SshConnectionId && c.Protocol == "ssh")
+                var target = owner.ForwardConnections(profile.CollectionId)?.SingleOrDefault(c =>
+                    c.Id == profile.SshConnectionId && c.Protocol == "ssh")
                     ?? throw new InvalidDataException("The saved SSH route was removed. Select an access route.");
-                login = new BrokerLogin(owner, new(Guid.NewGuid(), target, owner.revision));
+                login = new BrokerLogin(owner, new(Guid.NewGuid(), target, owner.revision, Collection: profile.CollectionId));
                 spec = login.Prepare();
                 if (string.IsNullOrWhiteSpace(spec.User) ||
                     spec.JumpHosts?.Any(h => string.IsNullOrWhiteSpace(h.User)) == true)

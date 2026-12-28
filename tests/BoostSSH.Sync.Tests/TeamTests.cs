@@ -9,6 +9,62 @@ public class TeamTests
     private static string Id() => Guid.NewGuid().ToString();
     private static string Code() => DriveSyncClient.NewRecoveryCode();
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PublishingClusterRekeysRoutesAndRedactsEveryContextUnlessReviewed(bool include)
+    {
+        using var drive = new TestDrive();
+        var client = drive.Client;
+        var state = await client.CreateCollectionAsync(await client.CreateAsync(Code()), "root", "Platform", Code());
+        var team = Assert.Single(state.Collections);
+        var group = new SyncedGroup(Id(), "Operations");
+        var login = new SyncedIdentity(Id(), "Test", "alice", "fixture-only-ssh");
+        var jump = new SyncedConnection(Id(), "Bastion", "jump.test", IdentityId: login.Id);
+        state.Upsert(group);
+        state.Upsert(login);
+        state.Upsert(jump);
+        string id = Id();
+        const string server = "https://example.invalid";
+        var primary = new KubernetesConfiguration(server, "certificate", Certificate: "fixture-only-certificate",
+            Key: "fixture-only-key");
+        var fallback = new KubernetesConfiguration.Context("fallback", "staging",
+            new(server, "token", Token: "fixture-only-token"));
+        var fields = new Dictionary<string, string?>
+        {
+            ["server"] = server, ["configuration"] = System.Text.Json.JsonSerializer.Serialize(primary, Wire.Options),
+            ["name"] = "East", ["namespace"] = "default", ["context"] = "main", ["pin"] = "Auto",
+            ["sshConnectionId"] = jump.Id, ["groupIds"] = System.Text.Json.JsonSerializer.Serialize(new[] { group.Id }),
+            ["contexts"] = System.Text.Json.JsonSerializer.Serialize(new[] { fallback }, Wire.Options)
+        };
+        state.PutKubernetes(id, fields);
+        var review = state.PreviewPublication(id, include);
+        Assert.Contains(review.Items, text => text.Contains("Kubernetes · East"));
+        Assert.DoesNotContain(review.Items, text => text.Contains("fixture-only"));
+        var published = await client.PublishConnectionAsync(state, team.Id, review);
+        var shared = Assert.Single(published.KubernetesProfiles);
+        var (selected, others, groups) = KubernetesConfiguration.Read(shared.Row);
+        Assert.NotEqual(id, shared.Row.Id);
+        Assert.NotEqual(group.Id, Assert.Single(groups));
+        Assert.Equal(Assert.Single(published.Connections).Id, shared.Row.Get("sshConnectionId"));
+        Assert.NotEqual(jump.Id, shared.Row.Get("sshConnectionId"));
+        Assert.Equal(include, published.Identities.Count > 0);
+        Assert.Equal(include ? primary : new(server, "token"), selected.Configuration);
+        Assert.Equal(include ? fallback.Configuration : new(server, "token"), Assert.Single(others).Configuration);
+        Assert.Equal(include, shared.Row.Get("contexts")!.Contains("fixture-only"));
+        Assert.Equal(shared.Row.Id, Assert.Single((await client.OpenCollectionAsync(state, team.Id)).KubernetesProfiles).Row.Id);
+        Assert.Equal(id, Assert.Single(state.KubernetesProfiles()).Row.Id);
+        fields["sshConnectionId"] = "";
+        fields["groupIds"] = "[]";
+        fields.Remove("contexts");
+        state.PutKubernetes(id, fields);
+        var standalone = state.PreviewPublication(id);
+        Assert.Single(standalone.Items);
+        Assert.Throws<InvalidOperationException>(() => state.PublishTo(state, review, false));
+        var direct = await client.PublishConnectionAsync(state, team.Id, standalone);
+        Assert.Contains(direct.KubernetesProfiles, p => p.Row.Get("sshConnectionId") == "" && p.Row.Get("contexts") == null);
+    }
+
     [Fact]
     public async Task TeamCreationJoinAndDepartureAreScopedAndRecoverableOnAnotherDevice()
     {

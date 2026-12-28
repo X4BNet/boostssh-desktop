@@ -1,10 +1,12 @@
 """Verify a release or a pinned client copy using only the Python standard library."""
 import argparse
+import base64
 import hashlib
 import json
 from pathlib import Path
 import re
 import sys
+from urllib.parse import urlsplit
 import uuid
 
 ROOT = Path(__file__).resolve().parent
@@ -53,14 +55,15 @@ def group_name_key(value):
         str.maketrans('ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'))
 
 
+def identifier(value):
+    require(str(uuid.UUID(value)) == value, "Expected a canonical bare UUID")
+    return value
+
+
 def validate_groups(data):
     require(data['version'] == 1 and data['groupRecord'] == 'ConnectionGroup'
             and data['sshMembershipRecord'] == 'ConnectionGroupMembership'
             and data['clusterGroupsField'] == 'groupIds', 'Invalid shared group contract')
-
-    def identifier(value):
-        require(str(uuid.UUID(value)) == value, 'Groups require canonical bare UUIDs')
-        return value
 
     groups = {identifier(row['id']): row['name'] for row in data['groups']}
     require(len(groups) == len(data['groups']) and all(group_name_key(n) for n in groups.values()),
@@ -101,9 +104,113 @@ def validate_groups(data):
     require(aliases == migration['expectedAliases'], 'Incorrect legacy group migration')
 
 
+def fixture_endpoint(value):
+    url = urlsplit(value)
+    require(url.scheme == "https" and url.hostname and url.hostname.endswith(".example.invalid")
+            and url.username is None and not url.query and not url.fragment, "Expected a synthetic HTTPS endpoint")
+
+
+def validate_configuration(config):
+    # Only the disposable token and OIDC examples below belong in this public fixture.
+    fixture_endpoint(config["server"])
+    require(config["insecure"] is False, "The fixture requires verified TLS")
+    common = {"server", "serverName", "insecure", "authentication"}
+    if config["authentication"] == "token":
+        require(config["token"].startswith("fixture-only-"), "Expected synthetic token")
+        allowed = common | {"token"}
+    else:
+        require(config["authentication"] == "oidc" and config["oidcClient"] == "fixture-only-public-client"
+                and "openid" in config["oidcScopes"].split(), "Invalid synthetic OIDC settings")
+        fixture_endpoint(config["oidcIssuer"])
+        allowed = common | {"oidcIssuer", "oidcClient", "oidcScopes"}
+    require(config.keys() <= allowed, "Unexpected or device-local configuration field")
+
+
+def validate_contexts(selected, contexts):
+    names = {selected}
+    require(isinstance(contexts, list), "Expected a context array")
+    for extra in contexts:
+        require(extra.keys() == {"name", "namespace", "configuration"}
+                and extra["name"] and extra["namespace"] and extra["name"] not in names,
+                "Invalid or repeated Kubernetes context")
+        names.add(extra["name"])
+        validate_configuration(extra["configuration"])
+
+
+def validate_profiles(data, groups, matrix):
+    require(data["version"] == 1 and data["recordType"] == "KubernetesProfile"
+            and data["backupField"] == "kubernetesProfiles", "Unsupported Kubernetes profile contract")
+    expected = {row["id"]: sorted(row["groupIds"]) for row in groups["connections"] if row["kind"] == "kubernetes"}
+    routes = {row["id"] for row in groups["connections"] if row["kind"] == "ssh"}
+    pins = {"Auto"} | {row["minor"] for row in matrix["engines"]}
+    fields = {"name", "context", "namespace", "server", "sshConnectionId", "pin", "groupIds", "configuration"}
+    for row in data["kubernetesProfiles"]:
+        uid = identifier(row["id"])
+        require(uid in expected and row["modified"] > 0, "Unknown or repeated Kubernetes profile")
+        values = row["values"]
+        require(fields <= values.keys() <= fields | {"contexts"} and all(isinstance(v, str) for v in values.values()),
+                "Unexpected Kubernetes record fields")
+        require(values["name"].strip() and values["namespace"] and values["pin"] in pins,
+                "Invalid Kubernetes profile settings")
+        require(values["sshConnectionId"] in routes | {""}, "Unknown SSH route")
+        require(json.loads(values["groupIds"]) == expected.pop(uid), "Incorrect Kubernetes group memberships")
+        config = json.loads(values["configuration"], object_pairs_hook=unique)
+        validate_configuration(config)
+        require(config["server"] == values["server"], "Selected server mismatch")
+        contexts = json.loads(values.get("contexts", "[]"), object_pairs_hook=unique)
+        validate_contexts(values["context"], contexts)
+    require(not expected, "Missing Kubernetes profiles")
+    routed, direct = data["kubernetesProfiles"]
+    require(routed["values"]["sshConnectionId"] and not direct["values"]["sshConnectionId"]
+            and json.loads(routed["values"]["configuration"])["authentication"] == "token"
+            and json.loads(direct["values"]["configuration"])["authentication"] == "oidc"
+            and json.loads(direct["values"]["contexts"]), "Expected routed and multi-context examples")
+
+
+def validate_protected(data):
+    # Keep this structural check dependency-free. Each client authenticates the
+    # vector with its production backup and Kubernetes credential codecs.
+    require(data.keys() == {"profile", "passphrase", "secrets"} and data["passphrase"] == "fixture-π",
+            "Expected disposable protected profile inputs")
+    row = data["profile"]
+    identifier(row["id"])
+    values = row["values"]
+    require(values.keys() == {"name", "context", "namespace", "server", "sshConnectionId", "pin",
+                              "groupIds", "configuration"}, "Unexpected clear profile fields")
+    config = json.loads(values["configuration"], object_pairs_hook=unique)
+    fixture_endpoint(config["server"])
+    require(config.keys() == {"server", "authentication", "insecure", "passphraseProtection"}
+            and values["server"] == config["server"] and config["insecure"] is False
+            and config["authentication"] == "certificate", "Unexpected clear configuration fields")
+    envelope = config["passphraseProtection"]
+    require(envelope.keys() == {"version", "wrappedKey", "secrets"} and envelope["version"] == 2,
+            "Expected portable protection version 2")
+    wrapped = envelope["wrappedKey"]
+    identifier(wrapped["backupId"])
+    require(wrapped["formatVersion"] == 2 and wrapped["schemaVersion"] == 1
+            and wrapped["deviceId"] == "boostssh.kubernetes.credentials.v1", "Invalid profile key domain")
+    kdf = wrapped["kdf"]
+    cipher = wrapped["cipher"]
+    require(kdf["name"] == "argon2id" and kdf["memoryKiB"] == 65536 and kdf["iterations"] == 3
+            and kdf["parallelism"] == 1 and cipher["name"] == "AES-256-GCM", "Invalid key wrapping settings")
+    for field, length in ((kdf["salt"], 16), (cipher["nonce"], 12), (cipher["ciphertext"], 48)):
+        require(len(base64.b64decode(field, validate=True)) == length, "Malformed wrapped profile key")
+    packet = envelope["secrets"]
+    require(packet.startswith("pp1:") and len(base64.b64decode(packet[4:], validate=True)) > 28,
+            "Malformed sealed profile credentials")
+    expected = data["secrets"]
+    require(expected.keys() == {"key", "certificate", "keyPassphrase", "contexts"}
+            and expected["key"].startswith("-----BEGIN ENCRYPTED PRIVATE KEY-----")
+            and expected["certificate"].startswith("-----BEGIN CERTIFICATE-----")
+            and expected["keyPassphrase"] == "fixture-only-pem" and expected["contexts"],
+            "Expected synthetic encrypted PEM and alternate context")
+    validate_contexts(values["context"], expected["contexts"])
+
+
 def validate(root, android=None):
     formats = root / "formats"
-    validate_groups(read(formats / "groups/ConnectionGroups.json"))
+    groups = read(formats / "groups/ConnectionGroups.json")
+    validate_groups(groups)
     for client in ("Android", "Windows"):
         vault = read(formats / "vault" / f"{client}.json")
         require(vault["code"].startswith("BSR1-"), f"{client} recovery code prefix")
@@ -130,6 +237,8 @@ def validate(root, android=None):
     require(cases and len({case["saved"] for case in cases}) == len(cases), "Missing or repeated icon cases")
     require(all(isinstance(case[key], str) for case in cases for key in ("saved", "canonical")), "Invalid icon case")
     matrix = read(formats / "kubernetes/releases.json")
+    validate_profiles(read(formats / "kubernetes/KubernetesProfiles.json"), groups, matrix)
+    validate_protected(read(formats / "kubernetes/ProtectedProfile.json"))
     rows = matrix["engines"]
     require(matrix["protocol"] == 1 and rows and len({r["minor"] for r in rows}) == len(rows),
             "Missing or duplicate Kubernetes lines")

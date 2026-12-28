@@ -71,7 +71,7 @@ internal sealed class VaultSnapshot
             var kind = Kind(key);
             if (kind is not ("ConfigField" or "ConfigValue" or "Snippet" or "ConnectionGroup"
                 or "Identity" or "Connection" or "ConnectionIdentity" or "ConnectionGroupMembership"
-                or "PortForward" or "Host" or "CollectionLink" or "DriveIdentityBinding"))
+                or "PortForward" or "Host" or "CollectionLink" or "DriveIdentityBinding" or SyncState.KubernetesKind))
                 throw Wire.Invalid();
             Wire.RequireId(Id(key));
             if (versions is null || versions.Count is 0 or > 100) throw Wire.Invalid();

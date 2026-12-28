@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text.Json;
 
 namespace BoostSSH.Sync;
 
@@ -42,6 +43,8 @@ public sealed partial class SyncState
             descriptions.Add(kind switch
             {
                 "Connection" => $"Connection · {row.Get("nickname")} ({row.Get("address")}:{row.Get("port")})",
+                KubernetesKind => $"Kubernetes · {row.Get("name")} ({row.Get("server")}) · " +
+                    (credentials ? "All contexts including credentials" : "All contexts without credentials"),
                 "Identity" => $"Shared login · {row.Get("nickname")} / {row.Get("username")} (includes passwords and keys)",
                 "Snippet" => $"Startup snippet · {row.Get("name")} (includes command text)",
                 "ConnectionGroup" => "Group · " + row.Get("name"),
@@ -55,7 +58,17 @@ public sealed partial class SyncState
             if (credentials) Include("Identity", row.Get("identity"));
         }
 
-        Include("Connection", connectionId);
+        if (Snapshot.Records.ContainsKey(KubernetesKind + ":" + connectionId))
+        {
+            Include(KubernetesKind, connectionId);
+            var cluster = selected[KubernetesKind + ":" + connectionId];
+            var (primary, _, groups) = KubernetesConfiguration.Read(cluster);
+            if (credentials && primary.Configuration.PassphraseProtection != null)
+                throw new InvalidOperationException("This passphrase is bound to the original profile. Publish without credentials or prepare a separate copy.");
+            foreach (var group in groups) Include("ConnectionGroup", group);
+            if (cluster.Get("sshConnectionId") is { Length: > 0 } route) Include("Connection", route);
+        }
+        else Include("Connection", connectionId);
         foreach (string type in new[] { "ConnectionGroupMembership", "PortForward", "ConnectionIdentity" })
         {
             if (type == "ConnectionIdentity" && !credentials) continue;
@@ -90,12 +103,30 @@ public sealed partial class SyncState
             string kind = VaultSnapshot.Kind(key);
             string id = ids[original.Id];
             var fields = new Dictionary<string, string?>(original.Values);
+            if (kind == KubernetesKind)
+            {
+                var (primary, others, groups) = KubernetesConfiguration.Read(original);
+                fields["groupIds"] = JsonSerializer.Serialize(groups.Select(g => ids[g]).Order(StringComparer.Ordinal));
+                if (original.Get("sshConnectionId") is { Length: > 0 } route) fields["sshConnectionId"] = ids[route];
+                if (!reviewed.IncludeCredentials)
+                {
+                    fields["configuration"] = JsonSerializer.Serialize(PublicConfig(primary.Configuration), Wire.Options);
+                    if (others.Length > 0) fields["contexts"] = JsonSerializer.Serialize(others.Select(c =>
+                        c with { Configuration = PublicConfig(c.Configuration) }), Wire.Options);
+                }
+            }
             foreach (string field in new[] { "via", "connection", "group", "identity", "snippet" })
                 if (fields.GetValueOrDefault(field) is { } old) fields[field] = ids[old];
             team.Snapshot.Write(kind + ":" + id,
                 new(id, original.Modified, fields, Owner, Owner), team.Data.Device);
         }
     }
+
+    // Build a fresh public projection for every context. New credential fields
+    // cannot become shareable by accident when the portable schema grows.
+    private static KubernetesConfiguration PublicConfig(KubernetesConfiguration config) =>
+        new(config.Server, config.Authentication == "oidc" ? "oidc" : "token", config.ServerName, config.Ca,
+            config.Insecure, OidcIssuer: config.OidcIssuer, OidcClient: config.OidcClient, OidcScopes: config.OidcScopes);
 }
 
 public sealed partial class DriveSyncClient

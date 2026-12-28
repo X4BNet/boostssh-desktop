@@ -15,13 +15,20 @@ internal sealed record LocalProfile(Guid Id, string Name, KubeConfig Config, str
     public ProtectedCluster? Protection { get; init; }
     // Guid.Empty is the stable generation for profiles saved before this field existed.
     public Guid Generation { get; init; }
+    public string? VaultRevision { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal bool Conflict { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal bool PendingMigration { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal string? CollectionId { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     internal bool UsesOidc { get; init; }
     public override string ToString() => Name;
     internal ClusterContext Selected => Config.Contexts.Single(c => c.Name == Context);
 }
 
-/// <summary>Private, application-local profile storage. It is never part of the Drive snapshot.</summary>
+/// <summary>Encrypted legacy store. Once bound, only local protection and OIDC grants need disk storage.</summary>
 internal sealed class LocalProfiles
 {
     private readonly string root;
@@ -56,7 +63,10 @@ internal sealed class LocalProfiles
         directory.SetAccessControl(security);
     }
 
-    internal LocalProfile[] Load()
+    private volatile LocalProfile[]? current;
+    internal LocalProfile[] Load() => current ?? ReadFile();
+
+    private LocalProfile[] ReadFile()
     {
         if (!File.Exists(Catalog)) return [];
         using var protection = ProfileProtection.Open(root, Catalog);
@@ -65,7 +75,22 @@ internal sealed class LocalProfiles
         finally { CryptographicOperations.ZeroMemory(data); }
     }
 
+    internal void Bind(LocalProfile[] profiles)
+    {
+        static bool Local(LocalProfile p) => p.CollectionId == null &&
+            (p.VaultRevision == null || p.Config.Contexts.Any(c => c.Oidc?.Refresh != null));
+        var local = profiles.Where(Local).ToArray();
+        if (local.Length != 0 || (current == null || current.Any(Local)) && File.Exists(Catalog)) WriteFile(local);
+        current = profiles;
+    }
+
     internal void Save(IEnumerable<LocalProfile> profiles)
+    {
+        if (current == null) WriteFile(profiles);
+        else Bind(profiles.ToArray());
+    }
+
+    private void WriteFile(IEnumerable<LocalProfile> profiles)
     {
         using var protection = ProfileProtection.Open(root, Catalog);
         byte[] data = JsonSerializer.SerializeToUtf8Bytes(profiles);

@@ -17,9 +17,11 @@ public sealed class TeamView
     public IReadOnlyList<SyncedSnippet> Snippets { get; }
     public IReadOnlyList<SyncedForward> Forwards { get; }
     public IReadOnlySet<string> BlockedConnections { get; }
+    internal IReadOnlyList<SyncState.ClusterRecord> KubernetesProfiles { get; }
 
     internal TeamView(TeamCollection collection, DriveStore.Folder folder, SyncState team, SyncState personal)
     {
+        KubernetesProfiles = team.KubernetesProfiles().ToArray();
         Collection = collection;
         CanEdit = folder.Capabilities.CanAddChildren;
         CanShare = folder.Capabilities.CanShare;

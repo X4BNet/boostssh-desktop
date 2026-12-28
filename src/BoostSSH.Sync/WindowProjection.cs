@@ -23,14 +23,26 @@ public sealed partial class SyncState
         foreach (var (key, revisions) in Snapshot.Records)
         {
             var kind = VaultSnapshot.Kind(key);
+            // Reuse a marker for equivalent concurrent edits. Redaction must
+            // not manufacture conflicts between identical Kubernetes rows.
+            string MarkerFor(Revision r) => kind == KubernetesKind ?
+                revisions.First(v => v.Equivalent(r)).Dot : r.Dot;
             view.Snapshot.Records[key] = revisions.Select(r =>
-                r.Record is null ? r : r with { Record = DisplayRow(kind, r.Record, r.Dot) }).ToList();
+                r.Record is null ? r : r with { Record = DisplayRow(kind, r.Record, MarkerFor(r)) }).ToList();
         }
         return new(view) { LinkedView = IsLinked };
     }
 
     private static VaultRow DisplayRow(string kind, VaultRow row, string revision)
     {
+        if (kind == KubernetesKind)
+        {
+            // Do not expose any configuration, including alternate contexts or OIDC settings.
+            var metadata = new Dictionary<string, string?>(row.Values);
+            metadata.Remove("contexts");
+            metadata["configuration"] = KubernetesConfiguration.ForWindow(row, revision);
+            return row with { Values = metadata };
+        }
         if (kind == "CollectionLink")
         {
             var link = Wire.Decode<CollectionLink>(Encoding.UTF8.GetBytes(row.Get("json")!));

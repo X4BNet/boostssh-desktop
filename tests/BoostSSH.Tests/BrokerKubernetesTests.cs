@@ -162,7 +162,7 @@ public sealed class BrokerKubernetesTests
     }
 
     [Fact]
-    public void KubernetesUsesThePersonalGroupCatalogAndDoesNotPublishClusterConfiguration()
+    public void KubernetesUsesThePersonalGroupCatalogAndSyncsPrivately()
     {
         using var contract = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "ConnectionGroups.json")));
         using var f = new Fixture((_, _, _, _, _) => Task.FromResult("unused"));
@@ -175,10 +175,16 @@ public sealed class BrokerKubernetesTests
         string observability = available.Single(g => g.Name == "Observability").Id;
         var edit = f.Import() with { GroupIds = [production], NewGroupNames = [" production ", "Observability"] };
         var saved = Assert.Single(f.Window.Save(edit));
+        var duplicate = f.Window.Duplicate(saved.Id, saved.Generation);
+        Assert.NotEqual(saved.Id, duplicate.Id);
+        Assert.Equal(saved.GroupIds, duplicate.GroupIds);
+        Assert.DoesNotContain("fixture-token", JsonSerializer.Serialize(duplicate));
+        Assert.Single(f.Window.List());
         Assert.Equal(new[] { production, observability }.Order(), saved.GroupIds.Order());
         Assert.Equal(2, f.Account.State.Groups.Count);
         Assert.Empty(f.Account.State.Connections);
-        Assert.DoesNotContain("fixture-token", Encoding.UTF8.GetString(f.Account.State.Export()));
+        Assert.Contains("fixture-token", Encoding.UTF8.GetString(f.Account.State.Export()));
+        Assert.DoesNotContain("fixture-token", Encoding.UTF8.GetString(f.Account.State.WindowProjection().Export()));
         var missing = edit with { GroupIds = [Guid.NewGuid().ToString()], NewGroupNames = [] };
         Assert.Throws<InvalidOperationException>(() => f.Window.Save(missing));
         Assert.Equal(saved.GroupIds, Assert.Single(f.Window.List()).GroupIds);

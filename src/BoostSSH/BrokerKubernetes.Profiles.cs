@@ -24,14 +24,24 @@ internal sealed partial class BrokerKubernetes
 
     public KubeProfileView Unlock(Guid id, byte[] password)
     {
-        try { return broker.Call<KubeProfileView>("kube.unlock", new KubeUnlock(id, password)); }
+        try
+        {
+            var result = broker.Call<KubeProfileView>("kube.unlock", new KubeUnlock(id, password));
+            if (changed != null) Avalonia.Threading.Dispatcher.UIThread.Post(changed);
+            return result;
+        }
         catch (InvalidOperationException e) { throw new InvalidDataException(e.Message); }
         finally { CryptographicOperations.ZeroMemory(password); }
     }
 
     public KubeProfileView Protect(Guid id, Guid generation, byte[] password)
     {
-        try { return broker.Call<KubeProfileView>("kube.protect", new KubeProtection(id, generation, password)); }
+        try
+        {
+            var result = broker.Call<KubeProfileView>("kube.protect", new KubeProtection(id, generation, password));
+            if (changed != null) Avalonia.Threading.Dispatcher.UIThread.Post(changed);
+            return result;
+        }
         catch (InvalidOperationException e) { throw new InvalidDataException(e.Message); }
         finally { CryptographicOperations.ZeroMemory(password); }
     }

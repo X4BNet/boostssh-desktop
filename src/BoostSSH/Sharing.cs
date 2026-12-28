@@ -26,8 +26,9 @@ internal sealed partial class Launcher
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
         var published = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch }.Id("PublishSource");
         var attach = Check("Include credentials in the shared copy", "IncludeCredentials", false);
-        var choice = Account.State.Connections.ToList();
-        published.ItemsSource = choice.Select(c => c.DisplayName()).ToList();
+        var choice = Account.State.Connections.Concat(Account.State.KubernetesProfiles().Select(CollectionView.Cluster)).ToList();
+        published.ItemsSource = choice.Select(c => c.Protocol == "kubernetes"
+            ? $"Kubernetes · {c.DisplayName()} · {c.Host}" : c.DisplayName()).ToList();
         var names = new List<TeamCollection>();
         var readOnly = new HashSet<string>();
         var publishHint = Label("Only editors can publish to this collection. Ask the owner for editor access, then refresh.", 13)
@@ -76,10 +77,10 @@ internal sealed partial class Launcher
         {
             sessions.Items.Clear();
             sshIds.Clear();
-            foreach (var c in view.Connections)
+            foreach (var c in view.Connections.Concat(view.Clusters))
             {
                 if (c.Protocol == "ssh") sshIds.Add(c.Id);
-                var endpoint = c.Protocol == "local" ? c.Host : new Endpoint(c.Username, c.Host, c.Port).ToString();
+                var endpoint = c.Protocol is "local" or "kubernetes" ? c.Host : new Endpoint(c.Username, c.Host, c.Port).ToString();
                 var blocked = view.BlockedConnections.Contains(c.Id);
                 var type = blocked ? "Review" : c.Protocol.ToUpperInvariant();
                 var item = new ListBoxItem
@@ -172,9 +173,16 @@ internal sealed partial class Launcher
             if (sessions.SelectedItem is not ListBoxItem { Tag: string id }) return;
             var fresh = await Read(Target().Id);
             Access(fresh);
-            var profile = fresh.Connections.SingleOrDefault(c => c.Id == id);
+            var profile = fresh.Connections.Concat(fresh.Clusters).SingleOrDefault(c => c.Id == id);
             if (profile == null || fresh.BlockedConnections.Contains(id))
                 throw new InvalidOperationException("The connection changed or needs conflict review.");
+            if (profile.Protocol == "kubernetes")
+            {
+                if (await Choose(dialog, "Open shared cluster", $"{profile.DisplayName()}\n{profile.Host}",
+                    "Open", "Cancel") == "Open")
+                    await OpenKubernetes(Guid.Parse(id), dialog, connect: true, collectionId: fresh.Collection.Id);
+                return;
+            }
             if (profile.Protocol is not ("ssh" or "mosh"))
                 throw new InvalidOperationException("Shared launch currently supports SSH and Mosh.");
             var identity = fresh.Identities.FirstOrDefault(i => i.Id == profile.IdentityId);

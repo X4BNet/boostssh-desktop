@@ -60,6 +60,8 @@ internal sealed partial class CredentialBroker
 
     private KubeRoute[] KubernetesRoutes() => Account.State.Connections
         .Where(c => c.Protocol == "ssh" && !Account.State.BlockedConnections.Contains(c.Id))
+        .Concat(teams.Values.SelectMany(t => t.Connections.Where(c =>
+            c.Protocol == "ssh" && !t.BlockedConnections.Contains(c.Id))))
         .Select(c => new KubeRoute(c.Id, string.IsNullOrWhiteSpace(c.Name) ? c.Host : $"{c.Name} · {c.Host}"))
         .OrderBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
 

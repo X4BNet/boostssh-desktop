@@ -5,6 +5,7 @@ using BoostSSH.Sync;
 namespace BoostSSH;
 
 internal sealed record KubeRun(Guid Id, KubeEdit Profile, Query Action);
+internal sealed record KubeDuplicate(Guid Id, Guid Generation);
 internal sealed record KubeStatus(string? Message);
 internal enum KubeOutcome { Completed, Cancelled, ToolUnavailable }
 internal sealed record KubeReply(KubeOutcome Outcome, string? Output = null);
@@ -27,7 +28,15 @@ internal sealed partial class BrokerKubernetes(BrokerChannel broker, Action? cha
         changed?.Invoke();
         return saved;
     }
-    public KubeProfileView[] Remove(Guid id) => broker.Call<KubeProfileView[]>("kube.remove", id);
+    public KubeProfileView Duplicate(Guid id, Guid generation) =>
+        broker.Call<KubeProfileView>("kube.duplicate", new KubeDuplicate(id, generation));
+
+    public KubeProfileView[] Remove(Guid id)
+    {
+        var result = broker.Call<KubeProfileView[]>("kube.remove", id);
+        changed?.Invoke();
+        return result;
+    }
 
     public void Close()
     {
@@ -115,7 +124,27 @@ internal sealed partial class CredentialBroker
     private readonly Lock kubeGate = new();
     private KubeProfiles? kubeProfiles;
     private KubeProgress? kubeRun;
-    internal Func<KubeProfiles> OpenKubernetes { get; init; } = () => new(Paths.Root);
+    internal Func<KubeProfiles> OpenKubernetes { get; init; }
+    private bool checkedLegacy;
+
+    private void LoadKubernetes(KubeProfiles profiles)
+    {
+        profiles.Catalog(() => Account.State, Account.Edit, id => CloseWorkspaces(id),
+            teams.Values.OrderBy(t => t.Collection.Id, StringComparer.Ordinal).ToArray());
+        checkedLegacy = true;
+    }
+
+    private void MigrateKubernetes()
+    {
+        lock (gate)
+        lock (kubeGate)
+        {
+            if (checkedLegacy) return;
+            if (store.Root != null && File.Exists(Path.Combine(store.Root, "kubernetes", "profiles.dat")))
+                LoadKubernetes(kubeProfiles ?? OpenKubernetes());
+            checkedLegacy = true;
+        }
+    }
 
     private void ResetKubernetes(bool preserve)
     {
@@ -130,7 +159,8 @@ internal sealed partial class CredentialBroker
 
     private async Task<object?> KubernetesCommand(string method, JsonElement value, BrokerChannel? source)
     {
-        bool editing = method == "kube.save";
+        bool editing = method is "kube.save" or "kube.create" or "kube.protect" or "kube.remove" or "kube.unlock" ||
+            !checkedLegacy && method != "kube.close";
         if (editing && !await serial.WaitAsync(0))
             throw new InvalidOperationException("Sync in progress. Please try again when it completes.");
         try
@@ -158,7 +188,6 @@ internal sealed partial class CredentialBroker
                 return true;
             }
             RequireUnlocked();
-            if (method == "kube.resume") return ResumeWorkspaces();
             if (method == "kube.progress")
                 return kubeRun?.Id == value.GetGuid() ? new KubeStatus(kubeRun.Message) : null;
             if (method == "kube.cancel")
@@ -183,8 +212,10 @@ internal sealed partial class CredentialBroker
                 });
             }
             closed.ThrowIfCancellationRequested();
+            LoadKubernetes(kubeProfiles);
             switch (method)
             {
+                case "kube.resume": return ResumeWorkspaces();
                 case "kube.routes": return KubernetesRoutes();
                 case "kube.connect": return StartWorkspace(kubeProfiles, value.Deserialize<KubeEdit>()!, source);
                 case "kube.exchange": return ExchangeWorkspace(value.Deserialize<WorkspaceMessage>()!, closed);
@@ -194,6 +225,9 @@ internal sealed partial class CredentialBroker
                 case "kube.create": return CreateKubernetes(kubeProfiles, value);
                 case "kube.protect": return ProtectKubernetes(kubeProfiles, value);
                 case "kube.import": return kubeProfiles.Import(value.GetBytesFromBase64());
+                case "kube.duplicate":
+                    var copy = value.Deserialize<KubeDuplicate>()!;
+                    return kubeProfiles.Duplicate(copy.Id, copy.Generation);
                 case "kube.save":
                     var edit = value.Deserialize<KubeEdit>()!;
                     var previous = kubeProfiles.List().FirstOrDefault(p => p.Id == edit.Id);
@@ -202,9 +236,10 @@ internal sealed partial class CredentialBroker
                         CloseWorkspaces(edit.Id);
                     return saved;
                 case "kube.remove":
+                    var remaining = kubeProfiles.Remove(value.GetGuid());
                     CloseWorkspaces(value.GetGuid());
                     kubeProfiles.ClearPreferences(value.GetGuid());
-                    return kubeProfiles.Remove(value.GetGuid());
+                    return remaining;
                 case "kube.run":
                     var command = value.Deserialize<KubeRun>()!;
                     if (command.Profile.SshConnectionId is { } routeId && !KubernetesRoutes().Any(r => r.Id == routeId))

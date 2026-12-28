@@ -16,8 +16,15 @@ internal sealed record KubeProfileView(Guid Id, string Name, KubeContextView[] C
     public string? SshConnectionId { get; init; }
     public string[] GroupIds { get; init; } = [];
     public bool Locked { get; init; }
+    [System.Text.Json.Serialization.JsonPropertyName("requiresPemPassphrase")]
+    public bool NeedsKeyPassphrase { get; init; }
+    public bool PendingMigration { get; init; }
     public Guid Generation { get; init; }
     public bool Protected { get; init; }
+    public bool Conflict { get; init; }
+    public string? CollectionId { get; init; }
+    public bool CanEdit { get; init; } = true;
+    internal string RemovalPrompt => $"Remove “{Name}” from your address book and all synced devices?";
     internal KubeContextView Selected => Contexts.Single(c => c.Name == Context);
     public override string ToString() => Name;
 }
@@ -48,6 +55,7 @@ internal partial interface IKubeProfiles
     KubeGroupView[] Groups() => [];
     KubeProfileView[] List();
     KubeProfileView Import(byte[] data);
+    KubeProfileView Duplicate(Guid id, Guid generation) => throw new NotSupportedException();
     KubeProfileView[] Save(KubeEdit edit);
     KubeProfileView[] Remove(Guid id);
     Task<string> RunAsync(KubeEdit edit, Query query, QueryProgress progress, CancellationToken token);
@@ -75,16 +83,21 @@ internal sealed partial class KubeProfiles : IKubeProfiles
     }
 
     private KubeProfileView View(LocalProfile p) => new(p.Id, p.Name,
-        p.Config.Contexts.Select(c => new KubeContextView(c.Name, c.Namespace, c.Server) { TlsName = c.TlsName, AuthStatus = c.AuthStatus }).ToArray(),
+        p.Config.Contexts.Where(c => c.Name == p.Context || p.Protection == null || !IsLocked(p))
+            .Select(c => new KubeContextView(c.Name, c.Namespace, c.Server) { TlsName = c.TlsName, AuthStatus = c.AuthStatus }).ToArray(),
         p.Context, p.Namespace, p.Pin) { GroupIds = p.GroupIds, SshConnectionId = p.SshConnectionId,
-            Locked = IsLocked(p), Protected = p.Protection != null, Generation = p.Generation };
+            Locked = IsLocked(p), Protected = p.Protection != null, Generation = p.Generation,
+            NeedsKeyPassphrase = NeedsKeyPassphrase(p),
+            PendingMigration = p.PendingMigration || p.Protection is { Portable: null },
+            Conflict = p.Conflict, CollectionId = p.CollectionId, CanEdit = p.CollectionId == null && !p.Conflict };
 
     private LocalProfile[] Saved()
     {
         var profiles = store.Load();
         if (SharedGroups == null) return profiles;
         var available = SharedGroups.List().Select(g => g.Id).ToHashSet(StringComparer.Ordinal);
-        var clean = profiles.Select(p => p with { GroupIds = p.GroupIds.Where(available.Contains).Distinct().ToArray() }).ToArray();
+        var clean = profiles.Select(p => p.CollectionId != null ? p :
+            p with { GroupIds = p.GroupIds.Where(available.Contains).Distinct().ToArray() }).ToArray();
         if (profiles.Where((p, i) => !p.GroupIds.SequenceEqual(clean[i].GroupIds)).Any()) store.Save(clean);
         return clean;
     }
@@ -96,7 +109,14 @@ internal sealed partial class KubeProfiles : IKubeProfiles
         // Keep that write serialized with broker-side credential updates.
         lock (unlockGate) return Saved().Select(View).ToArray();
     }
-    public void Close() { draft = null; ClearUnlockedProfiles(); }
+    public void Close()
+    {
+        lock (unlockGate)
+        {
+            draft = null;
+            ClearUnlockedProfiles();
+        }
+    }
 
     public KubeProfileView Import(byte[] data)
     {
@@ -105,8 +125,12 @@ internal sealed partial class KubeProfiles : IKubeProfiles
             if (data.Length > KubeConfig.MaxBytes) throw new InvalidDataException("The kubeconfig exceeds 2 MiB.");
             var config = KubeConfig.Parse(new UTF8Encoding(false, true).GetString(data).TrimStart('\uFEFF'));
             var current = config.Contexts.Single(c => c.Name == config.Current);
-            draft = new(Guid.NewGuid(), current.Name, config, current.Name, current.Namespace, Release.Auto);
-            return View(draft);
+            lock (unlockGate)
+            {
+                if (draft != null) Forget(draft.Id);
+                draft = new(Guid.NewGuid(), current.Name, config, current.Name, current.Namespace, Release.Auto);
+                return View(draft);
+            }
         }
         catch (Exception e) when (e is YamlDotNet.Core.YamlException or FormatException or
             InvalidOperationException or DecoderFallbackException)
@@ -116,11 +140,34 @@ internal sealed partial class KubeProfiles : IKubeProfiles
         finally { CryptographicOperations.ZeroMemory(data); }
     }
 
+    public KubeProfileView Duplicate(Guid id, Guid generation)
+    {
+        lock (unlockGate)
+        {
+            var profile = Saved().SingleOrDefault(p => p.Id == id && p.Generation == generation);
+            if (profile == null || profile.Conflict || profile.CollectionId != null || IsLocked(profile))
+                throw new InvalidDataException("Reopen and unlock a personal profile before duplicating it.");
+            var clean = OpenCredentials(profile).Config.Contexts.Select(PortableProfile.WithoutGrant).ToArray();
+            if (draft != null) Forget(draft.Id);
+            draft = profile with { Id = Guid.NewGuid(), Generation = Guid.Empty, VaultRevision = null,
+                Config = profile.Config with { Contexts = clean } };
+            if (profile.Protection is { } envelope)
+            {
+                if (envelope.Portable == null) throw new InvalidDataException("Unlock this profile before duplicating it.");
+                draft = ProtectedCluster.Seal(draft, Key(id), envelope.WrappedKey);
+                Remember(draft.Id, Key(id));
+            }
+            return View(draft);
+        }
+    }
+
     private LocalProfile Resolve(KubeEdit edit, LocalProfile[] saved)
     {
         var profile = draft?.Id == edit.Id ? draft : saved.SingleOrDefault(p => p.Id == edit.Id);
-        if (profile == null || profile.Generation != edit.Generation || !profile.Config.Contexts.Any(c => c.Name == edit.Context))
+        if (profile == null || profile.Conflict || profile.Generation != edit.Generation || !profile.Config.Contexts.Any(c => c.Name == edit.Context))
             throw new InvalidDataException("Reopen this profile and choose an available context.");
+        if (profile.CollectionId != null && profile.SshConnectionId != edit.SshConnectionId)
+            throw new InvalidDataException("The shared SSH route cannot be changed.");
         if (string.IsNullOrWhiteSpace(edit.Name)) throw new InvalidDataException("Enter a profile name.");
         if (edit.Pin != Release.Auto) Release.Pin(edit.Pin);
         return profile with { Name = edit.Name.Trim(), Context = edit.Context,
@@ -136,15 +183,18 @@ internal sealed partial class KubeProfiles : IKubeProfiles
     {
         var saved = Saved();
         var profile = Resolve(edit, saved);
+        if (profile.CollectionId != null) throw new InvalidDataException("This Kubernetes profile is read-only.");
         var previous = saved.SingleOrDefault(p => p.Id == edit.Id);
         if (previous != null && (previous.Context != profile.Context || previous.SshConnectionId != profile.SshConnectionId))
             profile = profile with { Generation = Guid.NewGuid() };
+        if (profile.Protection?.Portable is { } selected && selected.Name != profile.Context)
+            profile = ProtectedCluster.Seal(OpenCredentials(profile), Key(profile.Id), profile.Protection.WrappedKey);
         string[] groups = SharedGroups?.Resolve(edit.GroupIds, edit.NewGroupNames)
             ?? (edit.GroupIds.Length == 0 && edit.NewGroupNames.Length == 0 ? []
                 : throw new InvalidDataException("The shared group catalog is unavailable."));
         profile = profile with { GroupIds = groups };
         var items = saved.Where(x => x.Id != profile.Id).Append(profile).ToArray();
-        store.Save(items);
+        Persist(items, profile.Id);
         if (draft?.Id == profile.Id) draft = null;
         return items.Select(View).ToArray();
     }
@@ -154,7 +204,7 @@ internal sealed partial class KubeProfiles : IKubeProfiles
         lock (unlockGate)
         {
             var items = store.Load().Where(p => p.Id != id).ToArray();
-            store.Save(items);
+            Persist(items, id);
             Forget(id);
             return items.Select(View).ToArray();
         }

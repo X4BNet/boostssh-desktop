@@ -18,6 +18,12 @@ internal sealed partial class Account
         if (Broker != null) Update(Broker.Call<AccountView>("view"));
     }
 
+    internal void KubernetesChanged()
+    {
+        RefreshBroker();
+        if (State.IsLinked) Schedule();
+    }
+
     private void Update(AccountView result)
     {
         if (result.Revision < Revision) return;

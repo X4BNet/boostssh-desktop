@@ -32,6 +32,9 @@ public sealed partial class KubernetesWindow : Window
     private readonly Button import = Button("Import", "Import kubeconfig…");
     private readonly Button changeIcon = Button("Icon", "Icon…");
     private readonly Button remove = Button("Remove", "Remove…");
+    private readonly Button save = Button("Save", "Save");
+    private readonly TextBlock scope = Label("");
+    private readonly string? collection;
     private readonly Button runButton = Button("Run", "Run query");
     private readonly Button infoButton = Button("Info", "Info…");
     private readonly Button workspace = Button("Workspace", "Open workspace");
@@ -53,15 +56,18 @@ public sealed partial class KubernetesWindow : Window
 
     internal static Task<bool> OpenAsync(Window owner, IKubeProfiles store, Func<Guid, Control>? icon = null,
         Func<Window, Guid, string, string, Task>? editIcon = null, Guid? selected = null,
-        Func<Guid, WindowIcon?>? workspaceIcon = null, Func<KubeTerminal, IKubeTerminalHost>? terminalHost = null) =>
-        new KubernetesWindow(store, icon: icon, editIcon: editIcon, selected: selected)
+        Func<Guid, WindowIcon?>? workspaceIcon = null, Func<KubeTerminal, IKubeTerminalHost>? terminalHost = null,
+        bool connect = false, bool duplicate = false, string? collectionId = null) =>
+        new KubernetesWindow(store, icon: icon, editIcon: editIcon, selected: selected,
+            connect: connect, duplicate: duplicate, collectionId: collectionId)
             { WorkspaceIcon = workspaceIcon, WorkspaceArtwork = icon, TerminalHost = terminalHost }.ShowDialog<bool>(owner);
 
     internal KubernetesWindow(IKubeProfiles store, Func<Task<Stream?>>? picker = null,
         Func<Guid, Control>? icon = null, Func<Window, Guid, string, string, Task>? editIcon = null,
-        Guid? selected = null)
+        Guid? selected = null, bool connect = false, bool duplicate = false, string? collectionId = null)
     {
         this.store = store;
+        collection = collectionId;
         Closed += (_, _) => store.Close();
         pick = picker ?? PickFile;
 
@@ -136,35 +142,56 @@ public sealed partial class KubernetesWindow : Window
             else Close();
             e.Handled = true;
         };
-        Opened += (_, _) =>
+        Opened += async (_, _) =>
         {
-            if (current == null) import.Focus();
+            if (connect && current != null && workspace.IsEnabled) await OpenWorkspace();
+            else if (duplicate && current != null)
+            {
+                try
+                {
+                    if (!await EnsureUnlocked()) { Close(); return; }
+                    var draft = store.Duplicate(current.Id, current.Generation);
+                    profiles.SelectedIndex = -1;
+                    SetCurrent(draft with { Name = current.Name + " (copy)" });
+                    ShowStatus("Choose a name and save this copy in your address book.");
+                    name.Focus();
+                    name.SelectAll();
+                }
+                catch (Exception) { ShowStatus("Unable to duplicate this profile. Reopen it and check for conflicts.", true); }
+            }
+            else if (current == null) import.Focus();
             else profiles.Focus();
         };
-        var local = Label("Saved profiles stay on this PC.");
-        local.Classes.Add("muted");
-        local.FontSize = 13;
-        profileHeading = Row("*,Auto", Heading("Cluster profile"), local);
+        scope.Classes.Add("muted");
+        scope.FontSize = 13;
+        profileHeading = Row("*,Auto", Heading("Cluster profile"), scope);
         selector = Row("*,Auto", profiles, changeIcon);
         profileTools = Row("*,Auto,Auto", selector, import, remove);
         profileTools.RowDefinitions = new("Auto,Auto");
         actions = Row("*,Auto,Auto,Auto,Auto", Heading("Results"), infoButton, cancel, runButton, workspace);
         Content = BuildContent();
-        profiles.ItemsSource = store.List();
-        if (selected != null && profiles.Items.OfType<KubeProfileView>().FirstOrDefault(p => p.Id == selected) is { } chosen)
+        var items = InScope(store.List());
+        profiles.ItemsSource = items;
+        if (selected != null)
+        {
+            var chosen = items.SingleOrDefault(p => p.Id == selected)
+                ?? throw new InvalidOperationException("This profile is no longer available. Refresh and try again.");
             profiles.SelectedItem = chosen;
+        }
         else if (profiles.ItemCount > 0) profiles.SelectedIndex = 0;
         else SetCurrent(null);
     }
 
+    private KubeProfileView[] InScope(KubeProfileView[] items) =>
+        items.Where(p => p.CollectionId == collection).ToArray();
+
     private Control BuildContent()
     {
-        var save = Button("Save", "Save locally");
         save.Click += (_, _) => Change(null);
         var title = Heading("Browse a Kubernetes cluster");
         title.FontSize = 20;
         welcome.Children.Add(title);
-        welcome.Children.Add(Label("Import a trusted kubeconfig or set up a cluster manually. Install kubectl on PATH before connecting. Helm queries also require helm on PATH. Profiles stay on this device."));
+        welcome.Children.Add(Label("Import a trusted kubeconfig or set up a cluster manually. Install kubectl on PATH before connecting. Helm queries also require helm on PATH. Sync includes saved kubeconfigs and credentials in your encrypted vault."));
         editor.Children.Add(welcome);
         editor.Children.Add(profileHeading);
         editor.Children.Add(profileTools);
@@ -188,10 +215,10 @@ public sealed partial class KubernetesWindow : Window
                 : "Select an available SSH route or open the workspace.");
         };
         var groupEditor = new StackPanel { Spacing = 8 };
-        groupEditor.Children.Add(Label("Use the same groups for SSH and Kubernetes. Cluster credentials stay on this device."));
+        groupEditor.Children.Add(Label("Use the same groups for SSH and Kubernetes."));
         groupEditor.Children.Add(groupChoices);
         groupEditor.Children.Add(Labeled(Label("New group names"), newGroups));
-        var groupSection = new Expander { Header = "Groups", Content = groupEditor,
+        var groupSection = new Expander { Header = "Groups", Content = groupEditor, IsVisible = collection == null,
             HorizontalAlignment = HorizontalAlignment.Stretch };
         AutomationProperties.SetAutomationId(groupSection, "Kube.Groups");
         details.Children.Add(groupSection);
@@ -331,7 +358,13 @@ public sealed partial class KubernetesWindow : Window
         server.Text = ServerLabel(profile?.Selected);
         resource.Text = container.Text = output.Text = "";
         bool empty = profile == null;
-        protection.IsVisible = !empty && profiles.SelectedItem != null;
+        bool editable = profile is { CanEdit: true, Conflict: false };
+        scope.Text = collection != null ? "Shared collection · Read only"
+            : profile?.PendingMigration == true ? "Unlock to sync this profile"
+            : profile?.Protected == true ? "Passphrase protected" : "Personal address book";
+        save.IsEnabled = name.IsEnabled = route.IsEnabled = groupChoices.IsEnabled = newGroups.IsEnabled = editable;
+        import.IsVisible = collection == null;
+        protection.IsVisible = editable && profiles.SelectedItem != null;
         welcome.IsVisible = empty;
         profileHeading.IsVisible = selector.IsVisible = remove.IsVisible = !empty;
         actions.IsVisible = output.IsVisible = !empty;
@@ -342,13 +375,14 @@ public sealed partial class KubernetesWindow : Window
         Grid.SetRowSpan(form, empty ? 3 : 1);
         profiles.IsEnabled = profiles.ItemCount > 0;
         profiles.PlaceholderText = "Unsaved profile";
-        changeIcon.IsEnabled = remove.IsEnabled = profiles.SelectedItem != null;
+        changeIcon.IsEnabled = remove.IsEnabled = editable && profiles.SelectedItem != null;
         runButton.IsEnabled = details.IsVisible = !empty;
         infoButton.IsEnabled = !empty;
         import.Classes.Set("accent", empty);
-        workspace.IsEnabled = !empty;
+        workspace.IsEnabled = profile is { Conflict: false };
         runButton.IsEnabled = infoButton.IsEnabled = !empty && CanQuery;
-        ShowStatus(empty ? "Import a trusted kubeconfig to get started."
+        ShowStatus(profile?.Conflict == true ? "Choose Sync and resolve this conflict before connecting."
+            : empty ? "Import a trusted kubeconfig to get started."
             : "Using kubectl on PATH. Check the cluster and namespace before connecting.");
     }
 
@@ -379,7 +413,7 @@ public sealed partial class KubernetesWindow : Window
         return files.Count == 0 ? null : await files[0].OpenReadAsync();
     }
 
-    private bool CanQuery => current != null && route.SelectedItem is KubeRoute { Available: true } selected &&
+    private bool CanQuery => current is { Conflict: false } && route.SelectedItem is KubeRoute { Available: true } selected &&
         (selected.Id.Length == 0 || store.SupportsRoutedQueries);
 
     private void BeginRequest(CancellationTokenSource stop)
@@ -417,7 +451,7 @@ public sealed partial class KubernetesWindow : Window
             stop.Token.ThrowIfCancellationRequested();
             profiles.SelectedIndex = -1;
             SetCurrent(profile);
-            ShowStatus("Check the server and context before running a query. Save locally to keep this profile.");
+            ShowStatus("Check the server and context. Save to include this kubeconfig and its credentials in your encrypted address book.");
             imported = true;
         }
         catch (OperationCanceledException) { ShowStatus("Import cancelled."); }
@@ -477,7 +511,7 @@ public sealed partial class KubernetesWindow : Window
 
     private async Task<bool> ConfirmRemoval(KubeProfileView profile)
     {
-        bool result = await Confirm("Remove", "Remove Kubernetes profile", $"Remove “{profile.Name}” from this PC?",
+        bool result = await Confirm("Remove", "Remove Kubernetes profile", profile.RemovalPrompt,
             "The original kubeconfig file and the cluster will stay unchanged.", "Remove", "danger", default);
         if (!result) remove.Focus();
         return result;
@@ -524,15 +558,16 @@ public sealed partial class KubernetesWindow : Window
     {
         try
         {
-            var items = removeProfile == null ? store.Save(Edited()) : store.Remove(removeProfile.Id);
+            var edit = removeProfile == null ? Edited() : null;
+            var items = InScope(edit != null ? store.Save(edit) : store.Remove(removeProfile!.Id));
             profiles.ItemsSource = items;
-            profiles.SelectedItem = removeProfile == null ? items.Last() : items.FirstOrDefault();
+            profiles.SelectedItem = edit != null ? items.Single(p => p.Id == edit.Id) : items.FirstOrDefault();
             if (profiles.SelectedItem == null)
             {
                 SetCurrent(null);
                 import.Focus();
             }
-            ShowStatus(removeProfile == null ? "Saved for this account." : "Profile removed from this PC.");
+            ShowStatus(removeProfile == null ? "Saved for this account." : "Profile removed.");
         }
         catch (InvalidDataException error) { ShowStatus(error.Message, true); }
         catch (Exception) { ShowStatus("Could not save local profiles. Check access to the data folder.", true); }

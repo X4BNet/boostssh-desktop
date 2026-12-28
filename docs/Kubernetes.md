@@ -5,18 +5,29 @@
 1. Install kubectl using the upstream instructions for [Windows](https://kubernetes.io/docs/tasks/tools/install-kubectl-windows/) or [Linux](https://kubernetes.io/docs/tasks/tools/install-kubectl-linux/). Put its containing directory on PATH. Restart BoostSSH, including any background tray instance, so it inherits the new PATH.
 2. In a new terminal run `kubectl version --client -o json`. Use a client compatible with the server's [version skew policy](https://kubernetes.io/releases/version-skew-policy/). A terminal alias or a command only available inside WSL does not provide a native Windows executable.
 3. For **Quick query → Helm releases** and **Helm history**, install the [Helm CLI](https://helm.sh/docs/intro/install/) on PATH too. The workspace's Applications page uses the packaged Helm library.
-4. Select **Kubernetes…** beside Saved connections or **Manage… → Kubernetes…**. Choose **Import kubeconfig…** for a trusted file, or **Set up…** for context selection, paste or manual entry. Review the server, credentials, access route and namespace. Choose **Save locally** to keep a profile.
+4. Select **Kubernetes…** beside Saved connections or **Manage… → Kubernetes…**. Choose **Import kubeconfig…** for a trusted file, or **Set up…** for context selection, paste or manual entry. Review the server, credentials, access route and namespace. Choose **Save** to keep the profile in your address book.
 5. Select **Open workspace** for the cluster browser. For a text snapshot over the same direct or SSH route, select **Pods → Run query**. Open **Info…** for the installed client and server versions.
 
 BoostSSH does not download or install CLI tools. It resolves fixed native executable names using absolute PATH directories. Use trusted installation directories. Only the selected cluster's settings apply to the operation. Arbitrary kubeconfig credential programs, inherited kubeconfig contexts and Helm plugins are disabled.
 
 ## Profiles and access
 
-- Use a bearer token, a client certificate with its key or a configured OpenID Connect provider. An OIDC login requires your provider to allow the desktop redirect. A separate profile passphrase can protect credentials on this device. Keep a recoverable copy of your original config.
+- Use a bearer token, a client certificate with its key or a configured OpenID Connect provider. An OIDC login requires your provider to allow the desktop redirect. Keep a recoverable copy of your original config.
 - The trusted CA and server identity apply on both direct and SSH routes. Leave verification enabled. A manual verification exception removes server authentication and should not be used with a production cluster.
 - For an API reachable only through a bastion, first save the SSH connection, including any jump hosts, in BoostSSH. Use the Kubernetes API address as seen from the SSH server. Select that SSH connection under **Access route**. Verify its fingerprint through a trusted channel. The SSH server must allow forwarding. The workspace preserves the upstream API authority through the loopback tunnel. A missing route requires a new selection.
 - Auto detects the server using its version endpoint. If access to the endpoint is restricted, select a compatible API version. The packaged API engine and your PATH client are versioned independently.
-- Cluster profiles and history stay local to this BoostSSH installation. A Drive sync or encrypted address book restore can carry shared group definitions and icons, but does not create a Kubernetes connection. Import the profile separately on each device.
+
+## Sync and passphrases
+
+Update both clients before syncing Kubernetes profiles. Select the same personal vault under **Sync** on both devices, or transfer an encrypted address book backup. Earlier clients can reject records they do not recognize.
+
+Existing personal profiles move into the encrypted address book with their original IDs. Unlock each older passphrase-protected profile once on its original device to migrate it. Wait for sync to finish before retiring the old installation. Use **Sync** to review conflicting changes. Deleting a synced profile removes it from other devices on their next sync. It leaves the original kubeconfig file and the cluster intact.
+
+BoostSSH saves the usable kubeconfig settings, including the server, CA, client credentials, available contexts, namespace, API version preference, groups and SSH route. Local paths, executable authentication plugins, sign-in sessions and history stay out of the portable configuration. Sign in to OIDC on each device. Install kubectl on each desktop. If a jump host is missing, restore it or explicitly choose another route.
+
+An encrypted private key needs its **private key passphrase**. A separate **profile passphrase** protects credentials and alternate contexts inside the vault. You may need both. The profile passphrase is never synced. The [BoostSSH protection format](../contracts/formats/kubernetes/README.md#passphrase-protection) is specific to BoostSSH. Each client prepares credentials for its own Kubernetes client after unlock.
+
+Select a saved cluster to open its workspace. Right-click for **Edit**, **Connection icon**, **Duplicate** or **Delete**. A duplicate gets a new ID when you save it. To publish a copy, go to **Manage → Shared connections**, select the collection and review the profile and its dependencies. Credentials are excluded by default. Protection binds the encrypted payload to its original profile ID, so a protected payload cannot be published unchanged under a new ID.
 
 ## Everyday use
 

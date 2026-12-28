@@ -13,6 +13,8 @@ internal sealed partial record ClusterContext(string Name, string Namespace, str
     public string? TlsName { get; init; }
     public bool Insecure { get; init; }
     public ClusterOidc? Oidc { get; init; }
+    public bool EncryptedKey { get; init; }
+    public string? KeyPassphrase { get; init; }
 
     /// <summary>Construct a new, single-context config. Never pass imported YAML to a process.</summary>
     internal byte[] ForClient(string ns, string? brokerProxy = null)
@@ -113,7 +115,11 @@ internal sealed record KubeConfig(ClusterContext[] Contexts, string Current)
                 throw new InvalidDataException("Enter a DNS name or IP address for the TLS server name.");
             return new ClusterContext(name, Value(context, "namespace", "default"), uri.AbsoluteUri.TrimEnd('/'),
                 Data(cluster, "certificate-authority-data"), token == "" ? null : token, certificate, key)
-                { TlsName = tls == "" ? null : tls };
+                {
+                    TlsName = tls == "" ? null : tls,
+                    EncryptedKey = key != null && Convert.FromBase64String(key).AsSpan()
+                        .IndexOf("-----BEGIN ENCRYPTED PRIVATE KEY-----"u8) >= 0
+                };
         }
     }
 

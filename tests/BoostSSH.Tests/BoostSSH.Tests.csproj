@@ -7,6 +7,8 @@
     <None Include="../BoostSSH.Transport.Tests/loopback.py" Link="loopback.py" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../contracts/formats/icons/ConnectionIcons.json" Link="ConnectionIcons.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../contracts/formats/groups/ConnectionGroups.json" Link="ConnectionGroups.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../contracts/formats/kubernetes/KubernetesProfiles.json" Link="KubernetesProfiles.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../contracts/formats/kubernetes/ProtectedProfile.json" Link="ProtectedProfile.json" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../BoostSSH.Sync.Tests/TestDrive.cs" Link="TestDrive.cs" />
     <Compile Include="../BoostSSH.Transport.Tests/LoopbackServer.cs" Link="LoopbackServer.cs" />
   </ItemGroup>

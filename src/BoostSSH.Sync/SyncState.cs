@@ -168,15 +168,15 @@ public sealed partial class SyncState
     public static string ConnectionIconKey(string id, bool cluster = false) =>
         "terminal:connection_icon:" + (cluster ? "kube:" : "") + Guid.Parse(id).ToString();
 
-    private static string[] ConnectionIconRecords(string id)
+    private static string[] ConnectionIconRecords(string id, bool cluster = false)
     {
-        string name = ConnectionIconKey(id);
+        string name = ConnectionIconKey(id, cluster);
         return ["ConfigValue:" + VaultSnapshot.ValueId(name), "ConfigField:" + VaultSnapshot.FieldId(name)];
     }
 
-    internal void RemoveConnectionIcon(string id)
+    internal void RemoveConnectionIcon(string id, bool cluster = false)
     {
-        foreach (var key in ConnectionIconRecords(id)) Tombstone(key);
+        foreach (var key in ConnectionIconRecords(id, cluster)) Tombstone(key);
     }
 
     public void SetPreference(string name, string value)
@@ -314,7 +314,7 @@ public sealed partial class SyncState
         foreach (var (field, value) in changes)
         {
             var text = Convert.ToString(value, CultureInfo.InvariantCulture);
-            if (string.IsNullOrEmpty(text) && kind != "ConfigValue") values.Remove(field);
+            if (string.IsNullOrEmpty(text) && kind != "ConfigValue" && (kind != KubernetesKind || value == null)) values.Remove(field);
             else values[field] = text;
         }
         var row = new VaultRow(id, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), values, Owner, Owner);
@@ -357,7 +357,8 @@ public sealed partial class SyncState
     public void DeleteConnection(string id)
     {
         Capture?.Invoke(new RecordRemoval("connection", id));
-        if (Snapshot.Rows("Connection").Any(r => r.Get("via") == id))
+        if (Snapshot.Rows("Connection").Any(r => r.Get("via") == id) ||
+            Snapshot.Rows(KubernetesKind).Any(r => r.Get("sshConnectionId") == id))
             throw new InvalidOperationException("Remove dependent jump routes first.");
         var keys = ConnectionDeletionKeys(id);
         foreach (var key in keys) CheckEditable(key);

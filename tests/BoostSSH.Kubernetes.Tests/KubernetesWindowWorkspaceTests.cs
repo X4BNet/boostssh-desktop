@@ -27,6 +27,16 @@ public sealed class KubernetesWindowWorkspaceTests
         internal QueryProgress? Progress;
         public bool SupportsRoutedQueries { get; init; }
         internal KubeEdit? QueryProfile;
+        internal int Prompts;
+
+        public KubeProfileView Unlock(Guid id, byte[] password)
+        {
+            Assert.Equal(Second.Id, id);
+            Assert.NotEmpty(password);
+            Prompts++;
+            return Second = Second with { Locked = Prompts == 1, NeedsKeyPassphrase = Prompts == 1,
+                PendingMigration = false };
+        }
 
         private static KubeProfileView Profile(string name) => new(Guid.NewGuid(), name,
             [new("Dev", "development", "https://dev.example.invalid"),
@@ -260,10 +270,11 @@ public sealed class KubernetesWindowWorkspaceTests
     }
 
     [AvaloniaFact]
-    public void UnknownProfileFallsBackToFirstAndInvalidSelectionsCannotOpen()
+    public void UnknownProfileCannotOpenAnotherClusterAndInvalidSelectionsCannotOpen()
     {
         var profiles = new Profiles();
-        using var f = new Fixture(profiles, Guid.NewGuid());
+        Assert.Throws<InvalidOperationException>(() => new KubernetesWindow(profiles, selected: Guid.NewGuid(), connect: true));
+        using var f = new Fixture(profiles);
         Assert.Equal("Direct", f.Find<TextBox>("Name").Text);
         var context = f.Find<ComboBox>("Context");
         context.SelectedIndex = -1;
@@ -285,6 +296,30 @@ public sealed class KubernetesWindowWorkspaceTests
         Assert.Empty(profiles.Attempts);
         Assert.Null(f.Workspace);
         Assert.True(f.Find<Button>("Run").IsEnabled);
+    }
+
+    [AvaloniaFact]
+    public async Task UnlocksMigratingProfileBeforePromptingForTheEncryptedKey()
+    {
+        var profiles = new Profiles();
+        profiles.Second = profiles.Second with { Locked = true, Protected = true, PendingMigration = true, SshConnectionId = null };
+        using var f = new Fixture(profiles, profiles.Second.Id);
+        f.Find<TextBox>("Namespace").Text = "custom";
+        f.Click("Run");
+        foreach (string prompt in new[] { "Profile passphrase", "Private key passphrase" })
+        {
+            var dialog = Assert.Single(f.Editor.OwnedWindows);
+            Assert.Contains(dialog.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == prompt);
+            f.Find<TextBox>("UnlockPassphrase", dialog).Text = "test";
+            f.Click("Unlock", dialog);
+            for (int i = 0; i < 200 && (dialog.IsVisible || f.Editor.OwnedWindows.Count == 0 && profiles.QueryProfile == null); i++)
+            {
+                await Task.Delay(10, TestContext.Current.CancellationToken);
+                Fixture.Pump();
+            }
+        }
+        Assert.Equal(2, profiles.Prompts);
+        Assert.Equal("custom", profiles.QueryProfile!.Namespace);
     }
 
     [AvaloniaFact]
