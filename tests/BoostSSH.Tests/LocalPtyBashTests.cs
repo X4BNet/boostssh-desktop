@@ -79,8 +79,12 @@ public sealed class LocalPtyBashTests
                 Assert.Contains(marker, output.ToString());
             }
 
-            await Until("BOOT-COMPLETE");
+            // The startup script runs before Bash enters readline. Set the
+            // initial size first, then wait for the real prompt so a ConPTY
+            // redraw cannot race the first line of interactive input.
             await shell.ResizeAsync(95, 30, token);
+            await Until("PTY>");
+            Assert.Contains("BOOT-COMPLETE", output.ToString());
             await shell.WriteAsync("fixture_ready ok\r"u8.ToArray(), token);
             await Until("SHELL-ok");
             Assert.Contains("PTY-INTERACTIVE", output.ToString());
