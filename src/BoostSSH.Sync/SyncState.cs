@@ -42,7 +42,7 @@ internal sealed class LocalVault
 }
 
 /// <summary>
-/// A single personal vault. Serialize edits and sync passes. Persist the returned state only on success.
+/// A single personal vault. Work on independent copies, then reconcile and publish under the account's commit lock.
 /// </summary>
 public sealed partial class SyncState
 {
@@ -52,6 +52,9 @@ public sealed partial class SyncState
     public string VaultId => Snapshot.VaultId;
     public bool IsLinked => Data.Root is not null || LinkedView;
     internal bool LinkedView { get; set; }
+    // A team pass may have read our own newer Drive upload after its starting
+    // snapshot. Keep that causal boundary on in-memory checkpoint copies only.
+    internal long VerifiedDeviceCounter { get; set; }
     internal Action<object>? Capture { get; set; }
     public bool HasPendingChanges => Data.Dirty;
 
@@ -79,7 +82,12 @@ public sealed partial class SyncState
     internal SyncState Copy()
     {
         var bytes = Export();
-        try { return Import(bytes); }
+        try
+        {
+            var copy = Import(bytes);
+            copy.VerifiedDeviceCounter = VerifiedDeviceCounter;
+            return copy;
+        }
         finally { CryptographicOperations.ZeroMemory(bytes); }
     }
 

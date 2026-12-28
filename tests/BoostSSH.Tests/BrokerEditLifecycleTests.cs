@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text.Json;
 using BoostSSH.Sync;
 
 namespace BoostSSH.Tests;
@@ -80,45 +81,27 @@ public sealed class BrokerEditLifecycleTests
             Assert.Empty(Confirmations);
             return Assert.Single(Account.State.Connections);
         }
-        internal async Task<Task<AccountView>> BeginEdit(SyncedConnection target)
+        internal async Task<Task<AccountView>> BeginEdit(SyncedConnection target, bool awaitHandler = false)
         {
             Pending = new();
-            var operation = Original.Client.Request<AccountView>("edit", new EditBatch(Account.Revision,
+            var batch = new EditBatch(Account.Revision,
                 [WindowEdit.Capture(new SyncedGroup(Id(), "Part of the same edit")),
-                 WindowEdit.Capture(target with { Host = "changed.invalid" })]), Ct);
+                 WindowEdit.Capture(target with { Host = "changed.invalid" })]);
+            // Replacing or closing the desktop cancels its wire wait before
+            // the handler finishes. In these cases observe the handler itself.
+            async Task<AccountView> Direct() =>
+                (AccountView)(await Broker.Invoke("edit", JsonSerializer.SerializeToElement(batch), Original.Control))!;
+            var operation = awaitHandler ? Direct() : Original.Client.Request<AccountView>("edit", batch, Ct);
             var prompt = await Pending.Entered.Task.WaitAsync(Limit, Ct);
             Assert.Contains("changed.invalid", prompt);
             Assert.DoesNotContain("synthetic-edit-secret", prompt);
             return operation;
-        }
-        internal async Task WaitForIdle(CancellationToken cancellationToken)
-        {
-            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            deadline.CancelAfter(Limit);
-            while (true)
-            {
-                var view = await Current.Client.Request<AccountView>("view", token: deadline.Token);
-                try
-                {
-                    // This invalid edit never publishes or invalidates tickets.
-                    // Reaching validation means the prior edit left the serial
-                    // operation gate, even if its wire reply was canceled.
-                    await Current.Client.Request<AccountView>("edit",
-                        new EditBatch(view.Revision, [WindowEdit.Capture(0)]), deadline.Token);
-                    Assert.Fail("The broker accepted an unknown edit type.");
-                }
-                catch (InvalidOperationException error) when (error.Message == "Unknown profile edit.") { return; }
-                catch (InvalidOperationException error) when (error.Message.StartsWith("Sync in progress.", StringComparison.Ordinal)
-                    || error.Message.StartsWith("The address book changed.", StringComparison.Ordinal)) { }
-                await Task.Delay(10, deadline.Token);
-            }
         }
         public async ValueTask DisposeAsync()
         {
             Pending?.Decision.TrySetResult(false);
             if (Current.Client.Closed.IsCancellationRequested) Replace();
             Assert.True(await Current.Client.Request<bool>("unlock", Pin).WaitAsync(Limit));
-            await WaitForIdle(CancellationToken.None);
             Account.Dispose();
             window.Dispose();
             Broker.Dispose();
@@ -150,7 +133,8 @@ public sealed class BrokerEditLifecycleTests
         var revision = desktop.Account.Revision;
         var session = Guid.NewGuid();
         var ticket = await Request<string>(desktop.Original, "issue", new LoginRequest(session, target, revision));
-        var operation = await desktop.BeginEdit(target);
+        var disconnect = lifecycle.StartsWith("replace", StringComparison.Ordinal) || lifecycle == "close";
+        var operation = await desktop.BeginEdit(target, disconnect);
         var current = desktop.Original;
         (Guid Session, string Ticket)? fresh = null;
 
@@ -179,12 +163,10 @@ public sealed class BrokerEditLifecycleTests
         desktop.Pending!.Decision.SetResult(approve);
 
         var error = await Record.ExceptionAsync(() => operation.WaitAsync(Limit, Ct));
-        if (lifecycle.StartsWith("replace", StringComparison.Ordinal) || lifecycle == "close")
+        if (disconnect)
             Assert.IsAssignableFrom<OperationCanceledException>(error);
         else Assert.IsType<InvalidOperationException>(error);
 
-        // A canceled wire wait can precede handler completion. Establish a
-        // current observer and drain using rejected, nonmutating wire work.
         if (lifecycle == "close") current = desktop.Replace();
         if (lifecycle != "none" && !lifecycle.EndsWith("-unlock", StringComparison.Ordinal))
         {
@@ -193,7 +175,6 @@ public sealed class BrokerEditLifecycleTests
                 new LoginRequest(Guid.NewGuid(), target, revision)));
             Assert.True(await Request<bool>(current, "unlock", Pin));
         }
-        await desktop.WaitForIdle(Ct);
 
         Assert.Single(desktop.Confirmations);
         Assert.Equal(before, desktop.Stored.Export());
@@ -238,7 +219,8 @@ public sealed class BrokerEditLifecycleTests
         var target = desktop.Save();
         var operation = await desktop.BeginEdit(target);
         var concurrent = new SyncedGroup(Id(), "Trusted update while approval is pending");
-        desktop.Broker.Account.Edit(state => state.Upsert(concurrent));
+        // The pending prompt must not block a second edit over the same channel.
+        desktop.Account.Edit(state => state.Upsert(concurrent));
         var before = desktop.Stored.Export();
         var durable = desktop.Durable;
         var revision = desktop.Broker.View().Revision;
@@ -279,6 +261,9 @@ public sealed class BrokerEditLifecycleTests
         {
             try { broker.View(); }
             catch (InvalidOperationException) { return; }
+            // The pipe can close during projection, before the close callback
+            // acquires the gate. Keep waiting for a confirmed locked view.
+            catch (OperationCanceledException) when (!deadline.IsCancellationRequested) { }
             await Task.Delay(10, deadline.Token);
         }
     }

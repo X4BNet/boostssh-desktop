@@ -124,7 +124,7 @@ internal sealed class BrokerChannel(Link link) : IDisposable
 }
 
 internal sealed record ProfileSetting(string Name, byte[]? Value = null);
-internal sealed record AccountView(byte[] Data, bool Linked, string Status, bool CanSignOut, long Revision);
+internal sealed record AccountView(byte[] Data, bool Linked, string Status, bool CanSignOut, long Revision, bool Pending = false);
 internal sealed record VaultSelection(DriveVault? Vault, string Code);
 internal sealed record SyncRequest(bool Interactive, bool Choose, string? Recovery);
 internal sealed record BackupRequest(string File, string Password, bool Export);

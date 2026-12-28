@@ -8,7 +8,9 @@ Use a Google desktop OAuth client from the same Google Cloud project as Android.
 
 For an existing vault, select it and enter its BSR1 recovery code. On a new account, save the generated recovery code before creating the vault. An empty listing can also mean the wrong Google account or Google Cloud project. Check those before creating a new vault.
 
-The library never obtains or saves Google tokens. The desktop account component authenticates HTTP requests, protects the local state with Windows DPAPI and serializes edits with sync passes. The byte array returned by SyncState.Export contains sensitive plaintext. Protect it immediately and clear the array after use.
+The library never obtains or saves Google tokens. The desktop account component authenticates HTTP requests and protects local state with Windows DPAPI. The byte array returned by SyncState.Export contains sensitive plaintext. Protect it immediately and clear the array after use.
+
+Local edits stay available while Drive transfers run. Each operation starts from a snapshot and the account reconciles intervening edits before committing a result. For a personal upload, the client advances its baseline to the exact checkpoint it sent. Changes made after that point remain pending when Drive acknowledges the upload. Team and personal operations retain separate upload reservations and keep the highest verified receipts for each installation in the same epoch.
 
 ## What crosses devices
 

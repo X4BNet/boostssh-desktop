@@ -357,7 +357,7 @@ public sealed class AccountTests
         Assert.Equal("Personal recovery key", AutomationProperties.GetName(key));
         Assert.True(key.IsFocused);
         Assert.False(Find<Button>(recover, "Recover").IsEnabled);
-        Assert.False(Find<Button>(settings, "ConnectDrive").IsEnabled);
+        Assert.True(Find<Button>(settings, "ConnectDrive").IsEnabled);
         key.Text = code;
         Pump();
         Assert.True(Find<Button>(recover, "Recover").IsEnabled);
@@ -368,6 +368,146 @@ public sealed class AccountTests
         Assert.True(Find<Button>(settings, "ConnectDrive").IsEnabled);
         Assert.StartsWith("Synced at", Find<TextBlock>(settings, "DriveStatus").Text);
         Click(settings, "Cancel");
+    }
+
+    internal sealed class PausedDrive(TestDrive drive, Func<HttpRequestMessage, bool>? pause = null)
+        : DelegatingHandler(drive)
+    {
+        internal readonly TaskCompletionSource Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal readonly TaskCompletionSource Resume = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (pause?.Invoke(request) != false && Started.TrySetResult())
+                await Resume.Task.WaitAsync(ct).ConfigureAwait(false);
+            return await base.SendAsync(request, ct).ConfigureAwait(false);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task PendingDownloadLeavesEditorAndDriveActionsAvailableAndHonorsRecovery()
+    {
+        using var d = new Desktop();
+        var profile = new SyncedConnection(Id(), "Development", "before.test");
+        d.Account.Edit(state => state.Upsert(profile));
+        await d.Create();
+        var row = Find<ListBoxItem>(d.Main, "Profile-" + profile.Id);
+        var editor = await EditHost(d, profile, "after.test");
+        var pause = new PausedDrive(d.Drive);
+        using var http = new HttpClient(pause);
+        d.Account.ClientFactory = (_, checkpoint) => new DriveSyncClient(http, checkpoint);
+        var download = d.Account.BackgroundSync();
+        await pause.Started.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+        Assert.Same(row, Find<ListBoxItem>(d.Main, "Profile-" + profile.Id));
+        Assert.True(Find<Button>(d.Main, "Sync").IsEnabled);
+        Click(editor, "SaveProfile");
+        Assert.False(editor.IsVisible);
+        Assert.Equal("after.test", Assert.Single(d.Account.State.Connections).Host);
+        Click(d.Main, "Settings");
+        var settings = await SyncSettings(d.Main);
+        Assert.True(Find<Button>(settings, "ConnectDrive").IsEnabled);
+        Assert.True(Find<Button>(settings, "RecoverLinked").IsEnabled);
+        Assert.True(Find<Button>(settings, "Export").IsEnabled);
+        Assert.True(Find<Button>(settings, "Import").IsEnabled);
+        Click(settings, "RecoverLinked");
+        // A wrong key must produce a recovery error, even if another sync
+        // was already active when the user confirmed the recovery.
+        await Answer(settings, "Recover linked vault", Code());
+        Click(await Child(settings, "Confirm recovery"), "Recover");
+        Assert.True(settings.IsVisible);
+        pause.Resume.TrySetResult();
+        await download.WaitAsync(TimeSpan.FromSeconds(10), Token);
+        Click(await Child(settings, "BoostSSH"), "OK");
+        Assert.Equal("after.test", Assert.Single(d.Account.State.Connections).Host);
+        Click(settings, "Cancel");
+    }
+
+    [AvaloniaFact]
+    public async Task TrustAndSaveAnswersTheWorkerWhileDriveIsPending()
+    {
+        using var d = new WindowTests.Desktop();
+        var session = d.Add();
+        var pause = new PausedDrive(new TestDrive());
+        using var http = new HttpClient(pause);
+        d.Account.ClientFactory = (_, checkpoint) => new DriveSyncClient(http, checkpoint);
+        var sync = d.Account.Run(true, _ => Task.FromResult<(DriveVault?, string)?>((null, Code())), null, Token);
+        await pause.Started.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+        var challenge = new Packet(Op.AskHost, session.Id, "example.test",
+            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new[] { "ssh-ed25519", "YQ==", "fixture" }),
+            2222, Request: Guid.NewGuid());
+        d.App.Handle(session, challenge);
+        Click(await Child(session.Window, "Verify host key"), "Save");
+        var answer = await d.Read(Op.Answer);
+        Assert.Equal(challenge.Request, answer.Request);
+        Assert.Equal("save", answer.Text);
+        Assert.False(sync.IsCompleted);
+        pause.Resume.TrySetResult();
+        await sync.WaitAsync(TimeSpan.FromSeconds(10), Token);
+        Assert.Equal("example.test:2222", Assert.Single(d.Account.State.Hosts).Hostname);
+    }
+
+    private static (Window Gate, Task Pending) StartLock(App app, params Window[] surfaces)
+    {
+        Window? gate = null;
+        using var subscription = Window.WindowOpenedEvent.AddClassHandler<Window>((window, _) =>
+        {
+            if (window.Title == "BoostSSH · Locked") gate = window;
+        });
+        var pending = app.Unlock(surfaces);
+        Pump();
+        return (Assert.IsType<Window>(gate), pending);
+    }
+
+    [AvaloniaFact]
+    public async Task LockDiscardsTheOldVaultChoiceWithoutReopeningItAfterUnlock()
+    {
+        using var d = new Desktop();
+        const string pin = "629413";
+        d.Store.Set("pin", LockCode.Create(pin));
+        Click(d.Main, "Sync");
+        var chooser = await Child(d.Main, "Set up Google Drive");
+        var (gate, pending) = StartLock(d.App, d.Main, chooser);
+        await Until(() => !chooser.IsVisible && !d.Account.Busy);
+        Find<TextBox>(gate, "UnlockPin").Text = pin;
+        Click(gate, "Unlock");
+        await pending.WaitAsync(TimeSpan.FromSeconds(5), Token);
+        Assert.Empty(d.Main.OwnedWindows);
+        Assert.False(d.Account.State.IsLinked);
+        Click(d.Main, "Sync");
+        Click(await Child(d.Main, "Set up Google Drive"), "Cancel");
+        await Until(() => !d.Account.Busy);
+    }
+
+    [AvaloniaFact]
+    public async Task UnlockFetchesBrokerChangesBeforeResumingDeferredDrivePrompts()
+    {
+        const string pin = "629413";
+        using var profile = new ProfileFixture();
+        using var pair = await Task.Run(() => new PipePair(), Token);
+        using var broker = new CredentialBroker(profile.Store);
+        broker.Attach(new BrokerChannel(pair.A));
+        using var client = new BrokerChannel(pair.B);
+        client.Listen((_, _) => throw new InvalidOperationException());
+        using var store = new Profiles(client);
+        var app = (App)Application.Current!;
+        app.InitializeProfile(store);
+        using var account = app.Account;
+        account.RefreshBroker();
+        profile.Store.Set("pin", LockCode.Create(pin));
+        var owner = new Window { Content = new TextBlock() };
+        owner.Show();
+        var (gate, pending) = StartLock(app, owner);
+        var deferred = app.CanPrompt(owner);
+        Assert.False(deferred.IsCompleted);
+        broker.Account.Edit(state => state.Upsert(new SyncedConnection(Id(), "Updated", "remote.test")));
+        Assert.Empty(account.State.Connections);
+        Find<TextBox>(gate, "UnlockPin").Text = pin;
+        Click(gate, "Unlock");
+        Assert.True(await deferred.WaitAsync(TimeSpan.FromSeconds(5), Token));
+        Assert.Equal("remote.test", Assert.Single(account.State.Connections).Host);
+        await pending.WaitAsync(TimeSpan.FromSeconds(5), Token);
+        owner.Close();
+        Assert.False(await app.CanPrompt(owner));
     }
 
     [AvaloniaFact]
@@ -446,7 +586,7 @@ public sealed class AccountTests
             Environment.SetEnvironmentVariable("BOOSTSSH_GOOGLE_CLIENT", path);
             var browser = new WaitingBrowser();
             using var account = new Account(file.Store) { CodeReceiver = browser };
-            var signIn = account.Run(true, null);
+            var signIn = account.Run(true, null, null, Token);
             await Until(() => browser.Attempts == 1);
             Assert.True(account.SigningIn);
             Assert.Contains("Keep this window open", account.Status);
@@ -462,7 +602,7 @@ public sealed class AccountTests
             Assert.False(account.SigningIn);
             Assert.False(account.CanSignOut);
 
-            var retry = account.Run(true, null);
+            var retry = account.Run(true, null, null, Token);
             await Until(() => browser.Attempts == 2);
             browser.Response.SetException(new HttpListenerException(5, "private fixture detail"));
             await Assert.ThrowsAsync<InvalidOperationException>(() => retry);
@@ -470,7 +610,7 @@ public sealed class AccountTests
             Assert.Contains("Sync to try again", account.Status);
             Assert.DoesNotContain("private fixture detail", account.Status);
 
-            var pending = account.Run(true, null);
+            var pending = account.Run(true, null, null, Token);
             await Until(() => browser.Attempts == 3);
             account.Dispose();
             await pending.WaitAsync(Token);
@@ -891,10 +1031,10 @@ public sealed class AccountTests
             Interlocked.Increment(ref calls);
             return new DriveSyncClient(transport, checkpoint);
         };
-        await account.Run(true, _ => Task.FromResult<(DriveVault?, string)?>((null, Code())));
+        await account.Run(true, _ => Task.FromResult<(DriveVault?, string)?>((null, Code())), null, Token);
         account.Edit(state => state.Upsert(new SyncedGroup(Id(), "A")));
         account.Edit(state => state.Upsert(new SyncedGroup(Id(), "B")));
-        await account.Run(true, null);
+        await account.Run(true, null, null, Token);
         Assert.False(account.State.HasPendingChanges);
         int afterSync = Volatile.Read(ref calls);
         // Wait beyond the normal five-second debounce period.
@@ -912,31 +1052,29 @@ public sealed class AccountTests
         account.ClientFactory = (_, checkpoint) => new DriveSyncClient(transport, checkpoint);
         await Assert.ThrowsAsync<InvalidOperationException>(account.TranscriptClient);
         await Assert.ThrowsAsync<InvalidOperationException>(() => account.Shared((_, _, _) => Task.FromResult<TeamView?>(null)));
-        await account.Run(true, null);
+        await account.Run(true, null, null, Token);
         await account.Run(true, async vaults =>
         {
             Assert.Empty(vaults);
             Assert.True(account.Busy);
             Assert.False(account.CanSignOut);
-            Assert.Throws<InvalidOperationException>(() => account.Edit(_ => { }));
-            Assert.Throws<InvalidOperationException>(account.SignOut);
-            await Assert.ThrowsAsync<InvalidOperationException>(() => account.Import(Stream.Null, "test"));
-            await account.Run(true, null);
+            account.Edit(s => s.Upsert(new SyncedGroup(Id(), "During setup")));
+            await Task.Yield();
             return (null, Code());
-        });
+        }, null, Token);
+        Assert.Equal("During setup", Assert.Single(account.State.Groups).Name);
         await account.Shared(async (_, _, _) =>
         {
-            await Assert.ThrowsAsync<InvalidOperationException>(() => account.Run(true, null, Code()));
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                account.Shared((_, _, _) => Task.FromResult<TeamView?>(null)));
+            account.Edit(s => s.Upsert(new SyncedGroup(Id(), "During collection read")));
             await account.BackgroundSync();
+            Assert.False(account.State.HasPendingChanges);
             return null;
         });
         await Assert.ThrowsAsync<InvalidOperationException>(account.TranscriptClient);
         using var otherProfile = new ProfileFixture();
         using var other = new Account(otherProfile.Store) { ClientFactory = account.ClientFactory };
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            other.Run(true, _ => Task.FromResult<(DriveVault?, string)?>((null, Code()))));
+            other.Run(true, _ => Task.FromResult<(DriveVault?, string)?>((null, Code())), null, Token));
         Assert.False(other.State.IsLinked);
         account.Edit(s => s.Upsert(new SyncedIdentity(Id(), "A", "Alice", Password: "synthetic")));
         drive.LoseReceipt = true;
@@ -966,7 +1104,7 @@ public sealed class AccountTests
         account.ClientFactory = (_, checkpoint) => new DriveSyncClient(transport, checkpoint);
         int changes = 0;
         account.Changed += () => changes++;
-        await account.Run(true, _ => Task.FromResult<(DriveVault?, string)?>((null, Code())));
+        await account.Run(true, _ => Task.FromResult<(DriveVault?, string)?>((null, Code())), null, Token);
         var source = SyncState.CreateLocal();
         source.Upsert(new SyncedSnippet(Id(), "Imported", "echo hello"));
         string path = Path.Combine(profile.Folder, "fixture.json");
@@ -1003,7 +1141,7 @@ public sealed class AccountTests
             await File.WriteAllTextAsync(config, "{}", Token);
             await Assert.ThrowsAsync<InvalidDataException>(() => reopened.Shared((_, _, _) => Task.FromResult<TeamView?>(null)));
             File.Delete(config);
-            await Assert.ThrowsAsync<InvalidOperationException>(() => reopened.Run(true, null));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => reopened.Run(true, null, null, Token));
             Assert.Contains("Google Drive sign-in is unavailable", reopened.Status);
         }
         finally { Environment.SetEnvironmentVariable("BOOSTSSH_GOOGLE_CLIENT", old); }
