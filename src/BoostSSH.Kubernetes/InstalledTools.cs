@@ -4,9 +4,17 @@ using BoostSSH.Protection;
 
 namespace BoostSSH.Kubernetes;
 
+internal enum InstalledTool { Kubectl, Helm }
+internal enum ToolFailureReason { NotFound, CannotStart, InvalidClient, TimedOut }
+internal sealed record ToolFailure(InstalledTool Tool, ToolFailureReason Reason);
+
 // Only fixed, public diagnostics from this type cross the control pipe.
 internal sealed class ToolUnavailableException(string message =
-    "This device could not start the Kubernetes tool. Check app permissions and device restrictions.") : Exception(message);
+    "This device could not start the Kubernetes tool. Check app permissions and device restrictions.",
+    ToolFailure? failure = null) : Exception(message)
+{
+    internal ToolFailure? Failure { get; } = failure;
+}
 
 internal static class InstalledTools
 {
@@ -22,7 +30,7 @@ internal static class InstalledTools
         try { await VersionAsync(kubectl, false, folder, ClusterActions.Execute, token); }
         catch (Exception error) when (error is System.ComponentModel.Win32Exception or UnauthorizedAccessException)
         {
-            throw new ToolUnavailableException();
+            throw new ToolUnavailableException(failure: new(InstalledTool.Kubectl, ToolFailureReason.CannotStart));
         }
     }
 
@@ -37,6 +45,7 @@ internal static class InstalledTools
         string binary = OperatingSystem.IsWindows() ? name + ".exe" : name;
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         string workingDirectory = Path.TrimEndingDirectorySeparator(Environment.CurrentDirectory);
+        bool unusable = false;
         foreach (string entry in (path ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
         {
             string dir = OperatingSystem.IsWindows() ? entry.Trim().Trim('"') : entry;
@@ -47,10 +56,11 @@ internal static class InstalledTools
                 dir = Path.TrimEndingDirectorySeparator(Path.GetFullPath(dir));
                 if (string.Equals(dir, workingDirectory, comparison)) continue;
                 var candidate = new FileInfo(Path.Combine(dir, binary));
-                if (!candidate.Exists || candidate.Length == 0) continue;
+                if (!candidate.Exists) continue;
+                if (candidate.Length == 0) { unusable = true; continue; }
                 if (OperatingSystem.IsLinux() &&
                     (candidate.UnixFileMode & (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) == 0)
-                    continue;
+                { unusable = true; continue; }
                 // Keep the same image open through launch. On Linux the
                 // executable path is the held file descriptor (see LaunchPath).
                 return candidate.Open(FileMode.Open, FileAccess.Read, FileShare.Read);
@@ -60,7 +70,11 @@ internal static class InstalledTools
                 // A stale PATH directory should not conceal an installed client.
             }
         }
-        throw new ToolUnavailableException($"Install {name}, add its folder to PATH, then restart BoostSSH.");
+        throw new ToolUnavailableException(unusable
+            ? $"The {name} executable on PATH is empty or cannot be executed. Check its installation and permissions."
+            : $"Install {name}, add its folder to PATH, then restart BoostSSH.",
+            new(helm ? InstalledTool.Helm : InstalledTool.Kubectl,
+                unusable ? ToolFailureReason.CannotStart : ToolFailureReason.NotFound));
     }
 
     // Check client identity before creating a kubeconfig. Neither command
@@ -80,7 +94,8 @@ internal static class InstalledTools
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
         {
-            throw new ToolUnavailableException("The Kubernetes client version check timed out. Check the installation on PATH.");
+            throw new ToolUnavailableException("The Kubernetes client version check timed out. Check the installation on PATH.",
+                new(helm ? InstalledTool.Helm : InstalledTool.Kubectl, ToolFailureReason.TimedOut));
         }
         catch (InvalidOperationException)
         {
@@ -115,5 +130,6 @@ internal static class InstalledTools
 
     private static ToolUnavailableException InvalidClient(bool helm) => new(helm
         ? "Cannot identify Helm on PATH. Install Helm 3 or later and restart BoostSSH."
-        : "Cannot identify kubectl on PATH. Install the Kubernetes kubectl client and restart BoostSSH.");
+        : "Cannot identify kubectl on PATH. Install the Kubernetes kubectl client and restart BoostSSH.",
+        new(helm ? InstalledTool.Helm : InstalledTool.Kubectl, ToolFailureReason.InvalidClient));
 }

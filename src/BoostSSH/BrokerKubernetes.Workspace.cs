@@ -4,13 +4,20 @@ using BoostSSH.Kubernetes;
 
 namespace BoostSSH;
 
+internal sealed record KubeConnectionReply(Guid Session, string? Error = null, ToolFailure? Failure = null)
+{
+    internal Guid Checked() => Error != null ? throw new ToolUnavailableException(Error, Failure)
+        : Session != Guid.Empty ? Session : throw new InvalidDataException("Invalid workspace reply.");
+}
+
 internal sealed partial class BrokerKubernetes
 {
     public KubeRoute[] Routes() => broker.Call<KubeRoute[]>("kube.routes");
     public async Task<Guid> ConnectAsync(KubeEdit edit, CancellationToken token)
     {
-        var task = broker.Request<Guid>("kube.connect", edit);
-        try { return await task.WaitAsync(token); }
+        token.ThrowIfCancellationRequested();
+        var task = broker.Request<KubeConnectionReply>("kube.connect", edit);
+        try { return (await task.WaitAsync(token)).Checked(); }
         catch (OperationCanceledException)
         {
             _ = CloseLate(task);
@@ -18,9 +25,13 @@ internal sealed partial class BrokerKubernetes
         }
     }
 
-    private async Task CloseLate(Task<Guid> task)
+    private async Task CloseLate(Task<KubeConnectionReply> task)
     {
-        try { await ExchangeAsync(new(await task, Guid.Empty, "close", new()), default); }
+        try
+        {
+            var reply = await task;
+            if (reply.Session != Guid.Empty) await ExchangeAsync(new(reply.Session, Guid.Empty, "close", new()), default);
+        }
         catch (Exception) { }
     }
 
@@ -146,10 +157,10 @@ internal sealed partial class CredentialBroker
                 workspaceViews.Add(id, new(id, edit, profile.Selected.Server, label, []));
                 workspaces.Add(id, session);
                 session = null;
-                return id;
+                return new KubeConnectionReply(id);
             }
         }
-        catch (ToolUnavailableException e) { throw new InvalidDataException(e.Message); }
+        catch (ToolUnavailableException e) { return new KubeConnectionReply(Guid.Empty, e.Message, e.Failure); }
         catch (InvalidDataException) { throw; }
         catch (Exception) { throw new InvalidDataException("Could not open the Kubernetes workspace. Check authentication, trust and the access route."); }
         finally

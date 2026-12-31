@@ -45,7 +45,8 @@ public sealed class BrokerKubernetesTests
         internal Fixture(RunQuery execute, string? engine = null, Func<string, CancellationToken, Task>? verify = null)
         {
             broker = engine == null
-                ? new(profile.Store) { OpenKubernetes = () => new(profile.Folder, execute) }
+                ? new(profile.Store) { OpenKubernetes = () => new(profile.Folder, execute),
+                    CheckWorkspaceClient = verify ?? InstalledTools.VerifyKubectlAsync }
                 : new(profile.Store) { OpenKubernetes = () => new(profile.Folder, execute),
                     CheckWorkspaceClient = verify ?? ((_, _) => Task.CompletedTask),
                     WorkspaceImage = release => release.Minor == 37 ? File.OpenRead(engine) : throw new FileNotFoundException() };
@@ -110,11 +111,74 @@ public sealed class BrokerKubernetesTests
     public async Task WorkspaceSessionChecksClientBeforeIssuingPrivateHandle()
     {
         using var f = new Fixture((_, _, _, _, _) => throw new Exception(), "unused",
-            (_, _) => throw new ToolUnavailableException("Please install kubectl on PATH."));
+            (_, _) => throw new ToolUnavailableException("Please install kubectl on PATH.",
+                new(InstalledTool.Kubectl, ToolFailureReason.NotFound)));
         var edit = f.Import();
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => f.Window.ConnectAsync(edit, TestContext.Current.CancellationToken));
+        var error = await Assert.ThrowsAsync<ToolUnavailableException>(() => f.Window.ConnectAsync(edit, TestContext.Current.CancellationToken));
+        Assert.Equal(new(InstalledTool.Kubectl, ToolFailureReason.NotFound), error.Failure);
         Assert.Contains("kubectl", error.Message);
         Assert.DoesNotContain("fixture-token", error.Message);
+    }
+
+    [Theory]
+    [InlineData((int)ToolFailureReason.NotFound)]
+    [InlineData((int)ToolFailureReason.CannotStart)]
+    [InlineData((int)ToolFailureReason.InvalidClient)]
+    [InlineData((int)ToolFailureReason.TimedOut)]
+    public async Task ClientOnlyCheckPreservesFailureClassificationWithoutAProfileOrCluster(int reason)
+    {
+        var failure = new ToolFailure(InstalledTool.Kubectl, (ToolFailureReason)reason);
+        int checks = 0;
+        using var f = new Fixture((_, _, _, _, _) => throw new Exception("Must not query a cluster"), "unused",
+            (root, _) =>
+            {
+                checks++;
+                Assert.False(File.Exists(Path.Combine(root, "config")));
+                throw new ToolUnavailableException("Check the kubectl installation.", failure);
+            });
+        var error = await Assert.ThrowsAsync<ToolUnavailableException>(() =>
+            f.Window.CheckKubectlAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(failure, error.Failure);
+        Assert.Equal("Check the kubectl installation.", error.Message);
+        Assert.Equal(1, checks);
+        Assert.Empty(f.Window.List());
+    }
+
+    [Fact]
+    public async Task ClientOnlyCheckCanSucceedAfterInstallationAndSanitizesUnexpectedErrors()
+    {
+        int checks = 0;
+        using var f = new Fixture((_, _, _, _, _) => throw new Exception("Must not query a cluster"), "unused",
+            (_, _) => ++checks switch
+            {
+                1 => throw new ToolUnavailableException("Install kubectl.", new(InstalledTool.Kubectl, ToolFailureReason.NotFound)),
+                2 => Task.CompletedTask,
+                _ => throw new IOException("private local path")
+            });
+        await Assert.ThrowsAsync<ToolUnavailableException>(() => f.Window.CheckKubectlAsync(TestContext.Current.CancellationToken));
+        await f.Window.CheckKubectlAsync(TestContext.Current.CancellationToken);
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => f.Window.CheckKubectlAsync(TestContext.Current.CancellationToken));
+        Assert.DoesNotContain("private local path", error.Message);
+    }
+
+    [Fact]
+    public async Task ClientOnlyCheckCancellationReachesTheBrokerAndReleasesTheNextCheck()
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int checks = 0;
+        using var f = new Fixture((_, _, _, _, _) => throw new Exception(), "unused", async (_, token) =>
+        {
+            if (++checks > 1) return;
+            started.SetResult();
+            await Task.Delay(Timeout.Infinite, token);
+        });
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var check = f.Window.CheckKubectlAsync(stop.Token);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(3), TestContext.Current.CancellationToken);
+        await stop.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => check);
+        await f.Window.CheckKubectlAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(2, checks);
     }
 
     [Fact]
