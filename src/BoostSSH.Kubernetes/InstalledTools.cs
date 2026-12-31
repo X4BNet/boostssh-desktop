@@ -34,10 +34,35 @@ internal static class InstalledTools
         }
     }
 
-    // Resolve only a fixed tool name in the broker's PATH. Never rely on
+    // Resolve only a fixed tool name in explicit PATH directories. Never rely on
     // Windows' implicit current-directory search, PATHEXT, or a shell.
-    internal static FileStream Open(bool helm = false) =>
-        Open(helm, Environment.GetEnvironmentVariable("PATH"));
+    internal static FileStream Open(bool helm = false)
+    {
+        string? path = Environment.GetEnvironmentVariable("PATH");
+        if (OperatingSystem.IsWindows())
+            path = WindowsPath(path, target => Environment.GetEnvironmentVariable("PATH", target));
+        return Open(helm, path);
+    }
+
+    internal static string WindowsPath(string? inherited, Func<EnvironmentVariableTarget, string?> read)
+    {
+        var paths = new List<string> { inherited ?? "" };
+        // A running tray broker predates installations. Read the current Windows
+        // registrations too, while retaining deliberate process-PATH precedence.
+        foreach (var target in new[] { EnvironmentVariableTarget.Machine, EnvironmentVariableTarget.User })
+        {
+            try
+            {
+                if (read(target) is { Length: > 0 } registered)
+                    paths.Add(Environment.ExpandEnvironmentVariables(registered));
+            }
+            catch (Exception error) when (error is System.Security.SecurityException or UnauthorizedAccessException or IOException)
+            {
+                // Restricted registry access must not hide the inherited PATH.
+            }
+        }
+        return string.Join(Path.PathSeparator, paths);
+    }
 
     internal static FileStream Open(bool helm, string? path)
     {
@@ -57,6 +82,15 @@ internal static class InstalledTools
                 if (string.Equals(dir, workingDirectory, comparison)) continue;
                 var candidate = new FileInfo(Path.Combine(dir, binary));
                 if (!candidate.Exists) continue;
+                // WinGet's portable command is a zero-length symbolic link.
+                // Validate and hold the final image, rather than the link metadata.
+                if (candidate.LinkTarget != null)
+                {
+                    if (candidate.ResolveLinkTarget(true) is not FileInfo target ||
+                        target.FullName.StartsWith(@"\\", StringComparison.Ordinal) ||
+                        target.FullName.StartsWith("//", StringComparison.Ordinal)) continue;
+                    candidate = target;
+                }
                 if (candidate.Length == 0) { unusable = true; continue; }
                 if (OperatingSystem.IsLinux() &&
                     (candidate.UnixFileMode & (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) == 0)

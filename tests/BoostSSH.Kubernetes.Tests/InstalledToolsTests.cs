@@ -78,6 +78,52 @@ public sealed class InstalledToolsTests
         }
     }
 
+    [Fact]
+    public void RegisteredWindowsPathFindsAClientInstalledAfterTheBrokerStarted()
+    {
+        using var folder = new TestFolder();
+        string? registration = null;
+        string PathNow() => InstalledTools.WindowsPath(Path.Combine(folder.Root, "old-bin"),
+            target => target == EnvironmentVariableTarget.User ? registration : null);
+        Assert.Throws<ToolUnavailableException>(() => InstalledTools.Open(false, PathNow()));
+        var expected = Fixture(Path.Combine(folder.Root, "new-bin"), false);
+        registration = Path.GetDirectoryName(expected);
+        using var client = InstalledTools.Open(false, PathNow());
+        Assert.Equal(expected, client.Name);
+    }
+
+    [Fact]
+    public void RegisteredWindowsPathPreservesTheExplicitClientAndHandlesRestrictedRegistryAccess()
+    {
+        using var folder = new TestFolder();
+        var explicitClient = Fixture(Path.Combine(folder.Root, "explicit"), false);
+        var registered = Fixture(Path.Combine(folder.Root, "registered"), false);
+        using (var client = InstalledTools.Open(false, InstalledTools.WindowsPath(Path.GetDirectoryName(explicitClient),
+            _ => Path.GetDirectoryName(registered)))) Assert.Equal(explicitClient, client.Name);
+        using (var client = InstalledTools.Open(false, InstalledTools.WindowsPath(Path.GetDirectoryName(explicitClient),
+            _ => throw new System.Security.SecurityException()))) Assert.Equal(explicitClient, client.Name);
+        using (var client = InstalledTools.Open(false, InstalledTools.WindowsPath(null,
+            target => target == EnvironmentVariableTarget.Machine ? throw new UnauthorizedAccessException()
+                : Path.GetDirectoryName(registered)))) Assert.Equal(registered, client.Name);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CommandLinksUseTheFinalExecutableInsteadOfTheLinkLength(bool helm)
+    {
+        using var folder = new TestFolder();
+        var expected = Fixture(Path.Combine(folder.Root, "package"), helm);
+        var bin = Directory.CreateDirectory(Path.Combine(folder.Root, "links")).FullName;
+        var link = Path.Combine(bin, Path.GetFileName(expected));
+        try { File.CreateSymbolicLink(link, expected); }
+        catch (UnauthorizedAccessException) { Assert.Skip("Requires permission to create symbolic links."); }
+        using var client = InstalledTools.Open(helm, bin);
+        Assert.NotEqual(link, client.Name);
+        Assert.EndsWith(Path.Combine("package", Path.GetFileName(expected)), client.Name);
+        Assert.Equal("test", File.ReadAllText(VerifiedExecutable.LaunchPath(client)));
+    }
+
     [Theory]
     [InlineData("""{"clientVersion":{"gitVersion":"v1.38.0+k3s1"}}""", false, "v1.38.0+k3s1")]
     [InlineData("""{"clientVersion":{"gitVersion":"v1.37.2-rc.1"}}""", false, "v1.37.2-rc.1")]

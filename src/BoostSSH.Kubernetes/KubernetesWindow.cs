@@ -90,6 +90,9 @@ public sealed partial class KubernetesWindow : Window
         operations.ItemTemplate = new FuncDataTemplate<Operation>((operation, _) => Choice(Caption(operation)));
         operations.SelectedItem = Operation.Pods;
         changeIcon.IsVisible = editIcon != null;
+        profiles.VerticalAlignment = changeIcon.VerticalAlignment = import.VerticalAlignment = remove.VerticalAlignment
+            = VerticalAlignment.Stretch;
+        profiles.VerticalContentAlignment = VerticalAlignment.Center;
         ToolTip.SetTip(changeIcon, "Change the icon of this saved Kubernetes profile");
         void RefreshIcons()
         {
@@ -711,7 +714,8 @@ public sealed partial class KubernetesWindow : Window
 
     private static TextBlock Choice(string text)
     {
-        var value = new TextBlock { Text = text, TextTrimming = TextTrimming.CharacterEllipsis };
+        var value = new TextBlock { Text = text, TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center };
         ToolTip.SetTip(value, text);
         return value;
     }
