@@ -21,6 +21,9 @@ public sealed partial class LocaleUiTests
         public KubeProfileView Import(byte[] data) => profile;
         public KubeProfileView[] Save(KubeEdit edit) => [profile];
         public KubeProfileView[] Remove(Guid id) => throw new InvalidOperationException();
+        public Task<Guid> ConnectAsync(KubeEdit edit, CancellationToken token) =>
+            throw new ToolUnavailableException("Install kubectl and add it to PATH.", new(InstalledTool.Kubectl, ToolFailureReason.NotFound));
+        public Task CheckKubectlAsync(CancellationToken token) => Task.CompletedTask;
         public Task<string> RunAsync(KubeEdit edit, Query query, QueryProgress progress, CancellationToken token)
         {
             if (query.Operation == Operation.ConnectionInfo)
@@ -112,6 +115,15 @@ public sealed partial class LocaleUiTests
             close.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             PumpLayout();
             Assert.Empty(window.OwnedWindows);
+            Click("Workspace");
+            foreach (var platform in Enum.GetValues<KubectlPlatform>())
+            {
+                Find<ComboBox>("InstallPlatform").SelectedIndex = (int)platform;
+                Observe("kube-install-" + platform.ToString().ToLowerInvariant(), window);
+            }
+            Click("CheckClient");
+            Observe("kube-install-ready", window);
+            Click("BackToProfile");
         }
         finally { window.Close(); }
         var workspace = new KubeWorkspaceWindow(new WorkspaceClient(profiles, Guid.NewGuid()),

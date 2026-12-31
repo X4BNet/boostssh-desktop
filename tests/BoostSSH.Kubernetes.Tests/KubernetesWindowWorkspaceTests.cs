@@ -13,7 +13,7 @@ using Xunit;
 
 namespace BoostSSH.Kubernetes.Tests;
 
-public sealed class KubernetesWindowWorkspaceTests
+public sealed partial class KubernetesWindowWorkspaceTests
 {
     private sealed class Profiles : IKubeProfiles
     {
@@ -22,6 +22,8 @@ public sealed class KubernetesWindowWorkspaceTests
         internal bool Empty, FailSave, Closed;
         internal KubeEdit? Saved;
         internal Func<CancellationToken, Task<Guid>> Connect = _ => Task.FromResult(Guid.NewGuid());
+        internal Func<CancellationToken, Task> CheckClient = _ => Task.CompletedTask;
+        internal int ClientChecks;
         internal readonly List<KubeEdit> Attempts = [];
         internal readonly List<WorkspaceMessage> Calls = [];
         internal QueryProgress? Progress;
@@ -62,6 +64,11 @@ public sealed class KubernetesWindowWorkspaceTests
             Attempts.Add(edit);
             return Connect(token);
         }
+        public Task CheckKubectlAsync(CancellationToken token)
+        {
+            ClientChecks++;
+            return CheckClient(token);
+        }
         public Task<WorkspaceFrame> ExchangeAsync(WorkspaceMessage message, CancellationToken token)
         {
             Calls.Add(message);
@@ -81,9 +88,10 @@ public sealed class KubernetesWindowWorkspaceTests
         internal KubeWorkspaceWindow? Workspace;
         private readonly IDisposable watch;
 
-        internal Fixture(Profiles profiles, Guid? selected = null)
+        internal Fixture(Profiles profiles, Guid? selected = null, bool connect = false, Func<Uri, Task>? guide = null)
         {
-            Editor = new(profiles, selected: selected);
+            Editor = new(profiles, selected: selected, connect: connect)
+            { OpenInstallationGuide = guide ?? (_ => throw new InvalidOperationException("Unexpected guide launch")) };
             watch = Window.WindowOpenedEvent.AddClassHandler<KubeWorkspaceWindow>((window, _) => Workspace = window);
             Editor.Show();
             Pump();

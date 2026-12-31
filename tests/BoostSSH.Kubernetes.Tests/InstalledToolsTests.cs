@@ -73,6 +73,8 @@ public sealed class InstalledToolsTests
             Assert.Contains("PATH", error.Message);
             Assert.Contains(helm ? "helm" : "kubectl", error.Message);
             Assert.DoesNotContain(folder.Root, error.Message);
+            Assert.Equal(helm ? InstalledTool.Helm : InstalledTool.Kubectl, error.Failure!.Tool);
+            Assert.Equal(path == folder.Root ? ToolFailureReason.CannotStart : ToolFailureReason.NotFound, error.Failure.Reason);
         }
     }
 
@@ -101,6 +103,7 @@ public sealed class InstalledToolsTests
         var error = Assert.Throws<ToolUnavailableException>(() => InstalledTools.ParseVersion(reply, helm));
         Assert.Contains("PATH", error.Message);
         Assert.DoesNotContain(reply, error.Message);
+        Assert.Equal(new(helm ? InstalledTool.Helm : InstalledTool.Kubectl, ToolFailureReason.InvalidClient), error.Failure);
     }
 
     [Fact]

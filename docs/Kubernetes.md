@@ -8,6 +8,10 @@
 4. Select **Kubernetes…** beside Saved connections or **Manage… → Kubernetes…**. Choose **Import kubeconfig…** for a trusted file, or **Set up…** for context selection, paste or manual entry. Review the server, credentials, access route and namespace. Choose **Save** to keep the profile in your address book.
 5. Select **Open workspace** for the cluster browser. For a text snapshot over the same direct or SSH route, select **Pods → Run query**. Open **Info…** for the installed client and server versions.
 
+If kubectl is missing when you open a connection, BoostSSH shows an installation page with instructions for Windows, Ubuntu Desktop, other Linux and macOS. The operating system is selected automatically; you can change it to view another guide. Use **Copy command** to copy the installation command, or **Open official guide** for alternative installation methods. The macOS instructions cover kubectl; published BoostSSH Desktop builds target Windows and Linux.
+
+After installing, open a new terminal and run `kubectl version --client --output=json`. Choose **Check again** in BoostSSH to verify the local client without contacting the cluster. Once it succeeds, choose **Continue to connection**. **Back** returns to your profile with its unsaved selections intact. If the installation changed PATH, fully exit BoostSSH, including its background tray instance, and reopen it so the background process inherits the new PATH. Installing into a directory already on that PATH can be detected immediately by **Check again**.
+
 BoostSSH does not download or install CLI tools. It resolves fixed native executable names using absolute PATH directories. Use trusted installation directories. Only the selected cluster's settings apply to the operation. Arbitrary kubeconfig credential programs, inherited kubeconfig contexts and Helm plugins are disabled.
 
 ## Profiles and access

@@ -33,12 +33,15 @@ internal partial interface IKubeProfiles
     bool SupportsBash => false;
     IWorkspaceTerminal OpenBash(Func<string, CancellationToken, Task<string>> query) => throw new NotSupportedException();
     KubeRoute[] Routes() => [];
+    Task CheckKubectlAsync(CancellationToken token) => throw new NotSupportedException();
     Task<Guid> ConnectAsync(KubeEdit edit, CancellationToken token) => throw new NotSupportedException();
     Task<WorkspaceFrame> ExchangeAsync(WorkspaceMessage message, CancellationToken token) => throw new NotSupportedException();
 }
 
 internal sealed partial class KubeProfiles
 {
+    public Task CheckKubectlAsync(CancellationToken token) => InstalledTools.VerifyKubectlAsync(store.Folder, token);
+
     internal LocalProfile ResolveWorkspace(KubeEdit edit) => Resolve(edit, store.Load());
     internal string WorkspaceRoot => store.Folder;
 

@@ -594,6 +594,8 @@ public sealed partial class KubernetesWindow : Window
             client = null;
         }
         catch (OperationCanceledException) { ShowStatus("Connection cancelled.", true); }
+        catch (ToolUnavailableException ex) when (ex.Failure is { Tool: InstalledTool.Kubectl } && !stop.IsCancellationRequested)
+        { if (!closing) ShowKubectlHelp(ex); }
         catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException or ToolUnavailableException)
         { ShowStatus(ex.Message, true); }
         catch (Exception) { ShowStatus("Could not start the Kubernetes workspace.", true); }
