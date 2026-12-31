@@ -60,7 +60,9 @@ public sealed partial class KubernetesWindow
                 Label("Use a kubectl version within one minor release of your cluster's API server. Package-manager defaults may be too new for an older cluster."),
                 compatibility,
                 Label("After installing, open a new terminal and verify the client:"), verify, copyVerify,
-                Label("If you changed PATH, fully exit BoostSSH, including its background tray instance, then reopen it. Check again uses the PATH inherited when BoostSSH started."),
+                Label(OperatingSystem.IsWindows()
+                    ? "After installing, choose Check again. BoostSSH also checks the current Windows PATH, so newly registered installation folders can be found without restarting."
+                    : "If you changed PATH, fully exit BoostSSH, including its background tray instance, then reopen it. Check again uses the PATH inherited when BoostSSH started."),
                 message
             }
         };

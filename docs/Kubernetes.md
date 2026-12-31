@@ -2,7 +2,7 @@
 
 ## Before connecting
 
-1. Install kubectl using the upstream instructions for [Windows](https://kubernetes.io/docs/tasks/tools/install-kubectl-windows/) or [Linux](https://kubernetes.io/docs/tasks/tools/install-kubectl-linux/). Put its containing directory on PATH. Restart BoostSSH, including any background tray instance, so it inherits the new PATH.
+1. Install kubectl using the upstream instructions for [Windows](https://kubernetes.io/docs/tasks/tools/install-kubectl-windows/) or [Linux](https://kubernetes.io/docs/tasks/tools/install-kubectl-linux/). Put its containing directory on PATH. Windows also checks the current registered user and system PATH, including WinGet's command links. On Linux, restart BoostSSH, including any background tray instance, if PATH changed.
 2. In a new terminal run `kubectl version --client -o json`. Use a client compatible with the server's [version skew policy](https://kubernetes.io/releases/version-skew-policy/). A terminal alias or a command only available inside WSL does not provide a native Windows executable.
 3. For **Quick query → Helm releases** and **Helm history**, install the [Helm CLI](https://helm.sh/docs/intro/install/) on PATH too. The workspace's Applications page uses the packaged Helm library.
 4. Select **Kubernetes…** beside Saved connections or **Manage… → Kubernetes…**. Choose **Import kubeconfig…** for a trusted file, or **Set up…** for context selection, paste or manual entry. Review the server, credentials, access route and namespace. Choose **Save** to keep the profile in your address book.
@@ -10,9 +10,9 @@
 
 If kubectl is missing when you open a connection, BoostSSH shows an installation page with instructions for Windows, Ubuntu Desktop, other Linux and macOS. The operating system is selected automatically; you can change it to view another guide. Use **Copy command** to copy the installation command, or **Open official guide** for alternative installation methods. The macOS instructions cover kubectl; published BoostSSH Desktop builds target Windows and Linux.
 
-After installing, open a new terminal and run `kubectl version --client --output=json`. Choose **Check again** in BoostSSH to verify the local client without contacting the cluster. Once it succeeds, choose **Continue to connection**. **Back** returns to your profile with its unsaved selections intact. If the installation changed PATH, fully exit BoostSSH, including its background tray instance, and reopen it so the background process inherits the new PATH. Installing into a directory already on that PATH can be detected immediately by **Check again**.
+After installing, open a new terminal and run `kubectl version --client --output=json`. Choose **Check again** in BoostSSH to verify the local client without contacting the cluster. Once it succeeds, choose **Continue to connection**. **Back** returns to your profile with its unsaved selections intact. On Windows, newly registered PATH folders are checked immediately, and command links are resolved to their installed executable. On Linux, fully exit BoostSSH, including its background tray instance, and reopen it if PATH changed. Installing into a directory already on the inherited PATH can be detected immediately on either platform.
 
-BoostSSH does not download or install CLI tools. It resolves fixed native executable names using absolute PATH directories. Use trusted installation directories. Only the selected cluster's settings apply to the operation. Arbitrary kubeconfig credential programs, inherited kubeconfig contexts and Helm plugins are disabled.
+BoostSSH does not download or install CLI tools. It resolves fixed native executable names using absolute PATH directories. A running Windows process's PATH takes precedence over newly registered user and system entries. Use trusted installation directories. Only the selected cluster's settings apply to the operation. Arbitrary kubeconfig credential programs, inherited kubeconfig contexts and Helm plugins are disabled.
 
 ## Profiles and access
 
