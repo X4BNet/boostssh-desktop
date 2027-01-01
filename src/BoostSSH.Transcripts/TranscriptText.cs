@@ -167,6 +167,38 @@ internal sealed class TranscriptText
                 }
             }
         }
+        else if (!alternate && identifier is "C" or "a" or "D" or "G" or "`")
+        {
+            // CUF/HPR, CUB and CHA/HPA. Missing and zero parameters mean one.
+            int amount = Math.Clamp(parameters.GetParam(0), 1, MaxLineLength);
+            int column = identifier switch
+            {
+                "C" or "a" => cursor + amount,
+                "D" => cursor - amount,
+                _ => amount - 1
+            };
+            cursor = Math.Clamp(column, 0, MaxLineLength - 1);
+            if (cursor < line.Length && char.IsLowSurrogate(line[cursor])) --cursor;
+        }
+        else if (!alternate && cursor < line.Length && identifier is "X" or "P" or "@")
+        {
+            // ECH, DCH and ICH leave the cursor in place. Treat a surrogate pair
+            // as a unit at both the edit boundary and the retained line limit.
+            int count = Math.Clamp(parameters.GetParam(0), 1, MaxLineLength - cursor);
+            if (identifier == "@")
+            {
+                int keep = MaxLineLength - count;
+                if (keep < line.Length && char.IsLowSurrogate(line[keep])) --keep;
+                if (keep < line.Length) line.Length = keep;
+                if (cursor < line.Length) line.Insert(cursor, " ", count);
+                return;
+            }
+            int end = Math.Min(cursor + count, line.Length);
+            if (end < line.Length && char.IsLowSurrogate(line[end])) ++end;
+            if (identifier == "P") line.Remove(cursor, end - cursor);
+            else if (end == line.Length) line.Length = cursor;
+            else for (int i = cursor; i < end; ++i) line[i] = ' ';
+        }
         else if (!alternate && identifier == "K")
         {
             int mode = parameters.GetParam(0);

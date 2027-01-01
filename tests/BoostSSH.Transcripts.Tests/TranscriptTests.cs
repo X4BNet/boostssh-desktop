@@ -69,6 +69,33 @@ public sealed class TranscriptTests
         Assert.Equal(expected, Assert.Single(events).Text);
     }
 
+    [Theory]
+    [InlineData("🙂Z\r\e[X", "  Z")]
+    [InlineData("🙂Z\r\e[P", "Z")]
+    [InlineData("🙂Z\e[2D!", "!Z")]
+    [InlineData("abc\e[99D\e[99P!", "!")]
+    [InlineData("abc\r\e[99X!", "!")]
+    [InlineData("abc\r\e[2C\e[PZ", "abZ")]
+    [InlineData("abc\r\e[2C\e[@Z", "abZc")]
+    public void InlineEditsKeepScalarsIntactAndPreserveTheCursor(string input, string expected)
+    {
+        List<TranscriptEvent> events = [];
+        var text = new TranscriptText(events.Add);
+        text.Accept(Encoding.UTF8.GetBytes(input), 1, true);
+        Assert.Equal(expected, Assert.Single(events).Text);
+    }
+
+    [Fact]
+    public void InlineEditsStayWithinTheLineLimit()
+    {
+        List<TranscriptEvent> events = [];
+        var text = new TranscriptText(events.Add);
+        text.Accept(Encoding.UTF8.GetBytes(new string('a', 8190) + "🙂\r\e[@!\n"), 1);
+        text.Accept("\e[999999CX\n\e[999999GY\n"u8, 2, true);
+        Assert.Equal(["!" + new string('a', 8190), new string(' ', 8191) + "X", new string(' ', 8191) + "Y"],
+            events.Select(e => e.Text));
+    }
+
     [Fact]
     public void ProjectorHandlesSplitUtf8ReturnBackspaceTabsAndControlStrings()
     {

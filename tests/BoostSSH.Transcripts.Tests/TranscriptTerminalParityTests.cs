@@ -214,6 +214,30 @@ public sealed class TranscriptTerminalParityTests
         Assert.DoesNotContain(Hidden, probe.Output);
     }
 
+    [Theory]
+    [InlineData("abc\e[2DZ", "aZc")]
+    [InlineData("abc\e[0DZ", "abZ")]
+    [InlineData("abc\e[99DZ", "Zbc")]
+    [InlineData("abc\r\e[CX", "aXc")]
+    [InlineData("abc\r\e[5CX", "abc  X")]
+    [InlineData("abc\e[2GX", "aXc")]
+    [InlineData("abc\e[GZ", "Zbc")]
+    [InlineData("abc\e[2`X", "aXc")]
+    [InlineData("abc\r\e[2aX", "abX")]
+    [InlineData("abcde\r\e[2X", "  cde")]
+    [InlineData("abcde\r\e[X", " bcde")]
+    [InlineData("abcde\r\e[2P", "cde")]
+    [InlineData("abcde\r\e[P!", "!cde")]
+    [InlineData("abcde\r\e[2@!", "! abcde")]
+    public void InlineEditsMatchTheLiveTerminal(string input, string expected)
+    {
+        using var probe = new Probe(true, 1);
+        probe.Feed(input);
+        probe.Finish();
+        Assert.Equal(expected, probe.Terminal.Snapshot().Lines[0].Text());
+        Assert.Equal(expected, probe.Output);
+    }
+
     private sealed class Probe(bool utf8, int chunk) : IDisposable
     {
         internal readonly TerminalEngine Terminal = new(80, 20, 0);
