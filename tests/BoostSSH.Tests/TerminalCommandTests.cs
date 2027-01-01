@@ -4,6 +4,7 @@ using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Automation.Provider;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -13,6 +14,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using BoostSSH.Sync;
 using BoostSSH.Terminal;
+using BoostSSH.TerminalView;
 
 namespace BoostSSH.Tests;
 
@@ -504,5 +506,59 @@ public sealed class TerminalCommandTests
         Click(s.Window, "Paste");
         var input = await d.Read(Op.Input);
         Assert.Equal("\e[200~hello\e[201~",Encoding.UTF8.GetString(input.Data!));
+    }
+
+    [AvaloniaFact]
+    public void CaptureViewerKeepsKeyboardNavigationLocalAndPreservesSelectionWhileTyping()
+    {
+        using var lifetime = new ClassicDesktopStyleApplicationLifetime();
+        var window = CaptureViewer.CreateWindow(lifetime);
+        try
+        {
+            window.Show();
+            Pump();
+            var terminal = Get<TerminalControl>(window, "Terminal");
+            terminal.Focus();
+            var frame = terminal.Snapshot!;
+            terminal.Snapshot = frame with { HistoryCount = frame.Rows * 3 };
+            var scrolls = new List<int>();
+            var input = new List<byte[]>();
+            terminal.ScrollRequested += scrolls.Add;
+            terminal.Input += input.Add;
+            window.KeyPress(Key.PageUp, RawInputModifiers.None, PhysicalKey.None, null);
+            Assert.Equal([frame.Rows], scrolls);
+            terminal.SelectAll();
+            string selected = terminal.SelectedText;
+            Assert.Contains("BoostSSH", selected);
+            window.KeyTextInput("x");
+            Assert.Equal(selected, terminal.SelectedText);
+            Assert.Empty(input);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void DisconnectedTabKeepsSelectionAndRegainsItsMouseMenu()
+    {
+        using var d = new WindowTests.Desktop();
+        var session = d.Attach(Guid.NewGuid());
+        var window = session.Window;
+        d.App.Dispatch(new(Op.Ready, session.Id));
+        using var engine = new TerminalEngine();
+        engine.Feed("last output\e[?1000h"u8);
+        session.View.Snapshot = engine.Snapshot();
+        Assert.False(session.View.IsReadOnly);
+        d.App.Dispatch(new(Op.Ended, session.Id));
+        Pump();
+        session.View.Focus();
+        session.View.SelectAll();
+        window.KeyTextInput("x");
+        Assert.Contains("last output", session.View.SelectedText);
+        var point = new Point(60, 80);
+        window.MouseDown(point, MouseButton.Right);
+        window.MouseUp(point, MouseButton.Right);
+        Pump();
+        Assert.True(window.ContextMenu?.IsOpen);
+        window.ContextMenu!.Close();
     }
 }

@@ -294,6 +294,7 @@ internal sealed partial class App : Application
             case Op.Ended:
                 live.Remove(msg.Id);
                 session.Alive = false;
+                session.View.IsReadOnly = true;
                 session.FailPending();
                 if (session.Closing) session.Window.Remove(session);
                 else session.ConnectionEnded();

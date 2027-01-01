@@ -142,7 +142,8 @@ internal sealed partial class SessionWindow
             menu.Items.Add(share);
         }
         menu.Items.Add(Command(Strings.Get("Select all"), "SelectAll", session.View.SelectAll, "Ctrl+Shift+A"));
-        if (!session.View.IsReadOnly)
+        // Keep the usual shell actions visible but disabled on disconnected tabs.
+        if (!session.View.IsReadOnly || (session.Cluster == null && !session.Alive))
         {
             menu.Items.Add(new Separator());
             menu.Items.Add(Command(Strings.Get("Paste"), "Paste", Paste, "Ctrl+Shift+V", needsShell: true));

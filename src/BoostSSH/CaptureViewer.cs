@@ -19,7 +19,7 @@ internal static class CaptureViewer
         var window = new Window { FlowDirection = Ui.Direction, Title = "BoostSSH · Capture viewer", Width = 840, Height = 500,
                                   MinWidth = 420, MinHeight = 240 };
         var engine = new TerminalEngine();
-        var terminal = new TerminalControl { FlowDirection = FlowDirection.LeftToRight };
+        var terminal = new TerminalControl { IsReadOnly = true, FlowDirection = FlowDirection.LeftToRight };
         AutomationProperties.SetName(terminal, Strings.Get("Terminal"));
         var status = Ui.Label("Read-only terminal viewer");
         var open = new Button { Content = "Open capture…" }.Id("OpenCapture");
