@@ -48,6 +48,8 @@ internal sealed class Telnet : IShell
 
 internal sealed class TelnetDecoder
 {
+    private const byte Will = 251, Wont = 252, Do = 253, Dont = 254;
+    private readonly HashSet<byte> remoteOptions = [], localOptions = [];
     private int state;
     public readonly List<byte> Replies = [];
 
@@ -56,6 +58,29 @@ internal sealed class TelnetDecoder
         List<byte> escaped = new(bytes.Length);
         foreach (byte b in bytes) { escaped.Add(b); if (b == 255) escaped.Add(b); }
         return escaped.ToArray();
+    }
+
+    // RFC 854 negotiates each direction separately. Repeating an accepted
+    // request must not start an acknowledgement loop.
+    private void Negotiate(byte option)
+    {
+        switch (state)
+        {
+            case Will:
+                if (option is not (1 or 3)) Replies.AddRange([255, Dont, option]);
+                else if (remoteOptions.Add(option)) Replies.AddRange([255, Do, option]);
+                break;
+            case Wont:
+                if (remoteOptions.Remove(option)) Replies.AddRange([255, Dont, option]);
+                break;
+            case Do:
+                if (option != 3) Replies.AddRange([255, Wont, option]);
+                else if (localOptions.Add(option)) Replies.AddRange([255, Will, option]);
+                break;
+            case Dont:
+                if (localOptions.Remove(option)) Replies.AddRange([255, Wont, option]);
+                break;
+        }
     }
 
     public int Decode(Span<byte> stream)
@@ -76,8 +101,7 @@ internal sealed class TelnetDecoder
                 case 250: if (b == 255) state = 1; break;
                 case 1: state = b == 240 ? 0 : 250; break;
                 default:
-                    if (state == 251) Replies.AddRange([255, b is 1 or 3 ? (byte)253 : (byte)254, b]);
-                    if (state == 253) Replies.AddRange([255, b == 3 ? (byte)251 : (byte)252, b]);
+                    Negotiate(b);
                     state = 0;
                     break;
             }

@@ -31,6 +31,23 @@ public class KubernetesSyncTests
         return state;
     }
 
+    [Theory]
+    [InlineData("mosh")]
+    [InlineData("local")]
+    [InlineData("telnet")]
+    public void KubernetesRouteMustStaySshUntilTheClusterIsDetached(string protocol)
+    {
+        var state = Seed();
+        var route = Assert.Single(state.Connections);
+        var before = state.Export();
+        Assert.Throws<InvalidOperationException>(() => state.Upsert(route with { Protocol = protocol }));
+        Assert.Equal(before, state.Export());
+
+        state.DeleteKubernetes(Samples()[0].Id);
+        state.Upsert(route with { Protocol = protocol });
+        Assert.Equal(protocol, Assert.Single(state.Connections).Protocol);
+    }
+
     [Fact]
     public async Task AndroidFixtureSurvivesEncryptedDriveRoundTripAndBackupWhileWindowIsRedacted()
     {

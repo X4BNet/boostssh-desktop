@@ -103,7 +103,7 @@ internal static class FileActions
         }
         var caption = Section("Directory");
         AutomationProperties.SetLabeledBy(path, caption);
-        void Go() => _ = Run(() => Load(path.Text ?? "."));
+        void Go() => _ = Run(() => Load(string.IsNullOrEmpty(path.Text) ? "." : path.Text));
         body.Children.Add(caption);
         body.Children.Add(Across(path, Row(Action("Go", "Browse", Go),
             Action("Up", "Up", () => _ = Run(() => Load(directory.TrimEnd('/') + "/.."))))));
@@ -179,7 +179,7 @@ internal static class FileActions
             try
             {
                 if (!int.TryParse(local.Text, out var port) || port is < 0 or > 65535) throw new FormatException("Invalid local port.");
-                var ep = Endpoint.Parse(dest.Text ?? "", 0);
+                var ep = Endpoint.ParseForward(dest.Text ?? "");
                 await Run(new(Op.Forward, Text: ep.Host, A: port, B: ep.Port));
             }
             catch (Exception e)

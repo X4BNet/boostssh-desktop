@@ -113,13 +113,14 @@ internal sealed partial class KubeWorkspaceWindow
             WindowStartupLocation = WindowStartupLocation.CenterOwner, Content = new Border { Padding = new Thickness(14), Child = body } };
         dialog.Closed += (_, _) => { if (!stop.IsCancellationRequested) stop.Cancel(); };
         dialog.Show(this);
-        int denied = 0, checkedKinds = 0;
+        const int maxPages = 20;
+        int denied = 0, checkedKinds = 0, truncated = 0;
         try
         {
             foreach (var kind in catalog.DistinctBy(x => (x.Group, x.Resource)))
             {
                 var args = kind.Request(ns);
-                for (int i = 0; i < 20; i++)
+                for (int i = 0; i < maxPages; i++)
                 {
                     stop.Token.ThrowIfCancellationRequested();
                     JsonNode? results;
@@ -140,9 +141,11 @@ internal sealed partial class KubeWorkspaceWindow
                     }
                     string next = results.Str("continue");
                     if (next.Length == 0) break;
+                    if (i == maxPages - 1) truncated++;
                     args["continue"] = next;
                 }
-                summary.Text = $"{matches.ItemCount} matches · {++checkedKinds} kinds checked · {denied} unavailable";
+                summary.Text = $"{matches.ItemCount} matches · {++checkedKinds} kinds checked · {denied} unavailable" +
+                    (truncated > 0 ? $" · {truncated} partial due to page limit" : "");
             }
         }
         catch (OperationCanceledException) { summary.Text = "Search stopped."; }

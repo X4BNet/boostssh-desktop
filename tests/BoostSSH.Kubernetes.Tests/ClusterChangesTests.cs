@@ -122,6 +122,23 @@ public sealed class ClusterChangesTests
     }
 
     [Fact]
+    public void RolloutKeepsPollingPastAnEarlierGenerationsDeadline()
+    {
+        var item = Resource;
+        item["metadata"]!["generation"] = 8;
+        item["status"] = JsonNode.Parse("""
+            {"observedGeneration":7,"conditions":[{"type":"Progressing","status":"False","reason":"ProgressDeadlineExceeded"}]}
+            """);
+        var previous = ClusterChanges.Rollout(item);
+        Assert.False(previous.Complete);
+        Assert.Contains("Waiting", previous.Text);
+        item["status"]!["observedGeneration"] = 8;
+        var current = ClusterChanges.Rollout(item);
+        Assert.True(current.Complete);
+        Assert.Contains("failed", current.Text);
+    }
+
+    [Fact]
     public void RolloutsWaitForObservedGenerationAndNewReadyReplicas()
     {
         var item = Resource;

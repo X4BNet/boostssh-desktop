@@ -156,6 +156,19 @@ public sealed class ProfileTests
     }
 
     [Fact]
+    public async Task AtomicWriteAllowsLongDestinationNamesAndCleansUpOnFailure()
+    {
+        using var fixture = new ProfileFixture();
+        string path = Path.Combine(fixture.Folder, new string('x', 220) + ".txt");
+        await AtomicFile.Write(path, stream => stream.WriteAsync("saved"u8.ToArray()).AsTask(), false);
+        Assert.Equal("saved", File.ReadAllText(path));
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            AtomicFile.Write(path, _ => throw new OperationCanceledException(), true));
+        Assert.Equal("saved", File.ReadAllText(path));
+        Assert.Empty(Directory.GetFiles(fixture.Folder, "*.partial"));
+    }
+
+    [Fact]
     public async Task FailedDownloadCannotReplaceExistingFile()
     {
         using var fixture = new ProfileFixture();

@@ -38,6 +38,33 @@ public sealed partial class PodToolPanelTests
         Assert.Equal("!", visible.Substring(spans[1].Start, spans[1].Length));
     }
 
+    [Theory]
+    [InlineData('x')]
+    [InlineData('é')]
+    public void LogLineAtChunkLimitDoesNotInventAnEmptyLine(char fill)
+    {
+        var history = new LogHistory();
+        var source = new LogSource(history, "pod ");
+        string line = new(fill, 32768);
+        source.Feed(Encoding.UTF8.GetBytes(line));
+        source.Feed("\e[0m\r"u8);
+        source.Feed("\n\nnext\n"u8, true);
+        Assert.Equal(["pod " + line, "pod ", "pod next"], history.Lines.Select(l => l.Text));
+    }
+
+    [Fact]
+    public void ExtendedColorsDoNotHideFollowingStylesOrTreatComponentsAsCommands()
+    {
+        var history = new LogHistory();
+        var source = new LogSource(history, "");
+        foreach (byte b in "\e[31mred\e[38;5;1;1mbold\e[48;2;0;31;1;22;32mgreen\e[38;2;1;22;32;0mplain\n"u8)
+            source.Feed([b]);
+        var line = Assert.Single(history.Lines);
+        Assert.Equal("redboldgreenplain", line.Text);
+        Assert.Equal([new LogSpan(0, 3, 2, false), new LogSpan(3, 4, 0, true), new LogSpan(7, 5, 3, false)],
+            line.Spans);
+    }
+
     [Fact]
     public void ExcessiveColorsAreBoundedWithoutDiscardingTextOrBreakingLargeUtf8()
     {
@@ -119,9 +146,13 @@ public sealed partial class PodToolPanelTests
         Click(tab.Owner, "Show logs");
         var requests = host.Sent("logs").Skip(1).ToArray();
         Assert.Equal(2, requests.Length);
+        host.Send(requests[0].Request, new("data", Data: "unfinished"u8.ToArray()));
         host.Send(requests[0].Request, new("error", Error: "private detail"));
         var terminal = tab.Session.View;
         await Until(() => terminal.Snapshot!.VisibleText().Contains("Log stream failed"));
+        var text = terminal.Snapshot!.VisibleText();
+        Assert.Contains("unfinished", text);
+        Assert.True(text.IndexOf("unfinished", StringComparison.Ordinal) < text.IndexOf("Log stream failed", StringComparison.Ordinal));
         Assert.DoesNotContain("private detail", terminal.Snapshot!.VisibleText());
         Assert.Equal("Reading 2 streams", tab.Status);
         terminal.SendUserInput("ignored"u8.ToArray());
@@ -129,6 +160,30 @@ public sealed partial class PodToolPanelTests
         tab.Close();
         await Until(() => host.Sent("cancel").Any());
         Assert.Equal(requests[1].Request, Assert.Single(host.Sent("cancel")).Request);
+    }
+
+    [AvaloniaFact]
+    public async Task PausedLogsStayFrozenWhenFilteringAndWhenTheStreamEnds()
+    {
+        using var host = new Host();
+        var window = host.Open("Logs…");
+        var request = Assert.Single(host.Sent("logs"));
+        var terminal = Assert.Single(Find<TerminalControl>(window));
+        var pause = Find<CheckBox>(window).Single(t => t.Content?.ToString() == "Pause display");
+        host.Send(request.Request, new("data", Data: "skip\nkeep one\n"u8.ToArray()));
+        await Until(() => terminal.Snapshot!.VisibleText().Contains("keep one"));
+        pause.IsChecked = true;
+        host.Send(request.Request, new("data", Data: "keep two\n"u8.ToArray()));
+        await Until(() => host.Sent("next").Count() > 2);
+        Edit(window, "Filter lines").Text = "keep";
+        await Until(() => !terminal.Snapshot!.VisibleText().Contains("skip"));
+        Assert.DoesNotContain("keep two", terminal.Snapshot!.VisibleText());
+
+        host.Send(request.Request, new("result"));
+        await Until(() => HasText(window, "Stopped"));
+        Assert.DoesNotContain("keep two", terminal.Snapshot.VisibleText());
+        pause.IsChecked = false;
+        await Until(() => terminal.Snapshot.VisibleText().Contains("keep two"));
     }
 
     [AvaloniaFact]

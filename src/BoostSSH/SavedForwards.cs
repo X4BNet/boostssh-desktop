@@ -134,8 +134,7 @@ internal sealed class SavedForwards
                 if (draft.Where((_, i) => i != index).Any(f => f.LocalPort == port))
                     throw new FormatException("This connection already uses that local port.");
                 field = destination;
-                var ep = Endpoint.Parse(destination.Text ?? "", 0);
-                if (ep.User != "") throw new FormatException("Enter only a host and port.");
+                var ep = Endpoint.ParseForward(destination.Text ?? "");
                 var entry = index >= 0 ? draft[index] : new SyncedForward(Guid.NewGuid().ToString(), "", "", "", 0, 0);
                 entry = entry with { Name = label, LocalPort = port, Host = ep.Host, RemotePort = ep.Port,
                     AutoStart = start.IsChecked == true };

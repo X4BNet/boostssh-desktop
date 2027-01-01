@@ -466,7 +466,12 @@ public sealed class TerminalCommandTests
         Assert.True(dialog.CanResize);
         Assert.True(preview.IsReadOnly);
         Assert.Equal("first",preview.Text);
-        Get<ComboBox>(dialog, "RunSnippetChoice").SelectedIndex = 1;
+        var choices = Get<ComboBox>(dialog, "RunSnippetChoice");
+        choices.SelectedIndex = -1;
+        Assert.True(string.IsNullOrEmpty(preview.Text));
+        Assert.False(Get<Button>(dialog, "Run").IsEnabled);
+        choices.SelectedIndex = 1;
+        Assert.True(Get<Button>(dialog, "Run").IsEnabled);
         Assert.Equal("second\rnext",preview.Text);
         Click(dialog, "Run");
         var input = await d.Read(Op.Input);

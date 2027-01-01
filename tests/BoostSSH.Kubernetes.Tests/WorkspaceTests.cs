@@ -281,6 +281,10 @@ public sealed partial class WorkspaceTests
     [InlineData("{\"spec\":{\"replicas\":1}}", true)]
     [InlineData("{\"spec\":{\"replicas\":1},\"status\":{\"readyReplicas\":2}}", false)]
     [InlineData("{\"status\":{\"conditions\":[{\"type\":\"Ready\",\"status\":\"False\"}]}}", true)]
+    [InlineData("""{"kind":"Pod","status":{"phase":"Succeeded","conditions":[{"type":"Ready","status":"False"}]}}""", false)]
+    [InlineData("""{"kind":"Node","status":{"conditions":[{"type":"Ready","status":"Unknown"}]}}""", true)]
+    [InlineData("""{"status":"complete"}""", false)]
+    [InlineData("""{"status":[]}""", false)]
     public void OverviewHealth(string raw, bool bad) =>
         Assert.Equal(bad, WorkspaceResources.NeedsAttention(JsonNode.Parse(raw)!));
 
@@ -419,6 +423,43 @@ public sealed partial class WorkspaceTests
         for (int i = 1; i < 16; i++)
             await second.Preferences(current, token, $"fork-{i}", fork: true);
         await Assert.ThrowsAsync<InvalidDataException>(() => second.Preferences(current, token, "overflow", fork: true));
+    }
+
+    [Fact]
+    public void BriefWindowsReaderDoesNotLoseAnAtomicWorkspaceSave()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows file sharing semantics.");
+        using var folder = new TestFolder();
+        var path = Path.Combine(folder.Root, "view.dat");
+        var staged = path + ".tmp";
+        File.WriteAllText(path, "old");
+        File.WriteAllText(staged, "new");
+        using var reader = File.OpenRead(path);
+        LocalProfiles.RetryReplace(() =>
+        {
+            try { File.Move(staged, path, true); }
+            finally { reader.Dispose(); }
+        });
+        Assert.Equal("new", File.ReadAllText(path));
+        Assert.False(File.Exists(staged));
+    }
+
+    [Fact]
+    public void PersistentFailureKeepsThePreviousWorkspaceAndCleansUpStaging()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows file sharing semantics.");
+        using var folder = new TestFolder();
+        var store = new KubeProfiles(folder.Root);
+        var id = Guid.NewGuid();
+        store.Preferences(id, new() { ["draft"] = "original" });
+        var path = Assert.Single(Directory.GetFiles(store.WorkspaceRoot, "view-*.dat"));
+        using (File.OpenRead(path))
+        {
+            var error = Record.Exception(() => store.Preferences(id, new() { ["draft"] = "changed" }));
+            Assert.True(error is IOException or UnauthorizedAccessException);
+        }
+        Assert.Equal("original", store.Preferences(id).Str("draft"));
+        Assert.Equal(path, Assert.Single(Directory.GetFiles(store.WorkspaceRoot, "view-*")));
     }
 
     [Fact]

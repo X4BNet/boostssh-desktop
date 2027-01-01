@@ -34,6 +34,11 @@ public sealed partial class WorkspaceTests
     }
 
     [Theory]
+    [InlineData("daemonsets", """{"status":{"desiredNumberScheduled":0,"numberMisscheduled":1}}""", "1 to review")]
+    [InlineData("daemonsets", """{"status":{"desiredNumberScheduled":0,"numberMisscheduled":0}}""", "1 inactive")]
+    [InlineData("daemonsets", """{"status":{}}""", "1 to review")]
+    [InlineData("deployments", """{"metadata":{"generation":6},"spec":{"replicas":0},"status":{"observedGeneration":5}}""", "1 to review")]
+    [InlineData("deployments", """{"metadata":{"generation":2147483648},"status":{"observedGeneration":1,"availableReplicas":1}}""", "1 to review")]
     [InlineData("deployments", """{"spec":{"replicas":0}}""", "1 inactive")]
     [InlineData("deployments", """{"metadata":{"generation":5},"status":{"observedGeneration":4,"availableReplicas":1}}""", "1 to review")]
     [InlineData("deployments", """{"spec":{"replicas":2},"status":{"availableReplicas":2}}""", "1 ready")]

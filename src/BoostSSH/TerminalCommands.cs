@@ -219,7 +219,9 @@ internal sealed partial class SessionWindow
         cancel.IsCancel = true;
         void Review()
         {
-            preview.Text = TerminalInput.Paste(snippets[choices.SelectedIndex].Content, false).TrimEnd('\r');
+            int index = choices.SelectedIndex;
+            preview.Text = index >= 0 && index < snippets.Length
+                ? TerminalInput.Paste(snippets[index].Content, false).TrimEnd('\r') : "";
             confirm.IsEnabled = !string.IsNullOrWhiteSpace(preview.Text);
         }
         choices.SelectionChanged += (_, _) => Review();
@@ -235,7 +237,7 @@ internal sealed partial class SessionWindow
         bool accepted = await dialog.ShowDialog<bool>(this);
         if (active != session || !session.Alive || session.Closing) return;
         session.View.Focus();
-        if (!accepted) return;
+        if (!accepted || !confirm.IsEnabled) return;
         if (session.Cluster?.RunSnippet is { } run) run(preview.Text ?? "");
         else session.SendInput((session.View.UseUtf8 ? Encoding.UTF8 : Encoding.Latin1).GetBytes(preview.Text + "\r"));
     }

@@ -36,6 +36,8 @@ A package named `BoostSSH.CommandPalette.msix` beside the executable is preferre
 
 The per-user catalogue is in `%LOCALAPPDATA%/BoostSSH/Search/<profile-id>.json`. It contains names, hostnames, ports, usernames, protocols, groups, stable IDs, and a launch target. It contains no credentials, snippets, command bodies, or agent grants. Publishing is local, opt-in, and updated after committed edits, imports, and sync changes. Developer/test profiles selected by `BOOSTSSH_DATA_DIR` are not advertised globally.
 
+PowerToys search lists up to 10,000 connections within a 2 MiB catalogue. Entries with unsupported ports, control characters, or fields longer than 1,024 characters are skipped. Local shells need no network port. These limits apply only to search and leave saved profiles unchanged.
+
 The companion exposes individual connections directly in Command Palette's main search results. It refreshes catalogue changes approximately every two seconds. A connection command passes only its saved ID plus the expected local-profile and vault identities back to BoostSSH. Those checks prevent stale results from opening another address book.
 
 PIN locking withdraws connection entries and leaves an **Unlock BoostSSH** command. Profiles without a PIN keep closed-app search available. Disabling publishing removes the catalogue. PowerToys can retain previously displayed labels in history/pins; unexpected process termination can leave the last published metadata until BoostSSH next updates it. Treat names and destinations as visible to other software running as the same Windows user once publishing is enabled.

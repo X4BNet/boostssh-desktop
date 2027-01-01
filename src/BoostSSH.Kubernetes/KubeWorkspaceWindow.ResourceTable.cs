@@ -83,7 +83,7 @@ internal sealed partial class KubeWorkspaceWindow
     private static Control ResourceLine(JsonNode item, BrowserColumns columns)
     {
         var meta = item["metadata"];
-        var status = item["status"];
+        var status = item["status"] as JsonObject;
         var name = ResourceCell(meta.Str("name"));
         name.FontWeight = FontWeight.SemiBold;
         var ns = ResourceCell(meta.Str("namespace") is { Length: > 0 } scopeName ? scopeName : "Cluster-wide");

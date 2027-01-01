@@ -51,6 +51,24 @@ public sealed class TranscriptTests
         Assert.Equal(expected, Assert.Single(events).Text);
     }
 
+    [Theory]
+    [InlineData("abcdef\rXY\e[1K", "   def")]
+    [InlineData("ab🙂cd\rXY\e[1K", "    cd")]
+    [InlineData("old\e[2Knew", "   new")]
+    [InlineData("old\e[2K\bX", "  X")]
+    [InlineData("old\e[2K\rnew", "new")]
+    [InlineData("1234567890\r\t!", "12345678!0")]
+    [InlineData("abc\t\bX", "abc    X")]
+    [InlineData("1234567🙂Z\r\t!", "1234567🙂!")]
+    public void EraseAndTabPreserveCursorPositionAndUntouchedText(string input, string expected)
+    {
+        List<TranscriptEvent> events = [];
+        var text = new TranscriptText(events.Add);
+        foreach (byte b in Encoding.UTF8.GetBytes(input)) text.Accept([b], 1);
+        text.Accept([], 2, true);
+        Assert.Equal(expected, Assert.Single(events).Text);
+    }
+
     [Fact]
     public void ProjectorHandlesSplitUtf8ReturnBackspaceTabsAndControlStrings()
     {
@@ -58,12 +76,12 @@ public sealed class TranscriptTests
         var text = new TranscriptText(events.Add);
         var stream = "old\rOK\e[K\n\nab\bc\tù😀\e[32m!\e[0m\e]0;label\a\ePpayload\e\\\e(B\e^a\a\e\\\e_apc\a\e\\\x01\n"u8;
         foreach (var b in stream) text.Accept([b], 1);
-        text.Accept("erase\e[2Knew\e[1K\e[0K\n"u8, 2);
+        text.Accept("erase\e[2Knew\e[1K\e[0K\n"u8, 2); // EL 1 clears the entire written prefix.
         text.Accept("more"u8, 3);
         text.Flush();
         text.Accept([0xf0], 4);
         text.Accept([], 5, true);
-        Assert.Equal(["OK", "", "ac      ù😀!", "new", "more", "�"], events.Select(e => e.Text));
+        Assert.Equal(["OK", "", "ac      ù😀!", "", "more", "�"], events.Select(e => e.Text));
         Assert.Equal([1,1,1,2,3,5], events.Select(e => e.Time));
     }
 

@@ -90,6 +90,21 @@ internal sealed class LocalProfiles
         else Bind(profiles.ToArray());
     }
 
+    // A Windows reader without delete sharing can briefly prevent an atomic rename.
+    // Retry only the commit, leaving the previous file intact on a persistent error.
+    internal static void RetryReplace(Action replace)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            try { replace(); return; }
+            catch (Exception error) when (OperatingSystem.IsWindows() && attempt < 4 &&
+                error is IOException or UnauthorizedAccessException && (error.HResult & 0xffff) is 5 or 32 or 33)
+            {
+                Thread.Sleep(10 << attempt);
+            }
+        }
+    }
+
     private void WriteFile(IEnumerable<LocalProfile> profiles)
     {
         using var protection = ProfileProtection.Open(root, Catalog);
@@ -98,7 +113,7 @@ internal sealed class LocalProfiles
         try
         {
             File.WriteAllBytes(temp, protection.Protect(data));
-            File.Move(temp, Catalog, true);
+            RetryReplace(() => File.Move(temp, Catalog, true));
         }
         finally
         {

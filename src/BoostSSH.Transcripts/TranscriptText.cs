@@ -11,6 +11,7 @@ internal sealed class TranscriptText
 {
     private readonly Action<TranscriptEvent> emit;
     private readonly bool utf8;
+    private const int MaxLineLength = 8192;
     private readonly StringBuilder line = new();
     private readonly TerminalSequenceGuard input = new();
     private readonly ProjectionParser parser;
@@ -120,19 +121,23 @@ internal sealed class TranscriptText
                 if (cursor > 0)
                 {
                     --cursor;
-                    if (char.IsLowSurrogate(line[cursor])) --cursor;
+                    if (cursor < line.Length && char.IsLowSurrogate(line[cursor])) --cursor;
                 }
                 break;
             case '\t':
-                int spaces = 8 - cursor % 8;
-                while (spaces-- > 0) Put(" ");
+                // HT moves the cursor without erasing text already under the tab.
+                if (cursor == MaxLineLength) { Line(false); timestamp = time; }
+                cursor += 8 - cursor % 8;
+                if (cursor < line.Length && char.IsLowSurrogate(line[cursor])) ++cursor;
                 break;
         }
     }
 
     private void Put(ReadOnlySpan<char> scalar)
     {
-        if (cursor + scalar.Length > 8192) { Line(false); timestamp = time; }
+        if (cursor + scalar.Length > MaxLineLength) { Line(false); timestamp = time; }
+        // Tabs and erasures can leave a gap. Materialize it only on write.
+        if (cursor > line.Length) line.Append(' ', cursor - line.Length);
         foreach (char c in scalar)
         {
             if (cursor < line.Length) line[cursor] = c;
@@ -165,8 +170,16 @@ internal sealed class TranscriptText
         else if (!alternate && identifier == "K")
         {
             int mode = parameters.GetParam(0);
-            if (mode == 2) { line.Clear(); cursor = 0; }
-            else if (mode == 0) line.Length = Math.Min(cursor, line.Length);
+            if (mode == 0) line.Length = Math.Min(cursor, line.Length);
+            else if (mode == 2) line.Clear();
+            else if (mode == 1)
+            {
+                // EL 1 includes the cell under the cursor, including both halves of a scalar.
+                int end = cursor + 1;
+                if (end < line.Length && char.IsLowSurrogate(line[end])) ++end;
+                if (end >= line.Length) line.Clear();
+                else for (int i = 0; i < end; i++) line[i] = ' ';
+            }
         }
     }
 

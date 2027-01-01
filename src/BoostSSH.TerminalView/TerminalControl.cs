@@ -76,8 +76,10 @@ public sealed partial class TerminalControl : Control
                 if (BellMode == 1) SoundBellRequested?.Invoke();
                 else if (BellMode == 2) FlashBell();
             }
+            // A repaint can replace the selected text without moving the viewport.
             if (before?.ScrollOffset != value?.ScrollOffset || before?.Columns != value?.Columns ||
-                before?.AlternateScreen != value?.AlternateScreen || before?.Rows != value?.Rows)
+                before?.AlternateScreen != value?.AlternateScreen || before?.Rows != value?.Rows ||
+                selection is { } range && before?.Select(range.Start, range.End) != value?.Select(range.Start, range.End))
                 ClearSelection();
             ime.UpdateCursor();
             if (ControlAutomationPeer.FromElement(this) is TerminalPeer peer)

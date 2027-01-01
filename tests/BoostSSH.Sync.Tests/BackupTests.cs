@@ -11,6 +11,23 @@ public class BackupTests
     private static MemoryStream Bytes(string text) => new(Encoding.UTF8.GetBytes(text));
 
     [Fact]
+    public async Task IndependentBackupsRoundTripWhenStartedTogether()
+    {
+        async Task RoundTrip(string name)
+        {
+            var state = SyncState.CreateLocal();
+            state.Upsert(new SyncedConnection(Id(), name, "example.invalid"));
+            using var output = new MemoryStream();
+            await LocalBackup.ExportAsync(state, output, "fixture-π");
+            output.Position = 0;
+            var restored = await LocalBackup.ImportAsync(SyncState.CreateLocal(), output, "fixture-π");
+            Assert.Equal(name, Assert.Single(restored.Connections).Name);
+        }
+
+        await Task.WhenAll(RoundTrip("first"), RoundTrip("second"));
+    }
+
+    [Fact]
     public async Task AuthenticatesBeforeReadingPlaintextAndRejectsWrongHeaders()
     {
         var initial = SyncState.CreateLocal();
@@ -254,6 +271,31 @@ public class BackupTests
         var kept = restored.Data.DeviceRows["ConfigField:" + field];
         Assert.Equal(SyncState.Owner, kept.OwnerId);
         Assert.Equal(SyncState.Owner, kept.LastUpdatedById);
+    }
+
+    [Fact]
+    public void WinningBackupDeletionRetiresTheConnectionsTerminalSnapshot()
+    {
+        string id = Id(), shared = Id();
+        var initial = Payload();
+        Add(initial, "connections", id, 12, ("nickname", "Host"));
+        var original = Merge(SyncState.CreateLocal(), initial);
+        var profile = new ConnectionTerminalProfile(false, new() { ["theme"] = "1" });
+        profile.Save(original, id);
+        profile.Save(original, shared);
+
+        foreach (int time in new[] { 10, 12, 14 })
+        {
+            var changes = Payload();
+            Add(changes, "deletedItems", id, time);
+            var merged = Merge(original, changes);
+            var name = ConnectionTerminalProfile.Key(id);
+            Assert.Equal(time < 12, merged.GetPreference(name) != null);
+            Assert.Equal(time < 12, merged.Snapshot.Get("ConfigField:" + VaultSnapshot.FieldId(name)) != null);
+            var restored = RestoreBackup(merged);
+            Assert.Equal(time < 12, restored.GetPreference(name) != null);
+            Assert.Equal("1", ConnectionTerminalProfile.Read(restored, shared).Values["theme"]);
+        }
     }
 
     [Fact]

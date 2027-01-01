@@ -17,6 +17,9 @@ namespace BoostSSH.Sync;
 /// </summary>
 public static class LocalBackup
 {
+    // Transcript and backup operations can overlap. Keep a single 64 MiB
+    // derivation active at a time while allowing stream I/O to proceed in parallel.
+    private static readonly Lock DerivationGate = new();
     private const int MaxCiphertext = 128 * 1024 * 1024;
     private sealed record Kdf(string Name, string Salt, int MemoryKiB, int Iterations, int Parallelism);
     private sealed record CipherData(string Name, string Nonce, string Ciphertext);
@@ -42,11 +45,14 @@ public static class LocalBackup
                     .WithVersion(Argon2Parameters.Version13)
                     .WithSalt(salt).WithMemoryAsKB(Kdf.MemoryKiB).WithIterations(Kdf.Iterations)
                     .WithParallelism(Kdf.Parallelism).Build();
-                var generator = new Argon2BytesGenerator();
-                generator.Init(parameters);
-                byte[] key = new byte[32];
-                generator.GenerateBytes(passwordBytes, key);
-                return key;
+                lock (DerivationGate)
+                {
+                    var generator = new Argon2BytesGenerator();
+                    generator.Init(parameters);
+                    byte[] key = new byte[32];
+                    generator.GenerateBytes(passwordBytes, key);
+                    return key;
+                }
             }
             finally { CryptographicOperations.ZeroMemory(passwordBytes); }
         }

@@ -66,9 +66,9 @@ internal static class ClusterChanges
         var ready = Number(state, daemon ? "numberReady" : "readyReplicas");
         var updated = Number(state, daemon ? "updatedNumberScheduled" : "updatedReplicas");
         var observed = Number(state, "observedGeneration", -1) >= Number(item["metadata"], "generation");
+        if (!observed || desired < 0) return ("Waiting for the controller to observe this generation…", false);
         if (state?["conditions"].Items().Any(c => c.Str("reason") == "ProgressDeadlineExceeded") == true)
             return ("Rollout failed. The controller exceeded its progress deadline.", true);
-        if (!observed || desired < 0) return ("Waiting for the controller to observe this generation…", false);
         bool complete = ready == desired && updated == desired && (daemon || Number(state, "replicas") == desired);
         return ($"{ready} of {desired} ready · {updated} updated" + (complete ? " · Complete" : " · Checking every 3 seconds…"), complete);
     }

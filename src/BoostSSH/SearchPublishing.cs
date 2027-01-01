@@ -10,12 +10,15 @@ internal sealed class SearchPublisher(string profile, SearchTarget target, strin
 
     internal static SearchCatalogue Project(string profile, SearchTarget target, SyncState state, bool locked)
     {
+        if (locked) return new(profile, state.VaultId, target, [], Locked: true);
         var groups = state.Groups.ToDictionary(g => g.Id, g => g.Name);
         var blocked = state.BlockedConnections;
-        return new(profile, state.VaultId, target, locked ? [] : state.Connections
+        return SearchCatalogue.Create(profile, state.VaultId, target, state.Connections
             .Where(c => !blocked.Contains(c.Id))
-            .Select(c => new SearchConnection(c.Id, c.DisplayName(), c.Host, c.Port, c.Protocol, c.Username,
-                groups.GetValueOrDefault(c.GroupId ?? "", ""))).ToArray(), locked);
+            // Imported local shells may lack a port. Use the editor's placeholder for the v1 format.
+            .Select(c => new SearchConnection(c.Id, c.DisplayName(), c.Host,
+                c.Protocol == "local" && c.Port is < 1 or > 65535 ? 22 : c.Port, c.Protocol, c.Username,
+                groups.GetValueOrDefault(c.GroupId ?? "", ""))));
     }
 
     internal void Publish(bool enabled, SyncState state, bool locked)

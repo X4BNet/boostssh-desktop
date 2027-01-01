@@ -34,14 +34,29 @@ internal sealed partial class KubeWorkspaceWindow
         wrap.IsCheckedChanged += (_, _) => output.SetWrap(wrap.IsChecked == true);
         colors.IsCheckedChanged += (_, _) => output.SetColors(colors.IsChecked == true);
         var history = new LogHistory();
+        LogHistory? paused = null;
         CancellationTokenSource? active = null;
         void Refresh()
         {
-            output.Update(history, search.Text ?? "");
-            if (history.Dropped != 0) tool.Report($"Showing recent lines · {history.Dropped:N0} older lines dropped");
+            output.Update(paused ?? history, search.Text ?? "");
+            if (active != null && paused == null && history.Dropped != 0)
+                tool.Report($"Showing recent lines · {history.Dropped:N0} older lines dropped");
         }
         search.TextChanged += (_, _) => Refresh();
-        pause.IsCheckedChanged += (_, _) => { if (pause.IsChecked != true) Refresh(); };
+        pause.IsCheckedChanged += (_, _) =>
+        {
+            if (pause.IsChecked == true)
+            {
+                // Keep filtering the paused lines even as live history evicts them.
+                paused = new LogHistory();
+                foreach (var (text, spans) in history.Lines) paused.Append(text, spans);
+            }
+            else
+            {
+                paused = null;
+                Refresh();
+            }
+        };
         // Coalesce bursts without keeping idle tabs on a polling timer.
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         void ScheduleRefresh()
@@ -77,6 +92,7 @@ internal sealed partial class KubeWorkspaceWindow
                 var reader = new LogSource(history, sources.Length > 1 ? $"[{source}] " : "");
                 var args = source.Logs((int)count, follow.IsChecked == true, previous.IsChecked == true, timestamps.IsChecked == true);
                 await using var stream = client.Start("logs", args);
+                bool failed = false;
                 try
                 {
                     await ContainerTransfer.AwaitOpen(stream, running.Token);
@@ -90,11 +106,12 @@ internal sealed partial class KubeWorkspaceWindow
                     }
                 }
                 catch (OperationCanceledException) when (running.IsCancellationRequested) { }
-                catch (Exception) { history.Append($"[{source}] Log stream failed. Check access and whether the container still exists."); }
+                catch (Exception) { failed = true; }
                 finally
                 {
                     // One source can finish with an incomplete line while the rest keep following.
                     reader.Feed([], true);
+                    if (failed) history.Append($"[{source}] Log stream failed. Check access and whether the container still exists.");
                     ScheduleRefresh();
                 }
             }
@@ -106,7 +123,7 @@ internal sealed partial class KubeWorkspaceWindow
                 stop.IsEnabled = false;
                 picker.IsEnabled = tail.IsEnabled = previous.IsEnabled = timestamps.IsEnabled = true;
                 follow.IsEnabled = previous.IsChecked != true;
-                Refresh();
+                if (paused == null) Refresh();
                 tool.Report("Stopped" + (history.Dropped == 0 ? "" : $" · {history.Dropped:N0} older lines dropped"));
             }
         });

@@ -80,6 +80,23 @@ public class LogTerminalTests
     }
 
     [AvaloniaFact]
+    public void NewFilterStartsAtTheLeftEdgeButAppendingPreservesHorizontalScroll()
+    {
+        var view = new LogTerminal();
+        var history = new LogHistory();
+        view.Resize(4, 1);
+        history.Append("keep-123456");
+        view.Update(history, "");
+        view.Horizontal.Value = 5;
+        history.Append("keep-abcdef");
+        view.Update(history, "");
+        Assert.Equal("abcd", view.View.Snapshot!.VisibleText());
+        view.Update(history, "keep");
+        Assert.Equal("keep", view.View.Snapshot.VisibleText());
+        Assert.Equal(0, view.Horizontal.Value);
+    }
+
+    [AvaloniaFact]
     public void ReaderPositionSurvivesAppendsAndEvictionAndFilterUsesOnlyCurrentHistory()
     {
         var view = new LogTerminal();

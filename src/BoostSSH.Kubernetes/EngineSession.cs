@@ -76,7 +76,7 @@ internal sealed partial class EngineSession : IDisposable
         string.IsNullOrEmpty(data) ? null : Encoding.UTF8.GetString(Convert.FromBase64String(data));
 
     internal static async Task<EngineSession> Start(FileStream image, string root, LocalProfile profile,
-        string? dialAddress, IDisposable? route, CancellationToken token)
+        string? dialAddress, IDisposable? route, CancellationToken token, Func<FileStream>? openKubectl = null)
     {
         var folder = new OperationFolder(root);
         EngineSession? session = null;
@@ -88,7 +88,7 @@ internal sealed partial class EngineSession : IDisposable
             info.StandardInputEncoding = new UTF8Encoding(false);
             info.StandardOutputEncoding = Encoding.UTF8;
             child = Process.Start(info) ?? throw new InvalidDataException("The Kubernetes engine could not start.");
-            session = new EngineSession(child, folder, profile, route, dialAddress);
+            session = new EngineSession(child, folder, profile, route, dialAddress) { OpenKubectl = openKubectl };
             var args = new JsonObject
             {
                 ["server"] = context.Server, ["ca"] = Pem(context.Authority), ["token"] = context.Token,

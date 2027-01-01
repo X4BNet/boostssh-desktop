@@ -260,6 +260,10 @@ internal sealed partial class Worker(Link parent, string? profileRoot = null) : 
                         lock (gate) { offset = Math.Clamp(msg.A, 0, 10000); MarkDirty(); }
                         break;
                     case Op.Input or Op.Resize:
+                        // Only desktop input returns to live output. Automatic terminal replies
+                        // share the write queue and may complete after a newer scroll request.
+                        if (msg.Kind == Op.Input && msg.Data is { Length: > 0 })
+                            lock (gate) if (offset != 0) { offset = 0; MarkDirty(); }
                         await commands.Writer.WriteAsync(msg, ct);
                         break;
                 }
@@ -330,7 +334,6 @@ internal sealed partial class Worker(Link parent, string? profileRoot = null) : 
                 Interlocked.Add(ref sentBytes, n);
                 outbound.Consume(n);
             }
-            lock (gate) if (offset != 0) { offset = 0; MarkDirty(); }
         }
     }
 

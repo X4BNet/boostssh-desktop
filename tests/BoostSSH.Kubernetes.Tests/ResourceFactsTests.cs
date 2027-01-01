@@ -44,6 +44,18 @@ public sealed class ResourceFactsTests
             """)!));
     }
 
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("null")]
+    [InlineData("""{"restartCount":-1}""")]
+    [InlineData("""{"restartCount":2147483648}""")]
+    public void IncompleteRestartTotalsAreUnavailable(string missing)
+    {
+        var pod = JsonNode.Parse("""{"status":{"containerStatuses":[{"restartCount":2}]}}""")!;
+        pod["status"]!["containerStatuses"]!.AsArray().Add(JsonNode.Parse(missing));
+        Assert.Null(ResourceFacts.Restarts(pod));
+    }
+
     [Fact]
     public void MetricsSumEachPodResourceIndependentlyWithoutMutatingTheResponse()
     {
