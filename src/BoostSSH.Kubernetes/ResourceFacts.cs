@@ -8,7 +8,10 @@ internal static class ResourceFacts
 {
     private static readonly string[] StatusGroups = ["containerStatuses", "initContainerStatuses", "ephemeralContainerStatuses"];
 
-    internal static string Ready(JsonNode item)
+    internal static string Ready(JsonNode item) =>
+        Readiness(item) is { } counts ? $"{counts.Ready}/{counts.Total}" : "—";
+
+    internal static (int Ready, int Total)? Readiness(JsonNode item)
     {
         var spec = (item as JsonObject)?["spec"] as JsonObject;
         var status = (item as JsonObject)?["status"] as JsonObject;
@@ -17,13 +20,13 @@ internal static class ResourceFacts
         {
             int ready = (status?["containerStatuses"]).Items().Count(c =>
                 c.Str("ready").Equals("true", StringComparison.OrdinalIgnoreCase));
-            return $"{ready}/{desired}";
+            return (ready, desired);
         }
-        if (item.Str("kind") == "Pod") return "—";
+        if (item.Str("kind") == "Pod") return null;
         if (item.Str("kind") == "DaemonSet")
-            return $"{Number(status, "numberReady")}/{Number(status, "desiredNumberScheduled")}";
+            return (Number(status, "numberReady"), Number(status, "desiredNumberScheduled"));
         return spec?.ContainsKey("replicas") == true
-            ? $"{Number(status, "readyReplicas")}/{Number(spec, "replicas", 1)}" : "—";
+            ? (Number(status, "readyReplicas"), Number(spec, "replicas", 1)) : null;
     }
 
     private static int Number(JsonNode? obj, string key, int fallback = 0) =>
@@ -34,11 +37,15 @@ internal static class ResourceFacts
         if ((item as JsonObject)?["status"] is not JsonObject status) return null;
         int? total = null;
         foreach (string group in StatusGroups)
-        foreach (var entry in status[group].Items().OfType<JsonObject>())
         {
-            int count = Number(entry, "restartCount");
-            if (total > int.MaxValue - count) return null;
-            total = (total ?? 0) + count;
+            if (status[group] is null) continue;
+            if (status[group] is not JsonArray entries) return null;
+            foreach (var entry in entries)
+            {
+                int count = Number(entry, "restartCount", -1);
+                if (count < 0 || total > int.MaxValue - count) return null;
+                total = (total ?? 0) + count;
+            }
         }
         return total;
     }

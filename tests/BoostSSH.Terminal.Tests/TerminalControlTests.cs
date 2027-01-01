@@ -432,6 +432,21 @@ public sealed class TerminalControlTests
     }
 
     [AvaloniaFact]
+    public void RepaintingCannotSilentlyReplaceSelectedText()
+    {
+        using var f = new Fixture();
+        f.Display("first line");
+        f.Window.MouseDown(new(6, 6), MouseButton.Left);
+        f.Window.MouseMove(new(490, 6), RawInputModifiers.LeftMouseButton);
+        f.Window.MouseUp(new(490, 6), MouseButton.Left);
+        Assert.Equal("first line", f.Control.SelectedText);
+        f.Display("\r\nmore output");
+        Assert.Equal("first line", f.Control.SelectedText);
+        f.Display("\e[Hsecond one");
+        Assert.Empty(f.Control.SelectedText);
+    }
+
+    [AvaloniaFact]
     public void DragSelectionAndRemoteMouseAreMutuallyExclusive()
     {
         using var f = new Fixture();

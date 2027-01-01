@@ -313,7 +313,11 @@ internal sealed partial class Launcher : Window
             clusterProfiles = clusterStore?.List().Where(p => p.CollectionId == null).ToArray() ?? [];
             clusterLoadFailed = false;
         }
-        catch (Exception) { clusterLoadFailed = true; }
+        catch (Exception)
+        {
+            clusterProfiles = [];
+            clusterLoadFailed = true;
+        }
         Refresh();
     }
 

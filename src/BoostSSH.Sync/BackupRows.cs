@@ -165,12 +165,16 @@ internal static class BackupRows
                 else Save(state, table.Kind, row, table.Kind is "User" or "ConnectionCounter");
             }
         }
-        // Android removes an icon only when its connection's deletion won. A
-        // personal backup may also reference shared connections absent here.
+        // Retire settings with a winning connection deletion. Personal backups
+        // can also reference shared connections absent from the local snapshot.
         foreach (var removed in payload.DeletedItems)
             if (state.Data.DeviceRows.ContainsKey("DeletedItem:" + removed.Id) &&
                 state.Snapshot.Get("Connection:" + removed.Id) == null)
-                state.RemoveConnectionIcon(removed.Id, existing.GetValueOrDefault(removed.Id) == SyncState.KubernetesKind);
+            {
+                var kind = existing.GetValueOrDefault(removed.Id);
+                state.RemoveConnectionIcon(removed.Id, kind == SyncState.KubernetesKind);
+                if (kind == "Connection") state.RemoveTerminalProfile(removed.Id);
+            }
         // Reconciliation can remove a required parent after validation.
         // Retire its dependents as Android does, leaving optional routes alone.
         long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();

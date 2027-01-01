@@ -47,6 +47,7 @@ internal sealed class LogTerminal
             filter = search;
             lines.Clear();
             revision = offset = 0;
+            Horizontal.Value = 0;
         }
         else if (revision == source.Revision) return;
 

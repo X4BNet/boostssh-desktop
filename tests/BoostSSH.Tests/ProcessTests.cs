@@ -83,6 +83,41 @@ public class ProcessTests
         Assert.Equal(0, await worker.WaitAsync(TimeSpan.FromSeconds(5),ct));
     }
 
+    [Fact]
+    public async Task TerminalRepliesPreserveScrollbackButUserInputReturnsToLive()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        var token = deadline.Token;
+        using var peer = new TcpListener(IPAddress.Loopback, 0);
+        peer.Start();
+        using var pipe = new PipePair();
+        var worker = Worker.Run(pipe.B);
+        await pipe.A.Send(new(Op.Open, Start: new("127.0.0.1", ((IPEndPoint)peer.LocalEndpoint).Port, "", "telnet")), token);
+        using var client = await peer.AcceptTcpClientAsync(token);
+        var stream = client.GetStream();
+        await Until(pipe.A, Op.Ready);
+
+        async Task<TerminalSnapshot> NextFrame(string? text = null) =>
+            JsonSerializer.Deserialize<TerminalSnapshot>((await Until(pipe.A, Op.Frame, text)).Data!)!;
+
+        await stream.WriteAsync(Encoding.ASCII.GetBytes(string.Concat(Enumerable.Repeat("row\r\n", 40)) + "live"), token);
+        await NextFrame("live");
+        await pipe.A.Send(new(Op.Scroll, A: 3), token);
+        Assert.Equal(3, (await NextFrame()).ScrollOffset);
+
+        // Wait for the automatic device attributes reply before checking the next paint.
+        await stream.WriteAsync("\e[c"u8.ToArray(), token);
+        var reply = new byte["\e[?1;2c"u8.Length];
+        await stream.ReadExactlyAsync(reply, token);
+        Assert.Equal("\e[?1;2c"u8.ToArray(), reply);
+        await stream.WriteAsync("\e[1;1Hmarker"u8.ToArray(), token);
+        Assert.Equal(3, (await NextFrame("marker")).ScrollOffset);
+        await pipe.A.Send(new(Op.Input, Data: [13]), token);
+        Assert.Equal(0, (await NextFrame("live")).ScrollOffset);
+        await pipe.A.Send(new(Op.Close), token);
+        Assert.Equal(0, await worker.WaitAsync(token));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -139,6 +174,41 @@ public class ProcessTests
         Assert.Equal(new byte[] {1,255,4}, data);
         Assert.Equal(new byte[] {1,255,255,4},TelnetDecoder.Escape(data.ToArray()));
         Assert.Equal(new byte[] {255,253,1,255,254,2,255,251,3,255,252,12},codec.Replies);
+    }
+
+    [Theory]
+    [InlineData(1, 251, 253, 252, 254)]
+    [InlineData(3, 251, 253, 252, 254)]
+    [InlineData(3, 253, 251, 254, 252)]
+    public void TelnetAcknowledgesOnlyOptionTransitions(byte option, byte enable, byte accept, byte disable, byte stop)
+    {
+        var decoder = new TelnetDecoder();
+        byte[] Reply(byte command)
+        {
+            decoder.Replies.Clear();
+            Assert.Equal(0, decoder.Decode([255, command]));
+            Assert.Equal(0, decoder.Decode([option]));
+            return decoder.Replies.ToArray();
+        }
+
+        Assert.Empty(Reply(disable));
+        Assert.Equal(new byte[] { 255, accept, option }, Reply(enable));
+        Assert.Empty(Reply(enable));
+        Assert.Equal(new byte[] { 255, stop, option }, Reply(disable));
+        Assert.Empty(Reply(disable));
+        Assert.Equal(new byte[] { 255, accept, option }, Reply(enable));
+    }
+
+    [Fact]
+    public void TelnetTracksEachDirectionSeparatelyAndDeclinesUnsupportedRequests()
+    {
+        var decoder = new TelnetDecoder();
+        byte[] wire = [255, 251, 3, 255, 253, 3, 255, 254, 3, 255, 251, 3,
+            255, 251, 24, 255, 251, 24, 255, 252, 24, 255, 253, 1, 255, 254, 1, 65];
+        Assert.Equal(1, decoder.Decode(wire));
+        Assert.Equal(65, wire[0]);
+        Assert.Equal(new byte[] { 255, 253, 3, 255, 251, 3, 255, 252, 3,
+            255, 254, 24, 255, 254, 24, 255, 252, 1 }, decoder.Replies);
     }
 
     [Fact]

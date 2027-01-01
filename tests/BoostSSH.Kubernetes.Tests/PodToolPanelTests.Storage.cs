@@ -150,6 +150,52 @@ public sealed partial class PodToolPanelTests
     }
 
     [AvaloniaFact]
+    public async Task RenamingAnAncestorKeepsUnsavedEditsBoundToTheMovedFile()
+    {
+        using var host = new Host { Reply = DirectoryContents };
+        var window = host.Open("Files…");
+        var list = Find<ListBox>(window).Single();
+        var editor = Edit(window, "Open a UTF-8 file to edit");
+        list.SelectedIndex = 0;
+        Click(window, "Open");
+        list.SelectedIndex = 1;
+        Click(window, "Open");
+        editor.Text = "draft";
+        Click(window, "Up");
+        list.SelectedIndex = 0;
+        Edit(window, "New name").Text = "moved";
+        Click(window, "Rename");
+        Answer(window, true);
+        await Until(() => list.IsEnabled);
+        Assert.Equal("draft", editor.Text);
+        Click(window, "Save changes");
+        Answer(window, true);
+        await Until(() => list.IsEnabled);
+        var write = Assert.Single(host.Sent("files"), m => m.Args.Str("action") == "write");
+        Assert.Equal("/var/moved/notes.txt", write.Args.Str("path"));
+    }
+
+    [AvaloniaFact]
+    public async Task AReadReplyMissingDataCannotAuthorizeOverwritingAnEmptyFile()
+    {
+        using var host = new Host { Reply = msg => msg.Args.Str("action") == "read"
+            ? new("result", new JsonObject { ["data"] = "" }) : DirectoryContents(msg) };
+        var window = host.Open("Files…");
+        var list = Find<ListBox>(window).Single();
+        list.SelectedIndex = 1;
+        Click(window, "Open");
+        var editor = Edit(window, "Open a UTF-8 file to edit");
+        Assert.True(editor.IsEnabled);
+        editor.Text = "draft";
+        host.Reply = msg => msg.Args.Str("action") == "read" ? new("result", new JsonObject()) : DirectoryContents(msg);
+        Click(window, "Save changes");
+        Answer(window, true);
+        await Until(() => list.IsEnabled);
+        Assert.DoesNotContain(host.Sent("files"), m => m.Args.Str("action") == "write");
+        Assert.Equal("draft", editor.Text);
+    }
+
+    [AvaloniaFact]
     public async Task EditorDiscardsOnlyAfterApprovalAndRemovesDeletedContent()
     {
         using var host = new Host { Reply = DirectoryContents };

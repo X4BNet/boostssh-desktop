@@ -110,6 +110,10 @@ public sealed partial class PodToolPanelTests
         fake.Frames.Writer.TryWrite(new("result"));
         await Until(() => fake.Disposed && Active(sessions).ItemCount == 1);
         Assert.StartsWith("kubectl", Assert.Single(Active(sessions).Items)!.ToString());
+        terminal.SelectAll();
+        terminal.SendUserInput("ignored"u8.ToArray());
+        Assert.Contains("test ready", terminal.SelectedText);
+        Assert.True(terminal.IsReadOnly);
         Assert.True(HasText(window, "Session ended"));
         Assert.Empty(host.Sent("kubectl"));
         Assert.Empty(host.Sent("exec"));

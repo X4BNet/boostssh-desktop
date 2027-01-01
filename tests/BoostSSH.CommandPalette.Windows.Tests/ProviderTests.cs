@@ -26,6 +26,12 @@ public sealed class ProviderTests
             string commandId = items[1].Command.Id;
             Assert.Same(items[1].Command, provider.GetCommand(commandId));
             Assert.Null(provider.GetCommand("missing"));
+            File.WriteAllText(file, JsonSerializer.Serialize(catalogue with
+            {
+                Connections = [new("shell", "Shell", "pwsh", 22, "local", "", "")]
+            }));
+            provider.Refresh();
+            Assert.Equal("local://pwsh", provider.TopLevelCommands()[1].Subtitle);
             File.WriteAllText(file, JsonSerializer.Serialize(catalogue with { Locked = true, Connections = [] }));
             provider.Refresh();
             Assert.Equal("Unlock BoostSSH", Assert.Single(provider.TopLevelCommands()).Title);

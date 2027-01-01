@@ -10,6 +10,7 @@ namespace BoostSSH.Kubernetes;
 
 internal sealed partial class EngineSession
 {
+    private Func<FileStream>? OpenKubectl { get; init; }
     private volatile ClusterContext cliContext;
     private readonly string? cliDialAddress;
     private readonly ConcurrentDictionary<Guid, CancellationTokenSource> consoleCommands = new();
@@ -29,7 +30,7 @@ internal sealed partial class EngineSession
         try
         {
             if (!(added = consoleCommands.TryAdd(message.Request, stop))) throw new InvalidDataException("Duplicate request.");
-            using var image = InstalledTools.Open();
+            using var image = OpenKubectl?.Invoke() ?? InstalledTools.Open();
             using var run = new OperationFolder(Path.GetDirectoryName(folder.DirectoryName)!);
             await InstalledTools.VersionAsync(image, false, run, ClusterActions.Execute, stop.Token);
             if (RouteId != null && cliDialAddress == null)

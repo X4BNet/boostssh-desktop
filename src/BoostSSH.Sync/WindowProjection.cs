@@ -23,12 +23,12 @@ public sealed partial class SyncState
         foreach (var (key, revisions) in Snapshot.Records)
         {
             var kind = VaultSnapshot.Kind(key);
-            // Reuse a marker for equivalent concurrent edits. Redaction must
-            // not manufacture conflicts between identical Kubernetes rows.
-            string MarkerFor(Revision r) => kind == KubernetesKind ?
-                revisions.First(v => v.Equivalent(r)).Dot : r.Dot;
+            // Equivalent edits need one marker so the window sees the same conflicts
+            // as the broker. RestoreFields expects the visible revision's marker.
+            var shared = revisions.Count > 1 && kind is (KubernetesKind or "Identity" or "CollectionLink")
+                && !VersionsDiffer(revisions) ? VaultSnapshot.Visible(revisions).Dot : null;
             view.Snapshot.Records[key] = revisions.Select(r =>
-                r.Record is null ? r : r with { Record = DisplayRow(kind, r.Record, MarkerFor(r)) }).ToList();
+                r.Record is null ? r : r with { Record = DisplayRow(kind, r.Record, shared ?? r.Dot) }).ToList();
         }
         return new(view) { LinkedView = IsLinked };
     }
@@ -53,7 +53,7 @@ public sealed partial class SyncState
         var fields = row.Values.Where(x => x.Key is "nickname" or "username" or "snippet" or "passUpdated" or "keyUpdated")
             .ToDictionary();
         foreach (var field in new[] { "password", "privatekey", "privatekeyPassword" })
-            if (!string.IsNullOrEmpty(row.Get(field))) fields[field] = Marker(row.Id, revision);
+            if (row.Get(field) is { } value) fields[field] = value.Length == 0 ? "" : Marker(row.Id, revision);
         return row with { Values = fields };
     }
 

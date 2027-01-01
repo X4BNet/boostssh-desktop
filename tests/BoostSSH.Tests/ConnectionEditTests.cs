@@ -461,4 +461,83 @@ public sealed class ConnectionEditTests
         DismissWarning(d.Main, "connection", "removed");
         Assert.Null(d.Account.State.GetPreference(SyncState.ConnectionIconKey(profile.Id)));
     }
+
+    [AvaloniaFact]
+    public void SwitchingProtocolsPreservesCustomPortsForEachTransport()
+    {
+        using var d = new Desktop();
+        var profile = Server() with { Port = 2200 };
+        d.Account.Edit(s => s.Upsert(profile));
+        var editor = Edit(d, profile);
+        var protocol = Find<ComboBox>(editor, "ProfileProtocol");
+        var port = Find<TextBox>(editor, "Port");
+        protocol.SelectedIndex = 3;
+        Assert.Equal("2200", port.Text);
+        port.Text = "2201";
+        protocol.SelectedIndex = 1;
+        Assert.Equal("23", port.Text);
+        port.Text = "2323";
+        protocol.SelectedIndex = 2;
+        protocol.SelectedIndex = 1;
+        Assert.Equal("2323", port.Text);
+        protocol.SelectedIndex = 0;
+        Assert.Equal("2201", port.Text);
+        Click(editor, "SaveProfile");
+        Assert.Equal(profile with { Port = 2201 }, Assert.Single(d.Account.State.Connections));
+    }
+
+    [AvaloniaFact]
+    public void SavingAQuickTelnetEndpointPreservesItsUsername()
+    {
+        using var d = new Desktop();
+        Find<ComboBox>(d.Main, "Protocol").SelectedIndex = 1;
+        Find<TextBox>(d.Main, "Host").Text = "sam@console.invalid:2323";
+        Pump();
+        Click(d.Main, "SaveQuick");
+        Click(Assert.Single(d.Main.OwnedWindows), "SaveProfile");
+        var saved = Assert.Single(d.Account.State.Connections);
+        Assert.Equal("sam", saved.Username);
+        Assert.Equal(2323, saved.Port);
+        Assert.Equal("telnet", saved.Protocol);
+    }
+
+    [AvaloniaFact]
+    public void RenamingTelnetPreservesItsLinkedIdentityButAnExplicitNewUserReplacesIt()
+    {
+        using var d = new Desktop();
+        var login = new SyncedIdentity(Id(), "Console", "sam");
+        var profile = new SyncedConnection(Id(), "Serial", "console.invalid", 23, "sam", "telnet", login.Id);
+        d.Account.Edit(s => { s.Upsert(login); s.Upsert(profile); });
+        var editor = Edit(d, profile);
+        Find<TextBox>(editor, "ProfileName").Text = "Switch";
+        Click(editor, "SaveProfile");
+        var saved = Assert.Single(d.Account.State.Connections);
+        Assert.Equal(profile with { Name = "Switch" }, saved);
+        Assert.Single(d.Account.State.Identities);
+        editor = Edit(d, saved);
+        Find<TextBox>(editor, "ProfileHost").Text = "alex@console.invalid";
+        Click(editor, "SaveProfile");
+        var changed = Assert.Single(d.Account.State.Connections);
+        Assert.Equal("alex", changed.Username);
+        Assert.NotEqual(login.Id, changed.IdentityId);
+
+        editor = Edit(d, changed);
+        Find<TextBox>(editor, "ProfileHost").Text = "other.invalid";
+        Click(editor, "SaveProfile");
+        var moved = Assert.Single(d.Account.State.Connections);
+        Assert.Empty(moved.Username);
+        Assert.Null(moved.IdentityId);
+    }
+
+    [AvaloniaFact]
+    public void SwitchingAnImportedLocalShellToSshUsesTheNetworkDefault()
+    {
+        using var d = new Desktop();
+        var profile = new SyncedConnection(Id(), "Shell", "bash", 0, Protocol: "local");
+        d.Account.Edit(s => s.Upsert(profile));
+        var editor = Edit(d, profile);
+        Find<ComboBox>(editor, "ProfileProtocol").SelectedIndex = 0;
+        Assert.Equal("22", Find<TextBox>(editor, "Port").Text);
+        Click(editor, "Cancel");
+    }
 }

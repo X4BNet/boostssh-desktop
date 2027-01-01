@@ -308,4 +308,64 @@ public sealed partial class WorkspaceTests
         }
         finally { window.Close(); }
     }
+
+    [AvaloniaTheory]
+    [InlineData("Ready", "small", "large")]
+    [InlineData("Restarts", "large", "small")]
+    public void ResourceCountsSortNumericallyWithMissingValuesLast(string column, string first, string second)
+    {
+        var api = new Cluster();
+        var window = Browser(api);
+        try
+        {
+            OpenResources(window);
+            api.Reply = _ => new("result", JsonNode.Parse("""
+                {"items":[
+                  {"metadata":{"name":"large","uid":"a"},"spec":{"replicas":10},
+                   "status":{"readyReplicas":10,"containerStatuses":[{"restartCount":10}]}},
+                  {"metadata":{"name":"small","uid":"b"},"spec":{"replicas":10},
+                   "status":{"readyReplicas":2,"containerStatuses":[{"restartCount":0}]}},
+                  {"metadata":{"name":"unknown","uid":"c"},"status":"custom"}
+                ]}
+                """));
+            BrowserAction(window, "Selectors");
+            BrowserAction(window, "Load");
+            BrowserAction(window, "Columns");
+            Find<CheckBox>(window, "Show" + column).IsChecked = true;
+            RenderBrowser();
+            var list = Find<ListBox>(window, "List");
+            string[] Names() => list.Items.Cast<JsonNode>().Select(row => row["metadata"].Str("name")).ToArray();
+            BrowserAction(window, "Sort" + column);
+            Assert.Equal([first, second, "unknown"], Names());
+            BrowserAction(window, "Sort" + column);
+            Assert.Equal([second, first, "unknown"], Names());
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MetadataSearchReportsOnlyUnfinishedKindsAtThePageLimit(bool more)
+    {
+        var api = new Cluster();
+        var window = Browser(api);
+        try
+        {
+            OpenResources(window);
+            Find<TextBox>(window, "Filter").Text = "xyz";
+            int pages = 0;
+            api.Reply = m => m.Operation == "findResources" && m.Args.Str("resource") == "pods" && (++pages < 20 || more)
+                ? new("result", new JsonObject { ["continue"] = "page-" + pages })
+                : new("result", new JsonObject());
+            Click(window, "Find across kinds…");
+            var results = Assert.Single(window.OwnedWindows);
+            var summary = results.GetVisualDescendants().OfType<TextBlock>()
+                .Single(t => t.Text?.Contains("kinds checked") == true);
+            Assert.Equal(20, pages);
+            Assert.Equal(more, summary.Text!.Contains("partial", StringComparison.OrdinalIgnoreCase));
+            results.Close();
+        }
+        finally { window.Close(); }
+    }
 }

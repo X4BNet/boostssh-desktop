@@ -97,6 +97,14 @@ internal sealed partial class KubeWorkspaceWindow
             });
             return null;
         }
+        async Task<string> ReadFile(string remote, CancellationToken token)
+        {
+            var result = await Call("read", remote, token);
+            if (result is not JsonObject file || file["data"] is not JsonValue value ||
+                !value.TryGetValue<string>(out var data))
+                throw new InvalidDataException("The server did not return file contents.");
+            return data;
+        }
         async Task Load(string remote, CancellationToken token)
         {
             if (!remote.StartsWith('/') || remote.Any(char.IsControl)) throw new InvalidDataException("Enter an absolute folder path.");
@@ -125,7 +133,7 @@ internal sealed partial class KubeWorkspaceWindow
             var entry = Selected();
             if (entry.Directory) { await Load(entry.Path, ct); return; }
             if (editing.Length > 0 && editor.Text != originalText && !await Review("Discard unsaved edits?", editing)) return;
-            var bytes = (await Call("read", entry.Path, ct)).Str("data");
+            var bytes = await ReadFile(entry.Path, ct);
             string text;
             try { text = new UTF8Encoding(false, true).GetString(Convert.FromBase64String(bytes)); }
             catch (DecoderFallbackException) { throw new InvalidDataException("This file is not UTF-8. Use Download."); }
@@ -142,7 +150,7 @@ internal sealed partial class KubeWorkspaceWindow
             var updated = Encoding.UTF8.GetBytes(editor.Text ?? "");
             if (updated.Length > 2 * 1024 * 1024) throw new InvalidDataException("Use Upload for files larger than 2 MiB.");
             if (!await Review("Replace file contents?", $"{container}\n{editing}\n{updated.Length:N0} bytes")) return;
-            if ((await Call("read", editing, ct)).Str("data") != original)
+            if (await ReadFile(editing, ct) != original)
                 throw new InvalidDataException("This file has changed. Review the current file before saving.");
             string data = Convert.ToBase64String(updated);
             await Call("write", editing, ct, data: data);
@@ -205,6 +213,8 @@ internal sealed partial class KubeWorkspaceWindow
             if (!await Review("Rename this entry?", $"{container}\n{entry.Path}\n→ {target}")) return;
             await Call("rename", entry.Path, ct, target);
             if (editing == entry.Path) current.Text = editing = target;
+            else if (entry.Directory && editing.StartsWith(entry.Path + "/", StringComparison.Ordinal))
+                current.Text = editing = target + editing[entry.Path.Length..];
             name.Text = "";
             await Load(directory, ct);
         });

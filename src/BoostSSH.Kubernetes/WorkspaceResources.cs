@@ -21,11 +21,13 @@ internal static class WorkspaceResources
 
     internal static bool NeedsAttention(JsonNode item)
     {
-        var status = item["status"];
+        var status = item["status"] as JsonObject;
+        if (item.Str("kind") == "Pod" && status.Str("phase") == "Succeeded") return false;
         if (status.Str("phase") is "Failed" or "Pending" or "Unknown") return true;
         if (int.TryParse(item["spec"].Str("replicas"), out var wanted))
             return !int.TryParse(status.Str("readyReplicas"), out var available) ? wanted > 0 : available < wanted;
-        return status?["conditions"].Items().Any(c => c.Str("type") == "Ready" && c.Str("status") == "False") == true;
+        return (status?["conditions"]).Items().Any(c =>
+            c.Str("type") == "Ready" && c.Str("status") is "False" or "Unknown");
     }
 
     internal static JsonObject Target(ResourceType type, JsonNode item)

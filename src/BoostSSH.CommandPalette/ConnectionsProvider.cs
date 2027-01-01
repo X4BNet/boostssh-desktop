@@ -72,7 +72,8 @@ public sealed partial class ConnectionsProvider : CommandProvider
                 foreach (var connection in source.Connections.OrderBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase))
                     Add(key + ":" + connection.Id, connection.Name + " · BoostSSH",
                         connection.Protocol + "://" + (connection.Username.Length == 0 ? "" : connection.Username + "@") +
-                        connection.Host + ":" + connection.Port + (connection.Group.Length == 0 ? "" : " · " + connection.Group),
+                        connection.Host + (connection.Protocol == "local" ? "" : ":" + connection.Port) +
+                        (connection.Group.Length == 0 ? "" : " · " + connection.Group),
                         source, connection.Id);
             }
             if (items.Count == 0)

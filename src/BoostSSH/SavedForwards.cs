@@ -93,17 +93,20 @@ internal sealed class SavedForwards
         (string, string, string, bool) Fields() =>
             (name.Text ?? "", local.Text ?? "", destination.Text ?? "", start.IsChecked == true);
         var unchanged = Fields();
+        int editing = -1;
         Button apply = null!, remove = null!;
         apply = Action(Strings.Get("Add"), "ApplyPort", () => Save(), true);
         remove = Action(Strings.Get("Remove"), "DeletePort", () =>
         {
-            draft.RemoveAt(list.SelectedIndex);
+            if (editing < 0) return;
+            draft.RemoveAt(editing);
             Reload();
         });
         remove.Classes.Add("danger");
         void ShowSelection()
         {
-            var selected = list.SelectedIndex >= 0 ? draft[list.SelectedIndex] : null;
+            editing = list.SelectedIndex;
+            var selected = editing >= 0 ? draft[editing] : null;
             name.Text = selected?.Name;
             local.Text = selected?.LocalPort.ToString();
             destination.Text = selected == null ? "" : new Endpoint("", selected.Host, selected.RemotePort).ToString();
@@ -116,6 +119,7 @@ internal sealed class SavedForwards
         }
         void Reload()
         {
+            editing = -1;
             list.SelectedIndex = -1;
             list.ItemsSource = draft.Select(Describe).ToArray();
             ShowSelection();
@@ -125,7 +129,7 @@ internal sealed class SavedForwards
             TextBox field = name;
             try
             {
-                int index = list.SelectedIndex;
+                int index = editing;
                 var label = name.Text?.Trim();
                 if (string.IsNullOrEmpty(label)) throw new FormatException("Enter a name for this forward.");
                 field = local;
@@ -134,8 +138,7 @@ internal sealed class SavedForwards
                 if (draft.Where((_, i) => i != index).Any(f => f.LocalPort == port))
                     throw new FormatException("This connection already uses that local port.");
                 field = destination;
-                var ep = Endpoint.Parse(destination.Text ?? "", 0);
-                if (ep.User != "") throw new FormatException("Enter only a host and port.");
+                var ep = Endpoint.ParseForward(destination.Text ?? "");
                 var entry = index >= 0 ? draft[index] : new SyncedForward(Guid.NewGuid().ToString(), "", "", "", 0, 0);
                 entry = entry with { Name = label, LocalPort = port, Host = ep.Host, RemotePort = ep.Port,
                     AutoStart = start.IsChecked == true };
@@ -158,27 +161,33 @@ internal sealed class SavedForwards
         var done = Action(Strings.Get("Done"), "Done", dialog.Close);
         done.IsCancel = true;
         bool prompting = false;
-        dialog.Closing += (_, e) =>
+        void ReviewEdits(int? next)
         {
-            if (e.CloseReason is not (WindowCloseReason.WindowClosing or WindowCloseReason.Undefined) ||
-                Fields() == unchanged) return;
-            e.Cancel = true;
             if (prompting) return;
             prompting = true;
             Dispatcher.UIThread.Post(async () =>
             {
                 if (!dialog.IsVisible) return;
-                bool adding = list.SelectedIndex < 0;
+                bool adding = editing < 0;
                 string action = adding ? "Add" : "Update";
-                string question = adding ? "Add this forward to the connection before closing?"
+                string question = next != null ? $"{action} this forward before switching?"
+                    : adding ? "Add this forward to the connection before closing?"
                     : "Update this forward before closing?";
                 var result = await Choose(dialog, "Unapplied forward", question, action, "Discard", "Cancel");
                 prompting = false;
                 if (!dialog.IsVisible) return;
                 if (result == "Discard") unchanged = Fields();
                 else if (result != action || !Save()) return;
-                dialog.Close();
+                if (next is int index) list.SelectedIndex = index;
+                else dialog.Close();
             });
+        }
+        dialog.Closing += (_, e) =>
+        {
+            if (e.CloseReason is not (WindowCloseReason.WindowClosing or WindowCloseReason.Undefined) ||
+                Fields() == unchanged) return;
+            e.Cancel = true;
+            ReviewEdits(null);
         };
         body.Children.Add(Across(rules, Row(add, remove)));
         body.Children.Add(list);
@@ -190,7 +199,16 @@ internal sealed class SavedForwards
         body.Children.Add(start);
         body.Children.Add(error.Id("PortError"));
         body.Children.Add(Actions(apply, done));
-        list.SelectionChanged += (_, _) => ShowSelection();
+        list.SelectionChanged += (_, _) =>
+        {
+            int next = list.SelectedIndex;
+            if (next == editing) return;
+            if (Fields() == unchanged) { ShowSelection(); return; }
+
+            // Keep the form bound to its original rule until the edit is resolved.
+            list.SelectedIndex = editing;
+            ReviewEdits(next);
+        };
         Reload();
         dialog.Opened += (_, _) => name.Focus();
         await dialog.ShowDialog(owner);

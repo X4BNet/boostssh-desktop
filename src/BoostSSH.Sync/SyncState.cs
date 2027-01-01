@@ -176,15 +176,17 @@ public sealed partial class SyncState
     public static string ConnectionIconKey(string id, bool cluster = false) =>
         "terminal:connection_icon:" + (cluster ? "kube:" : "") + Guid.Parse(id).ToString();
 
-    private static string[] ConnectionIconRecords(string id, bool cluster = false)
-    {
-        string name = ConnectionIconKey(id, cluster);
-        return ["ConfigValue:" + VaultSnapshot.ValueId(name), "ConfigField:" + VaultSnapshot.FieldId(name)];
-    }
+    private static string[] PreferenceRecords(string name) =>
+        ["ConfigValue:" + VaultSnapshot.ValueId(name), "ConfigField:" + VaultSnapshot.FieldId(name)];
 
     internal void RemoveConnectionIcon(string id, bool cluster = false)
     {
-        foreach (var key in ConnectionIconRecords(id, cluster)) Tombstone(key);
+        foreach (var key in PreferenceRecords(ConnectionIconKey(id, cluster))) Tombstone(key);
+    }
+
+    internal void RemoveTerminalProfile(string id)
+    {
+        foreach (var key in PreferenceRecords(ConnectionTerminalProfile.Key(id))) Tombstone(key);
     }
 
     public void SetPreference(string name, string value)
@@ -271,7 +273,7 @@ public sealed partial class SyncState
         if (BlockedConnections.Contains(connection.Id)) throw PendingReview();
         if (!ValidRoute(connection.Id, connection.Protocol, connection.ViaId, checkDependents: true))
             throw new ArgumentException("Invalid SSH jump route.");
-        if (type != 0 && (Snapshot.Rows("Connection").Any(r => r.Get("via") == connection.Id)
+        if (type != 0 && (UsedAsSshRoute(connection.Id)
             || Snapshot.Rows("PortForward").Any(r => r.Get("connection") == connection.Id)))
             throw new InvalidOperationException("Remove dependent jump routes and forwards first.");
 
@@ -341,9 +343,8 @@ public sealed partial class SyncState
 
     private List<string> ConnectionDeletionKeys(string id)
     {
-        string terminal = ConnectionTerminalProfile.Key(id);
-        List<string> keys = ["Connection:" + id, .. ConnectionIconRecords(id),
-            "ConfigField:" + VaultSnapshot.FieldId(terminal), "ConfigValue:" + VaultSnapshot.ValueId(terminal)];
+        List<string> keys = ["Connection:" + id, .. PreferenceRecords(ConnectionIconKey(id)),
+            .. PreferenceRecords(ConnectionTerminalProfile.Key(id))];
         foreach (string child in new[] { "ConnectionIdentity", "ConnectionGroupMembership", "PortForward" })
             keys.AddRange(Snapshot.Rows(child).Where(r => r.Get("connection") == id).Select(r => child + ":" + r.Id));
         return keys;
@@ -364,11 +365,14 @@ public sealed partial class SyncState
         });
     }
 
+    private bool UsedAsSshRoute(string id) =>
+        Snapshot.Rows("Connection").Any(r => r.Get("via") == id) ||
+        Snapshot.Rows(KubernetesKind).Any(r => r.Get("sshConnectionId") == id);
+
     public void DeleteConnection(string id)
     {
         Capture?.Invoke(new RecordRemoval("connection", id));
-        if (Snapshot.Rows("Connection").Any(r => r.Get("via") == id) ||
-            Snapshot.Rows(KubernetesKind).Any(r => r.Get("sshConnectionId") == id))
+        if (UsedAsSshRoute(id))
             throw new InvalidOperationException("Remove dependent jump routes first.");
         var keys = ConnectionDeletionKeys(id);
         foreach (var key in keys) CheckEditable(key);

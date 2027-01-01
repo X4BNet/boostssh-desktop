@@ -233,6 +233,8 @@ internal sealed partial class KubeWorkspaceWindow
         }
         finally
         {
+            // Standalone windows have no tab host to switch the retained output to local navigation.
+            terminal.IsReadOnly = true;
             terminal.Input -= Keys;
             terminal.ResizeRequested -= Resize;
             engine.ResponseRequested -= Keys;

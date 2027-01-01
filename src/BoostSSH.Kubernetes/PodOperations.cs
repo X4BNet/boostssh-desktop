@@ -138,8 +138,9 @@ internal sealed class LogSource(LogHistory history, string label)
                 else if (mode != Mode.Text || ch == '\e') Escape(ch);
                 else if (ch == '\t' || !char.IsControl(ch))
                 {
+                    // A newline at the limit terminates this chunk, not a second empty line.
+                    if (pending.Length >= 32768 && !char.IsHighSurrogate(pending[^1])) Flush();
                     pending.Append(ch);
-                    if (pending.Length >= 32768 && !char.IsHighSurrogate(ch)) Flush();
                 }
             }
         } while (!complete);
@@ -179,9 +180,10 @@ internal sealed class LogSource(LogHistory history, string label)
     private void Style(ReadOnlySpan<char> codes)
     {
         EndSpan();
-        foreach (var range in codes.Split(';'))
+        var parts = codes.Split(';');
+        while (parts.MoveNext())
         {
-            var code = codes[range];
+            var code = codes[parts.Current];
             int n = 0;
             if (!code.IsEmpty && !int.TryParse(code, out n)) continue;
             switch (n)
@@ -192,7 +194,15 @@ internal sealed class LogSource(LogHistory history, string label)
                 case 39: color = 0; break;
                 case >= 30 and <= 37: color = n - 29; break;
                 case >= 90 and <= 97: color = n - 89; break;
-                case 38 or 48: return; // Don't interpret RGB components as standalone codes.
+                case 38 or 48 or 58:
+                    // Skip an unsupported indexed/RGB color, then resume at the next SGR.
+                    if (!parts.MoveNext()) return;
+                    int components = codes[parts.Current] switch { "5" => 1, "2" => 3, _ => 0 };
+                    if (components == 0) return;
+                    for (int i = 0; i < components; i++)
+                        if (!parts.MoveNext()) return;
+                    if (n == 38) color = 0;
+                    break;
             }
         }
     }
@@ -257,7 +267,7 @@ internal static class ContainerTransfer
                 {
                     var frame = await stream.Next(token);
                     if (frame.Complete) break; // The engine has checked the source digest.
-                    if (frame.Data == null) throw new InvalidDataException("Unexpected download event.");
+                    if (frame.Event != "data" || frame.Data == null) throw new InvalidDataException("Unexpected download event.");
                     await file.WriteAsync(frame.Data, token);
                     progress(file.Position);
                 }

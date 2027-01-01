@@ -10,30 +10,50 @@ public sealed record SearchTarget(string? Executable, string? AppUserModelId);
 public sealed record SearchCatalogue(string ProfileId, string VaultId, SearchTarget Target,
     SearchConnection[] Connections, bool Locked = false, int Version = 1)
 {
+    private const int MaxBytes = 2 * 1024 * 1024;
+    private const int MaxConnections = 10_000;
+
     public static string DirectoryPath => Environment.GetEnvironmentVariable("BOOSTSSH_SEARCH_DIR") ??
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BoostSSH", "Search");
 
     public static SearchCatalogue Read(string file)
     {
         using var input = File.Open(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        if (input.Length > 2 * 1024 * 1024) throw new InvalidDataException("Catalogue is too large.");
+        if (input.Length > MaxBytes) throw new InvalidDataException("Catalogue is too large.");
         var catalogue = JsonSerializer.Deserialize<SearchCatalogue>(input) ?? throw new InvalidDataException();
         if (catalogue.Version != 1 || catalogue.ProfileId is not { Length: 16 } ||
             !catalogue.ProfileId.All(char.IsAsciiHexDigit) || catalogue.VaultId is not { Length: > 0 and <= 1024 } ||
             Path.GetFileNameWithoutExtension(file) != catalogue.ProfileId ||
-            catalogue.Connections is not { Length: <= 10000 } ||
+            catalogue.Connections is not { Length: <= MaxConnections } ||
             catalogue.Locked && catalogue.Connections.Length != 0)
             throw new InvalidDataException("Invalid catalogue.");
         catalogue.ValidateTarget();
-        foreach (var c in catalogue.Connections)
-        {
-            if (c == null || c.Port is < 1 or > 65535 || c.Protocol is not ("ssh" or "mosh" or "telnet" or "local"))
-                throw new InvalidDataException("Invalid connection.");
-            foreach (var text in new[] { c.Id, c.Name, c.Host, c.Username, c.Group })
-                if (text == null || text.Length > 1024 || text.Any(char.IsControl))
-                    throw new InvalidDataException("Invalid connection text.");
-        }
+        if (!catalogue.Connections.All(CanList)) throw new InvalidDataException("Invalid connection.");
         return catalogue;
+    }
+
+    public static SearchCatalogue Create(string profile, string vault, SearchTarget target,
+        IEnumerable<SearchConnection> connections)
+    {
+        var catalogue = new SearchCatalogue(profile, vault, target, []);
+
+        // Count the escaped UTF-8 bytes inside the empty array, including separators.
+        int remaining = MaxBytes - JsonSerializer.SerializeToUtf8Bytes(catalogue).Length;
+        List<SearchConnection> entries = [];
+        foreach (var entry in connections.Where(CanList).Take(MaxConnections))
+        {
+            remaining -= JsonSerializer.SerializeToUtf8Bytes(entry).Length + (entries.Count == 0 ? 0 : 1);
+            if (remaining < 0) break;
+            entries.Add(entry);
+        }
+        return catalogue with { Connections = entries.ToArray() };
+    }
+
+    private static bool CanList(SearchConnection? c)
+    {
+        static bool Text(string? value) => value is { Length: <= 1024 } && !value.Any(char.IsControl);
+        return c is { Port: >= 1 and <= 65535, Protocol: "ssh" or "mosh" or "telnet" or "local" } &&
+            Text(c.Id) && Text(c.Name) && Text(c.Host) && Text(c.Username) && Text(c.Group);
     }
 
     public void ValidateTarget()

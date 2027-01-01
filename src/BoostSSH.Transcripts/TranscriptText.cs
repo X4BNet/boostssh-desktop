@@ -11,6 +11,7 @@ internal sealed class TranscriptText
 {
     private readonly Action<TranscriptEvent> emit;
     private readonly bool utf8;
+    private const int MaxLineLength = 8192;
     private readonly StringBuilder line = new();
     private readonly TerminalSequenceGuard input = new();
     private readonly ProjectionParser parser;
@@ -120,19 +121,23 @@ internal sealed class TranscriptText
                 if (cursor > 0)
                 {
                     --cursor;
-                    if (char.IsLowSurrogate(line[cursor])) --cursor;
+                    if (cursor < line.Length && char.IsLowSurrogate(line[cursor])) --cursor;
                 }
                 break;
             case '\t':
-                int spaces = 8 - cursor % 8;
-                while (spaces-- > 0) Put(" ");
+                // HT moves the cursor without erasing text already under the tab.
+                if (cursor == MaxLineLength) { Line(false); timestamp = time; }
+                cursor += 8 - cursor % 8;
+                if (cursor < line.Length && char.IsLowSurrogate(line[cursor])) ++cursor;
                 break;
         }
     }
 
     private void Put(ReadOnlySpan<char> scalar)
     {
-        if (cursor + scalar.Length > 8192) { Line(false); timestamp = time; }
+        if (cursor + scalar.Length > MaxLineLength) { Line(false); timestamp = time; }
+        // Tabs and erasures can leave a gap. Materialize it only on write.
+        if (cursor > line.Length) line.Append(' ', cursor - line.Length);
         foreach (char c in scalar)
         {
             if (cursor < line.Length) line[cursor] = c;
@@ -162,11 +167,51 @@ internal sealed class TranscriptText
                 }
             }
         }
+        else if (!alternate && identifier is "C" or "a" or "D" or "G" or "`")
+        {
+            // CUF/HPR, CUB and CHA/HPA. Missing and zero parameters mean one.
+            int amount = Math.Clamp(parameters.GetParam(0), 1, MaxLineLength);
+            int column = identifier switch
+            {
+                "C" or "a" => cursor + amount,
+                "D" => cursor - amount,
+                _ => amount - 1
+            };
+            cursor = Math.Clamp(column, 0, MaxLineLength - 1);
+            if (cursor < line.Length && char.IsLowSurrogate(line[cursor])) --cursor;
+        }
+        else if (!alternate && cursor < line.Length && identifier is "X" or "P" or "@")
+        {
+            // ECH, DCH and ICH leave the cursor in place. Treat a surrogate pair
+            // as a unit at both the edit boundary and the retained line limit.
+            int count = Math.Clamp(parameters.GetParam(0), 1, MaxLineLength - cursor);
+            if (identifier == "@")
+            {
+                int keep = MaxLineLength - count;
+                if (keep < line.Length && char.IsLowSurrogate(line[keep])) --keep;
+                if (keep < line.Length) line.Length = keep;
+                if (cursor < line.Length) line.Insert(cursor, " ", count);
+                return;
+            }
+            int end = Math.Min(cursor + count, line.Length);
+            if (end < line.Length && char.IsLowSurrogate(line[end])) ++end;
+            if (identifier == "P") line.Remove(cursor, end - cursor);
+            else if (end == line.Length) line.Length = cursor;
+            else for (int i = cursor; i < end; ++i) line[i] = ' ';
+        }
         else if (!alternate && identifier == "K")
         {
             int mode = parameters.GetParam(0);
-            if (mode == 2) { line.Clear(); cursor = 0; }
-            else if (mode == 0) line.Length = Math.Min(cursor, line.Length);
+            if (mode == 0) line.Length = Math.Min(cursor, line.Length);
+            else if (mode == 2) line.Clear();
+            else if (mode == 1)
+            {
+                // EL 1 includes the cell under the cursor, including both halves of a scalar.
+                int end = cursor + 1;
+                if (end < line.Length && char.IsLowSurrogate(line[end])) ++end;
+                if (end >= line.Length) line.Clear();
+                else for (int i = 0; i < end; i++) line[i] = ' ';
+            }
         }
     }
 

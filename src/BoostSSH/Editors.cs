@@ -137,9 +137,15 @@ internal static class Editors
             host.PlaceholderText = shell ? Launcher.ShellHint : ssh ? "sam@build.example or host" : Strings.Get("Host or IP address");
         }
         identity.SelectionChanged += (_, _) => UpdateFields();
+        // SSH and Mosh use the same SSH endpoint. Keep Telnet's port separate.
+        int previousProtocol = protocol.SelectedIndex;
+        string? sshPort = "22", telnetPort = "23";
         protocol.SelectionChanged += (_, _) =>
         {
-            port.Text = protocol.SelectedIndex == 1 ? "23" : "22";
+            if (previousProtocol == 1) telnetPort = port.Text;
+            else if (previousProtocol is 0 or 3) sshPort = port.Text;
+            previousProtocol = protocol.SelectedIndex;
+            port.Text = previousProtocol == 1 ? telnetPort : sshPort;
             UpdateFields();
         };
         UpdateFields();
@@ -171,6 +177,14 @@ internal static class Editors
                 var snip = startup.SelectedIndex > 0 ? snippets[startup.SelectedIndex - 1].Id : null;
                 var username = !ssh ? ep.User : identity.SelectedIndex > 0 ? identities[identity.SelectedIndex - 1].Username :
                     ep.User.Length > 0 ? ep.User : login.Text?.Trim() ?? "";
+                // Telnet has no login field. Keep the original association on a rename
+                // or quick save, but never carry a hidden login to a different host.
+                if (type == "telnet" && p is { Protocol: "telnet" } && ep.Host == p.Host &&
+                    (ep.User.Length == 0 || ep.User == p.Username))
+                {
+                    username = p.Username;
+                    linked = p.IdentityId;
+                }
                 bool saveForwarding = type == "ssh" && (!duplicate || duplicateProfile);
                 if (saveForwarding && forwarding is { Mode: not AgentMode.Off } && string.IsNullOrWhiteSpace(username))
                 {

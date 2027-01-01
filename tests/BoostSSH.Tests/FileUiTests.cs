@@ -156,6 +156,20 @@ public sealed class FileUiTests
     }
 
     [AvaloniaFact]
+    public async Task ClearedDirectoryUsesTheRemoteWorkingDirectory()
+    {
+        using var f = new Fixture();
+        f.Browse();
+        await f.Listing(".");
+        f.PathField.Text = "";
+        f.Click("Browse");
+        await f.Listing(".", new SshFileEntry("child", true, null, null));
+        f.Entries.SelectedIndex = 0;
+        f.Click("Download");
+        await f.Listing("./child");
+    }
+
+    [AvaloniaFact]
     public async Task EnterOpensTheTypedDirectoryOrSelectedFolderAndEscapeCanClose()
     {
         using var f = new Fixture();
@@ -267,6 +281,10 @@ public sealed class FileUiTests
         target.Text = null;
         f.Click("StartForward");
         Assert.Contains("host", f.Status("ForwardStatus"));
+        target.Text = "alice@database:5432";
+        f.Click("StartForward");
+        Assert.Equal("Enter only a host and port.", f.Status("ForwardStatus"));
+        Assert.True(target.IsEffectivelyEnabled);
         target.Text = "[::1]:8443";
         f.Click("StartForward");
         var start = await f.Request(Op.Forward);

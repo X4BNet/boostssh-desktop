@@ -105,6 +105,63 @@ public sealed class LaunchTests
     }
 
     [Fact]
+    public void ImportedLocalShellWithoutAPortKeepsTheCatalogueReadable()
+    {
+        using var fixture = new ProfileFixture();
+        var state = SyncState.CreateLocal();
+        var shell = new SyncedConnection(Guid.NewGuid().ToString(), "Shell", "pwsh", 0, Protocol: "local");
+        state.Upsert(shell);
+        state.Upsert(new SyncedConnection(Guid.NewGuid().ToString(), "Server", "server.invalid"));
+        var publisher = new SearchPublisher("0123456789ABCDEF", new(Path.Combine(fixture.Folder, "BoostSSH.exe"), null),
+            Path.Combine(fixture.Folder, "search"));
+        publisher.Publish(true, state, false);
+
+        var entries = SearchCatalogue.Read(publisher.FilePath).Connections;
+        Assert.Equal(2, entries.Length);
+        Assert.Contains(entries, e => e.Id == shell.Id && e.Protocol == "local");
+        Assert.Equal(0, state.Connections.Single(c => c.Id == shell.Id).Port);
+    }
+
+    [Fact]
+    public void UnrepresentableSearchMetadataDoesNotHideOtherProfiles()
+    {
+        using var fixture = new ProfileFixture();
+        var state = SyncState.CreateLocal();
+        var valid = new SyncedConnection(Guid.NewGuid().ToString(), "Server", "server.invalid");
+        state.Upsert(valid);
+        state.Upsert(valid with { Id = Guid.NewGuid().ToString(), Name = new string('x', 1025) });
+        state.Upsert(valid with { Id = Guid.NewGuid().ToString(), Name = "two\nlines" });
+        var publisher = new SearchPublisher("0123456789ABCDEF", new(Path.Combine(fixture.Folder, "BoostSSH.exe"), null),
+            Path.Combine(fixture.Folder, "search"));
+        publisher.Publish(true, state, false);
+
+        Assert.Equal(valid.Id, Assert.Single(SearchCatalogue.Read(publisher.FilePath).Connections).Id);
+        Assert.Equal(3, state.Connections.Count);
+    }
+
+    [Theory]
+    [InlineData(10001, "x")]
+    [InlineData(400, "界")]
+    public void LargeCataloguesStayWithinTheReadersRowAndByteLimits(int count, string character)
+    {
+        using var fixture = new ProfileFixture();
+        var state = SyncState.CreateLocal();
+        var name = character == "x" ? character : new string(character[0], 1024);
+        for (int i = 0; i < count; i++)
+        {
+            var id = Guid.NewGuid().ToString();
+            state.Snapshot.Write("Connection:" + id,
+                new(id, 0, new() { ["nickname"] = name, ["address"] = "host" }), state.Data.Device);
+        }
+        var publisher = new SearchPublisher("0123456789ABCDEF", new(Path.Combine(fixture.Folder, "BoostSSH.exe"), null),
+            Path.Combine(fixture.Folder, "search"));
+        publisher.Publish(true, state, false);
+        var listed = SearchCatalogue.Read(publisher.FilePath).Connections;
+        Assert.InRange(listed.Length, 1, count - 1);
+        if (count == 10001) Assert.Equal(10000, listed.Length);
+    }
+
+    [Fact]
     public void CatalogueRejectsArbitraryExecutablesAndAmbiguousTargets()
     {
         Assert.Throws<InvalidDataException>(() => new SearchCatalogue("profile", "vault",

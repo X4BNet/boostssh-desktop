@@ -6,12 +6,6 @@ using Xunit;
 
 namespace BoostSSH.Kubernetes.Tests;
 
-// Only the console cases change the process PATH. Keep the entire fixture
-// isolated and restore the original value even when a test fails.
-[CollectionDefinition(DisableParallelization = true)]
-public sealed class EngineSessionCollection;
-
-[Collection(typeof(EngineSessionCollection))]
 public sealed class EngineSessionTests
 {
     private static readonly string Image = Path.Combine(AppContext.BaseDirectory,
@@ -25,10 +19,11 @@ public sealed class EngineSessionTests
     });
 
     private static async Task<EngineSession> Open(TestFolder folder, LocalProfile? profile = null,
-        IDisposable? route = null, string? dial = null)
+        IDisposable? route = null, string? dial = null, ClientPath? client = null)
     {
         using var image = File.OpenRead(Image);
-        return await EngineSession.Start(image, folder.Root, profile ?? KubeConfigTests.Profile(), dial, route, Stop);
+        return await EngineSession.Start(image, folder.Root, profile ?? KubeConfigTests.Profile(), dial, route, Stop,
+            client == null ? null : client.Open);
     }
 
     [Fact]
@@ -225,9 +220,9 @@ public sealed class EngineSessionTests
 
     private sealed class ClientPath : IDisposable
     {
-        private readonly string? original = Environment.GetEnvironmentVariable("PATH");
+        // Windows also consults registered PATH entries. Only use this fixture's directory.
         private readonly TestFolder bin = new();
-        internal ClientPath() => Environment.SetEnvironmentVariable("PATH", bin.Root);
+        internal FileStream Open() => InstalledTools.Open(false, bin.Root);
         internal void Install()
         {
             if (OperatingSystem.IsLinux())
@@ -242,11 +237,7 @@ public sealed class EngineSessionTests
                 }
             }
         }
-        public void Dispose()
-        {
-            Environment.SetEnvironmentVariable("PATH", original);
-            bin.Dispose();
-        }
+        public void Dispose() => bin.Dispose();
     }
 
     private static WorkspaceMessage ConsoleRequest(string line = "get pods") =>
@@ -257,7 +248,7 @@ public sealed class EngineSessionTests
     {
         using var folder = new TestFolder();
         using var client = new ClientPath();
-        using var session = await Open(folder);
+        using var session = await Open(folder, client: client);
         var command = ConsoleRequest();
         foreach (var bad in new[]
                  {
@@ -273,11 +264,11 @@ public sealed class EngineSessionTests
         Assert.Empty(Directory.EnumerateFiles(folder.Root, "config", SearchOption.AllDirectories));
         Assert.Single(Directory.EnumerateDirectories(folder.Root));
         var profile = KubeConfigTests.Profile() with { SshConnectionId = "route" };
-        using var broken = await Open(folder, profile);
+        using var broken = await Open(folder, profile, client: client);
         Assert.Contains("could not complete", (await broken.Exchange(command, Stop)).Error);
         var certificate = profile.Selected with { Token = null, Key = "S0VZ", Certificate = "Q0VSVA==" };
         using var routed = await Open(folder, profile with { Config = new([certificate], certificate.Name) },
-            dial: "127.0.0.1:1234");
+            dial: "127.0.0.1:1234", client: client);
         var routedOutput = (await routed.Exchange(command, Stop)).Checked().Result!.ToString();
         Assert.Contains("routed", routedOutput);
         Assert.DoesNotContain("CERT", routedOutput);
@@ -290,7 +281,7 @@ public sealed class EngineSessionTests
         using var folder = new TestFolder();
         using var client = new ClientPath();
         client.Install();
-        using var session = await Open(folder);
+        using var session = await Open(folder, client: client);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Stop);
         timeout.CancelAfter(TimeSpan.FromSeconds(20));
         var first = ConsoleRequest("get waiting");

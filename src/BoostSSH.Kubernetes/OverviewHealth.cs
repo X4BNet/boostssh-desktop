@@ -37,16 +37,21 @@ internal sealed record OverviewHealth(string Count, string Summary, bool Review,
             }
 
             bool daemon = resource == "daemonsets";
-            int desired = daemon ? Number(status, "desiredNumberScheduled") : Number(item["spec"], "replicas", 1);
+            long desired = daemon ? Number(status, "desiredNumberScheduled", -1) : Number(item["spec"], "replicas", 1);
+            if (desired < 0 || Number(status, "observedGeneration") < Number(item["metadata"], "generation")
+                || daemon && Number(status, "numberMisscheduled") != 0)
+            {
+                review++;
+                continue;
+            }
             if (desired == 0) { inactive++; continue; }
-            int available = Number(status, resource switch
+            long available = Number(status, resource switch
             {
                 "statefulsets" => "readyReplicas",
                 "daemonsets" => "numberAvailable",
                 _ => "availableReplicas"
             });
-            if (available >= desired && Number(status, "observedGeneration") >= Number(item["metadata"], "generation")
-                && (!daemon || Number(status, "numberMisscheduled") == 0)) ready++;
+            if (available >= desired) ready++;
             else review++;
         }
         var parts = new List<string>();
@@ -62,8 +67,8 @@ internal sealed record OverviewHealth(string Count, string Summary, bool Review,
         return new(total.ToString("N0") + (partial ? "+" : ""), string.Join(" · ", parts), review > 0, !partial);
     }
 
-    private static int Number(JsonNode? obj, string field, int fallback = 0) =>
-        int.TryParse(obj.Str(field), out int value) ? value : fallback;
+    private static long Number(JsonNode? obj, string field, long fallback = 0) =>
+        long.TryParse(obj.Str(field), out long value) ? value : fallback;
 
     // The original quantity and node capacity stay available in the tooltip.
     internal static string Quantity(string raw)

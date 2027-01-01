@@ -49,6 +49,13 @@ internal sealed record Endpoint(string User, string Host, int Port)
         return new(user, host, defaultPort);
     }
 
+    internal static Endpoint ParseForward(string input)
+    {
+        var endpoint = Parse(input, 0);
+        if (endpoint.User.Length != 0) throw new FormatException("Enter only a host and port.");
+        return endpoint;
+    }
+
     private static bool IsV6(string host)
     {
         var address = host.AsSpan();

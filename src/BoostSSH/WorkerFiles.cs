@@ -83,14 +83,22 @@ internal static class AtomicFile
 {
     public static async Task Write(string path, Func<Stream, Task> write, bool overwrite)
     {
-        string temp = path + "." + Guid.NewGuid().ToString("N") + ".partial";
+        // Keep the staging name short even when the destination is near the filename limit.
+        path = Path.GetFullPath(path);
+        string temp = Path.Combine(Path.GetDirectoryName(path) ?? throw new IOException("Choose a file destination."),
+            $".boostssh-{Guid.NewGuid():N}.partial");
+        bool created = false;
         try
         {
             await using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None,
                 65536, FileOptions.Asynchronous | FileOptions.SequentialScan))
+            {
+                created = true;
                 await write(output);
+            }
             File.Move(temp, path, overwrite);
+            created = false;
         }
-        finally { if (File.Exists(temp)) File.Delete(temp); }
+        finally { if (created) File.Delete(temp); }
     }
 }

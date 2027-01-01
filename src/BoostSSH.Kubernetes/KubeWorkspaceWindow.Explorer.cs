@@ -181,14 +181,20 @@ internal sealed partial class KubeWorkspaceWindow
                 item["metadata"].Str("labels").Contains(term, StringComparison.OrdinalIgnoreCase));
             IOrderedEnumerable<JsonNode> Order<T>(Func<JsonNode, T> key, bool descending = false) =>
                 descending != reverse ? visible.OrderByDescending(key) : visible.OrderBy(key);
+            IOrderedEnumerable<JsonNode> OrderOptional<T>(Func<JsonNode, T?> key, bool descending = true) where T : struct =>
+                descending != reverse ? visible.OrderByDescending(key) : visible.OrderBy(i =>
+                {
+                    var value = key(i);
+                    return (!value.HasValue, value);
+                });
             var ordered = sort switch
             {
                 1 => Order(i => i["metadata"].Str("namespace")),
                 2 => Order(i => i["metadata"].Str("creationTimestamp"), true),
                 3 => Order(WorkspaceResources.NeedsAttention, true),
-                4 => Order(i => ResourceFacts.Restarts(i) ?? -1, true),
-                5 or 6 => Order(i => columns.Usage(i, sort) ?? (reverse ? double.MaxValue : -1), true),
-                7 => Order(ResourceFacts.Ready),
+                4 => OrderOptional(ResourceFacts.Restarts),
+                5 or 6 => OrderOptional(i => columns.Usage(i, sort)),
+                7 => OrderOptional(ResourceFacts.Readiness, descending: false),
                 8 => Order(i => i["spec"].Str("nodeName")),
                 9 => Order(i => i["metadata"].Str("labels")),
                 _ => Order(i => i["metadata"].Str("name"))

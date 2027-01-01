@@ -160,6 +160,52 @@ public class ReviewBoundaryTests
     }
 
     [Fact]
+    public void EquivalentIdentityEditsRemainUsableInTheWindow()
+    {
+        var state = SyncState.CreateLocal();
+        var id = Add(state, "Identity", ("username", "alice"), ("password", "fixture"));
+        string host = Add(state, "Connection", ("address", "test.local"));
+        Add(state, "ConnectionIdentity", ("connection", host), ("identity", id));
+        var row = state.Snapshot.Get("Identity:" + id)!;
+        Race(state, "Identity", id, row);
+        Assert.Empty(state.Conflicts);
+
+        var window = SyncState.Import(state.WindowProjection().Export());
+        Assert.Empty(window.Conflicts);
+        Assert.DoesNotContain(host, window.BlockedConnections);
+        var draft = Assert.Single(window.Identities);
+        Assert.StartsWith(SyncState.Saved, draft.Password);
+        Assert.Equal("fixture", state.RestoreFields(draft).Password);
+
+        Race(state, "Identity", id, row with { Values = new(row.Values) { ["password"] = "changed" } });
+        var changed = state.WindowProjection();
+        Assert.Single(changed.Conflicts);
+        Assert.Contains(host, changed.BlockedConnections);
+    }
+
+    [Fact]
+    public void EmptyAndOmittedFieldsRemainDistinctWhenTheBrokerRequiresReview()
+    {
+        var state = SyncState.CreateLocal();
+        var id = Add(state, "Identity", ("username", "alice"));
+        var row = state.Snapshot.Get("Identity:" + id)!;
+        Race(state, "Identity", id, row with { Values = new(row.Values) { ["password"] = "" } });
+        Assert.Single(state.Conflicts);
+        Assert.Equal(state.Conflicts, SyncState.Import(state.WindowProjection().Export()).Conflicts);
+    }
+
+    [Fact]
+    public void EquivalentTeamLinksStayListedInTheWindow()
+    {
+        var state = SyncState.CreateLocal();
+        var id = Id();
+        state.AddLink(new(id, "Team", "folder", 1, "fixture"));
+        Race(state, "CollectionLink", id, state.Snapshot.Get("CollectionLink:" + id));
+        Assert.Single(state.Collections);
+        Assert.Equal(state.Collections, SyncState.Import(state.WindowProjection().Export()).Collections);
+    }
+
+    [Fact]
     public void PrivateBindingAndSharedIdentityConflictsBlockDependentHops()
     {
         var personal = SyncState.CreateLocal();

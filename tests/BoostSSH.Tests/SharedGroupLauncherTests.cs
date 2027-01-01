@@ -17,7 +17,8 @@ public sealed class SharedGroupLauncherTests
     {
         internal KubeEdit? Saved;
         public KubeGroupView[] Groups() => groups;
-        public KubeProfileView[] List() => profiles;
+        internal bool Unavailable;
+        public KubeProfileView[] List() => Unavailable ? throw new IOException("Unavailable") : profiles;
         private KubeProfileView? draft;
         public KubeProfileView Duplicate(Guid id, Guid generation) =>
             draft = profiles.Single(p => p.Id == id && p.Generation == generation) with { Id = Guid.NewGuid() };
@@ -47,6 +48,38 @@ public sealed class SharedGroupLauncherTests
     {
         Find<Button>(window, id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Pump();
+    }
+
+    [AvaloniaFact]
+    public void FailedClusterRefreshClearsStaleActionsWithoutHidingSshProfiles()
+    {
+        using var desktop = new WindowTests.Desktop();
+        var profile = new KubeProfileView(Guid.NewGuid(), "Test cluster",
+            [new("context", "default", "https://cluster.example.invalid")], "context", "default", Release.Auto);
+        var store = new Clusters([profile], []);
+        var launcher = new Launcher(desktop.App, store);
+        launcher.Show();
+        Pump();
+        try
+        {
+            var rows = Find<ListBox>(launcher, "Connections");
+            rows.SelectedItem = Find<ListBoxItem>(launcher, $"Profile-kube:{profile.Id}:ungrouped");
+            Assert.True(Find<Button>(launcher, "More").IsEnabled);
+            store.Unavailable = true;
+            var ssh = new SyncedConnection(Guid.NewGuid().ToString(), "Gateway", "gw.example.invalid");
+            desktop.Account.Edit(state => state.Upsert(ssh));
+            Pump();
+            Assert.Equal("Profile-" + ssh.Id, AutomationProperties.GetAutomationId(
+                Assert.Single(rows.Items.OfType<ListBoxItem>())));
+            Assert.False(Find<Button>(launcher, "More").IsEnabled);
+
+            store.Unavailable = false;
+            desktop.Account.Edit(state => state.Upsert(ssh with { Name = "Updated" }));
+            Pump();
+            Assert.Equal(2, rows.ItemCount);
+            Assert.True(Find<Button>(launcher, $"Connect-kube:{profile.Id}:ungrouped").IsEnabled);
+        }
+        finally { launcher.Close(); Pump(); }
     }
 
     [AvaloniaFact]

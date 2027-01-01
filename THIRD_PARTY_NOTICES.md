@@ -35,6 +35,8 @@ The Linux archive includes BoostSSH’s [POSIX PTY helper](native/pty/boostssh-p
 
 Linux uses system-provided [libssh](https://www.libssh.org/), [libsecret](https://gitlab.gnome.org/GNOME/libsecret), GLib, [Mosh](https://mosh.org/), glibc and X11 libraries. Install these through your distribution. The [Linux guide](docs/linux.md) lists runtime and test dependencies.
 
+On WSL1 with AVX2, the desktop uses the system [libsodium](https://doc.libsodium.org/password_hashing/default_phf) library for Android-compatible passphrase derivation. The Linux archive does not include this library.
+
 ## .NET and NuGet
 
 Both publish scripts select [.NET](https://github.com/dotnet/runtime) 10.0.16. Self-contained builds include runtime code. Preserve the runtime pack’s `LICENSE.TXT` and `THIRD-PARTY-NOTICES.TXT` for the published target, including the matching NativeAOT components. The Windows publish script reads the worker’s resolved NuGet package folders and copies these texts to `artifacts/notices/<rid>/`. The Windows CI archive includes that directory alongside the standalone executable and `native/out/<rid>/NOTICES.txt`.

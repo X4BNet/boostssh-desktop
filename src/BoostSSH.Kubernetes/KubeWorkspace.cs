@@ -25,7 +25,8 @@ internal sealed record WorkspaceFrame(string Event, JsonNode? Result = null, byt
     string? Error = null)
 {
     internal bool Complete => Event is "result" or "error";
-    internal WorkspaceFrame Checked() => Error == null ? this : throw new InvalidDataException(Error);
+    internal WorkspaceFrame Checked() => Event == "error" || Error != null
+        ? throw new InvalidDataException(Error ?? "The Kubernetes operation failed.") : this;
 }
 
 internal partial interface IKubeProfiles
@@ -62,7 +63,7 @@ internal sealed partial class KubeProfiles
             try
             {
                 File.WriteAllBytes(temp, protection.Protect(bytes));
-                File.Move(temp, path, true);
+                LocalProfiles.RetryReplace(() => File.Move(temp, path, true));
             }
             finally { File.Delete(temp); }
             return update;

@@ -316,16 +316,18 @@ public sealed class PodOperationsTests
     }
 
     [Theory]
-    [InlineData("result")]
-    [InlineData("error")]
-    [InlineData("unexpected")]
-    public async Task DownloadsReplaceTheDestinationOnlyAfterRemoteSuccess(string end)
+    [InlineData("result", null, false)]
+    [InlineData("error", "Changed", false)]
+    [InlineData("error", null, false)]
+    [InlineData("unexpected", null, false)]
+    [InlineData("unexpected", null, true)]
+    public async Task DownloadsReplaceTheDestinationOnlyAfterRemoteSuccess(string end, string? error, bool hasData)
     {
         using var folder = new TestFolder();
         string path = Path.Combine(folder.Root, "download.bin");
         await File.WriteAllTextAsync(path, "original", Ct);
         var frames = new Queue<WorkspaceFrame>([new("open"), new("data", Data: "new"u8.ToArray()),
-            new(end, Error: end == "error" ? "Changed" : null)]);
+            new(end, Data: hasData ? [42] : null, Error: error), new("result")]);
         var fixture = new Fixture(request => request.Operation == "cancel" ? new("ok") : frames.Dequeue());
         var client = new WorkspaceClient(fixture, Guid.NewGuid());
         await using var stream = client.Start("download", Pod().Args());
