@@ -275,4 +275,60 @@ public sealed class PortRuleTests
         Assert.Empty((await SavedForwards.Review(d.Main,p with { Protocol = "mosh" },d.Account.State))!);
         Assert.Empty(d.Main.OwnedWindows);
     }
+
+    [AvaloniaFact]
+    public void SwitchingRulesProtectsUnappliedChangesAndKeepsTheOriginalTarget()
+    {
+        using var d = new Desktop();
+        var profile = new SyncedConnection(Id(), "App", "app.test");
+        var first = new SyncedForward(Id(), "Metrics", profile.Id, "metrics.test", 8080, 9000);
+        var second = new SyncedForward(Id(), "Admin", profile.Id, "admin.test", 8081, 9001);
+        var (editor, rules) = EditForwards(d, profile, first, second);
+        var list = Get<ListBox>(rules, "PortRules");
+        var label = Get<TextBox>(rules, "PortLabel");
+        var port = Get<TextBox>(rules, "PortNumber");
+        int original = d.Account.State.Forwards.ToList().IndexOf(first);
+        int next = 1 - original;
+        void Choose(string action)
+        {
+            Dispatcher.UIThread.RunJobs();
+            Press(Assert.Single(rules.OwnedWindows), action);
+        }
+
+        list.SelectedIndex = original;
+        label.Text = "Changed";
+        list.SelectedIndex = next;
+        Choose("Cancel");
+        Assert.Equal(original, list.SelectedIndex);
+        Assert.Equal("Changed", label.Text);
+        port.Text = "8081";
+        Press(rules, "NewPort");
+        Choose("Update");
+        Assert.True(Get<TextBlock>(rules, "PortError").IsVisible);
+        Assert.Equal(original, list.SelectedIndex);
+        port.Text = "8082";
+        list.SelectedIndex = next;
+        Choose("Update");
+        Assert.Equal(next, list.SelectedIndex);
+        Assert.Equal("Admin", label.Text);
+        label.Text = "Discard me";
+        Press(rules, "NewPort");
+        Choose("Discard");
+        Assert.Equal(-1, list.SelectedIndex);
+        Assert.True(string.IsNullOrEmpty(label.Text));
+
+        label.Text = "New";
+        port.Text = "8083";
+        Get<TextBox>(rules, "PortDestination").Text = "new.test:9003";
+        list.SelectedIndex = original;
+        Choose("Add");
+        Assert.Equal("Changed", label.Text);
+        Assert.Equal(3, list.ItemCount);
+        Press(rules, "Done");
+        Assert.Contains(first, d.Account.State.Forwards);
+        Press(editor, "SaveProfile");
+        Assert.Contains(first with { Name = "Changed", LocalPort = 8082 }, d.Account.State.Forwards);
+        Assert.Contains(second, d.Account.State.Forwards);
+        Assert.Contains(d.Account.State.Forwards, f => f.Name == "New" && f.LocalPort == 8083);
+    }
 }
