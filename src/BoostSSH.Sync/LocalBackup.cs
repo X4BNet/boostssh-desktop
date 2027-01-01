@@ -41,12 +41,15 @@ public static class LocalBackup
             byte[] passwordBytes = Encoding.UTF8.GetBytes(password);
             try
             {
-                var parameters = new Argon2Parameters.Builder(Argon2Parameters.Argon2id)
-                    .WithVersion(Argon2Parameters.Version13)
-                    .WithSalt(salt).WithMemoryAsKB(Kdf.MemoryKiB).WithIterations(Kdf.Iterations)
-                    .WithParallelism(Kdf.Parallelism).Build();
                 lock (DerivationGate)
                 {
+                    if (WslBackup.Required)
+                        return WslBackup.Derive(passwordBytes, salt, Kdf.Iterations, Kdf.MemoryKiB);
+
+                    var parameters = new Argon2Parameters.Builder(Argon2Parameters.Argon2id)
+                        .WithVersion(Argon2Parameters.Version13)
+                        .WithSalt(salt).WithMemoryAsKB(Kdf.MemoryKiB).WithIterations(Kdf.Iterations)
+                        .WithParallelism(Kdf.Parallelism).Build();
                     var generator = new Argon2BytesGenerator();
                     generator.Init(parameters);
                     byte[] key = new byte[32];

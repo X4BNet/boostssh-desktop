@@ -10,6 +10,43 @@ public class BackupTests
     private static string Fixture => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Interop", "AndroidLocal.json"));
     private static MemoryStream Bytes(string text) => new(Encoding.UTF8.GetBytes(text));
 
+    [Theory]
+    [InlineData("4.4.0-26100-Microsoft", true)]
+    [InlineData("4.4.0-19041-Microsoft", true)]
+    [InlineData("4.4.0-210-generic", false)]
+    [InlineData("5.15.167.4-microsoft-standard-WSL2", false)]
+    [InlineData("6.8.0-52-generic", false)]
+    public void OnlyLegacyWslKernelsNeedTheBackupWorkaround(string release, bool expected) =>
+        Assert.Equal(expected, WslBackup.IsWsl1(release));
+
+    [Fact]
+    public async Task AndroidBackupStillOpensDuringGarbageCollections()
+    {
+        // Simulate allocations elsewhere in the desktop while a single import runs.
+        // No other backup operation or shared stream is needed to reproduce this.
+        using var stop = new ManualResetEventSlim();
+        var collector = new Thread(() =>
+        {
+            while (!stop.Wait(5)) GC.Collect(0);
+        }) { IsBackground = true };
+        var fixture = Fixture;
+        collector.Start();
+        try
+        {
+            for (int i = 0; i < 3; ++i)
+            {
+                using var input = Bytes(fixture);
+                var restored = await LocalBackup.ImportAsync(SyncState.CreateLocal(), input, "fixture-π");
+                Assert.Equal("app.test", Assert.Single(restored.Connections).Host);
+            }
+        }
+        finally
+        {
+            stop.Set();
+            collector.Join();
+        }
+    }
+
     [Fact]
     public async Task IndependentBackupsRoundTripWhenStartedTogether()
     {

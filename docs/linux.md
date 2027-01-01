@@ -12,6 +12,8 @@ sudo apt-get install libssh-4 libsecret-1-0 gnome-keyring mosh \
   libxext6 libxi6 libxrandr2 libxrender1 libxcursor1
 ```
 
+On WSL1 with AVX2, install `libsodium23` for backups, transcript recovery and passphrase-protected Kubernetes profiles. This avoids intermittent failures during garbage collection. Native Linux and WSL2 use the existing managed implementation.
+
 Download `BoostSSH-linux-x64.tar.gz` and `SHA256SUMS` from the same [release](https://github.com/X4BNet/boostssh-desktop/releases). In the download directory, verify the archive and check for `BoostSSH-linux-x64.tar.gz: OK` before extracting it.
 
 ```bash
